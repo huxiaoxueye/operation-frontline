@@ -1,0 +1,4096 @@
+/* =========================================================================
+ * 《锋线》OPERATION FRONTLINE — 核心规则引擎 (game-core.js)
+ * 纯逻辑，无 DOM 依赖。浏览器 <script> 与 Node require 双端可用。
+ *
+ * 数值真值源：《04 数值框架与推演规则基准 v1.1》
+ * 阵营与军兵种接入：《10 七阵营体系与多域规则框架 v1.0》
+ * 规则细则：《03 核心系统设计 v1.1》
+ * ========================================================================= */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.GameCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  /* =========================================================================
+   * 0. 常量表
+   * ====================================================================== */
+
+  // 《04》§3.2 地形表
+  const TERRAIN = {
+    T01: { id: 'T01', name: '平原', mp: 1, cover: 1.00, blocksLOS: false, defBonus: 0.00, kind: 'land' },
+    T02: { id: 'T02', name: '铺装道路', mp: 1, cover: 0.90, blocksLOS: false, defBonus: 0.00, kind: 'land' },
+    T03: { id: 'T03', name: '起伏地', mp: 2, cover: 1.15, blocksLOS: false, defBonus: 0.05, kind: 'land', high: true },
+    T04: { id: 'T04', name: '林地', mp: 2, cover: 1.25, blocksLOS: true, defBonus: 0.10, kind: 'land' },
+    T05: { id: 'T05', name: '居民区', mp: 2, cover: 1.40, blocksLOS: true, defBonus: 0.15, kind: 'land' },
+    T06: { id: 'T06', name: '工事', mp: 3, cover: 1.60, blocksLOS: true, defBonus: 0.25, kind: 'land' },
+    T07: { id: 'T07', name: '河流', mp: 3, cover: 1.20, blocksLOS: false, defBonus: 0.00, kind: 'land' },
+    T08: { id: 'T08', name: '丘陵', mp: 4, cover: 1.35, blocksLOS: false, defBonus: 0.20, kind: 'land', high: true },
+    T09: { id: 'T09', name: '海岸浅滩', mp: 3, cover: 1.10, blocksLOS: false, defBonus: 0.00, kind: 'land' },
+    T10: { id: 'T10', name: '机场工业区', mp: 1, cover: 1.00, blocksLOS: false, defBonus: 0.00, kind: 'land' },
+    T11: { id: 'T11', name: '近海', mp: 3, cover: 0.85, blocksLOS: false, defBonus: 0.00, kind: 'sea' },
+    T12: { id: 'T12', name: '浅海滩涂', mp: 3, cover: 0.95, blocksLOS: false, defBonus: 0.00, kind: 'sea' },
+    T13: { id: 'T13', name: '海岛', mp: 1, cover: 1.00, blocksLOS: false, defBonus: 0.00, kind: 'land' },
+    TBR: { id: 'TBR', name: '道路桥', mp: 1, cover: 0.95, blocksLOS: false, defBonus: 0.00, kind: 'land' }
+  };
+
+  // 《04》§5.2 武器倍率：直瞄 standard 1.00 / ap·atgm 1.45；曲射 standard·cmissile 0.55 / he 0.80
+  const WEAPON_WMULT = {
+    direct: { standard: 1.00, ap: 1.45, atgm: 1.45 },
+    indirect: { standard: 0.55, cmissile: 0.55, he: 0.80 }
+  };
+  function wMultFor(kind, weapon) {
+    // kind 允许传布尔值或 'direct'/'indirect' 字符串
+    const isDirect = (kind === true || kind === 'direct');
+    const tbl = isDirect ? WEAPON_WMULT.direct : WEAPON_WMULT.indirect;
+    const v = tbl[weapon];
+    return v !== undefined ? v : (isDirect ? 1.00 : 0.55);
+  }
+
+  // 《04》§6 单位职能表（陆 U01~U15）+ §16（海/空/火箭/防空/电子）
+  // ammo: 弹药基线(100)；deploy: 火力节点部署回合；weapon: 武器类别
+  // v1.11：全体机动值上调（重点：指挥部 / 补给中心 / 防空反装甲）；坦克集群射程提升；
+  //        assault = 攻坚能力（对区域防御中的目标有命中加成）；falloff = 远程衰减（自行火炮「攻击范围较窄」）
+  const UNITS = {
+    U01: { id: 'U01', name: '机步营', cat: 'infantry', atk: 60, def: 30, mob: 4, vis: 2, direct: 1, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault' },
+    U02: { id: 'U02', name: '机步营', cat: 'infantry', atk: 85, def: 45, mob: 4, vis: 2, direct: 1, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault' },
+    U03: { id: 'U03', name: '无人机侦察班', cat: 'recon', atk: 25, def: 25, mob: 11, vis: 7, direct: 1, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'recon' },
+    U04: { id: 'U04', name: '空中突击排', cat: 'av', atk: 95, def: 40, mob: 9, vis: 10, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 8 },
+    U05: { id: 'U05', name: '装甲排', cat: 'armor', atk: 120, def: 95, mob: 7, vis: 3, direct: 6, indirect: 7, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'armor', forceMove: true, assault: true },
+    U06: { id: 'U06', name: '装甲连', cat: 'armor', atk: 150, def: 120, mob: 6, vis: 3, direct: 6, indirect: 7, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'armor', forceMove: true, assault: true },
+    U07: { id: 'U07', name: '反装甲/防空排', cat: 'at', atk: 95, def: 55, mob: 6, vis: 3, direct: 6, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', assault: true },
+    U08: { id: 'U08', name: '自走炮连', cat: 'artillery', atk: 130, def: 60, mob: 7, vis: 2, direct: 0, indirect: 14, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery', falloff: { from: 6, per: 0.04, min: 0.5 } },
+    U09: { id: 'U09', name: '牵引炮连', cat: 'artillery', atk: 175, def: 55, mob: 4, vis: 2, direct: 0, indirect: 12, ammo: 100, tiers: 4, weapon: 'he', deploy: 3, art: true, air: false, role: 'artillery', immobile: true },
+    U10: { id: 'U10', name: '攻击无人机', cat: 'uav', atk: 70, def: 20, mob: 7, vis: 4, direct: 3, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'uav' },
+    U11: { id: 'U11', name: '侦察无人机', cat: 'uav', atk: 0, def: 15, mob: 9, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'recon' },
+    U12: { id: 'U12', name: '武装直升机', cat: 'av', atk: 160, def: 60, mob: 9, vis: 6, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'av' },
+    // ── 察打一体无人机（《04》§16.10 / v1.8 新增，「无人体系」标签的载体）──
+    U31: { id: 'U31', name: '察打一体无人机中队', cat: 'uav', atk: 130, def: 35, mob: 10, vis: 10, direct: 6, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'drone', form: 'A' },
+    U13: { id: 'U13', name: '工兵排', cat: 'engineer', atk: 15, def: 30, mob: 7, vis: 2, direct: 1, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'engineer', clearing: true },
+    U14: { id: 'U14', name: '指挥所', cat: 'hq', atk: 0, def: 70, mob: 8, vis: 3, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'hq', cp: 3, cmdRange: 8 },
+    U15: { id: 'U15', name: '补给车队', cat: 'logistics', atk: 0, def: 25, mob: 10, vis: 2, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'logistics', supplyRadius: 4 },
+    U30: { id: 'U30', name: '电子战单位', cat: 'ew', atk: 20, def: 33, mob: 5, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew' },
+    // ── 形态 C：火力节点（《04》§16.3 / 《03》§19 S17）─────────────────
+    U24: { id: 'U24', name: '战术火箭炮营', cat: 'rocket', atk: 150, def: 50, mob: 4, vis: 3, direct: 0, indirect: 40, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'fire_node', form: 'C', rounds: 12, blast: 2, nodeMp: 2, globalStrike: true },
+    U25: { id: 'U25', name: '战术弹道导弹连', cat: 'rocket', atk: 260, def: 40, mob: 4, vis: 2, direct: 0, indirect: 48, ammo: 100, tiers: 4, weapon: 'cmissile', deploy: 3, art: true, air: false, role: 'fire_node', form: 'C', rounds: 4, blast: 1, nodeMp: 2 },
+    U26: { id: 'U26', name: '陆基/岸基巡航导弹队', cat: 'rocket', atk: 200, def: 45, mob: 4, vis: 3, direct: 0, indirect: 34, ammo: 100, tiers: 4, weapon: 'cmissile', deploy: 2, art: true, air: false, role: 'fire_node', form: 'C', rounds: 8, blast: 1, nodeMp: 2 },
+    // ── v1.20 新增原型（玩家诉求：工兵开路 / 数字化与机步化 / 战役导弹 / 空中突击与蛙跳）──
+    U32: { id: 'U32', name: '战役导弹营', cat: 'rocket', atk: 280, def: 45, mob: 4, vis: 2, direct: 0, indirect: 48, ammo: 100, tiers: 4, weapon: 'cmissile', deploy: 4, art: true, air: false, role: 'fire_node', form: 'C', rounds: 2, blast: 2, nodeMp: 2, ap: true },
+    U40: { id: 'U40', name: '数字化装甲大队', cat: 'armor', atk: 150, def: 125, mob: 8, vis: 4, direct: 8, indirect: 7, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'armor', forceMove: true, assault: true },
+    U44: { id: 'U44', name: '增程自走炮营', cat: 'artillery', atk: 150, def: 65, mob: 7, vis: 3, direct: 0, indirect: 20, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery', extended: true },
+    U45: { id: 'U45', name: '强化自走炮连', cat: 'artillery', atk: 135, def: 62, mob: 7, vis: 3, direct: 0, indirect: 15, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery' },
+    U42: { id: 'U42', name: '中程反装甲/防空连', cat: 'at', atk: 112, def: 60, mob: 6, vis: 5, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 16 },
+    U43: { id: 'U43', name: '近程反装甲/防空排', cat: 'at', atk: 100, def: 58, mob: 6, vis: 4, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 8 },
+    U38: { id: 'U38', name: '机步排', cat: 'infantry', atk: 95, def: 60, mob: 7, vis: 3, direct: 2, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault' },
+    U41: { id: 'U41', name: '卡车炮排', cat: 'artillery', atk: 70, def: 45, mob: 9, vis: 3, direct: 1, indirect: 6, ammo: 100, tiers: 4, weapon: 'he', deploy: 1, art: true, air: false, role: 'artillery' },
+    U39: { id: 'U39', name: '空降机步排', cat: 'infantry', atk: 110, def: 60, mob: 7, vis: 4, direct: 4, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault', airdrop: true },
+    U33: { id: 'U33', name: '突击直升机大队', cat: 'av', atk: 170, def: 65, mob: 9, vis: 12, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 12 },
+    U35: { id: 'U35', name: '空中突击队', cat: 'av', atk: 165, def: 60, mob: 9, vis: 11, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 11 },
+    U36: { id: 'U36', name: '直升机大队', cat: 'av', atk: 130, def: 55, mob: 8, vis: 10, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 7 },
+    U37: { id: 'U37', name: '空中机步班', cat: 'av', atk: 45, def: 32, mob: 10, vis: 8, direct: 3, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 8 },
+    U46: { id: 'U46', name: '机步反装甲/防空排', cat: 'at', atk: 95, def: 55, mob: 7, vis: 3, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 9 },
+    // ── 形态 B：空中编队原型（《04》§16.2）─────────────────────────────
+    U21: { id: 'U21', name: '空军作战编队', cat: 'air', atk: 140, def: 55, mob: 8, vis: 12, direct: 10, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', airKind: 'multi' },
+    U22: { id: 'U22', name: '舰载机联队', cat: 'air', atk: 130, def: 50, mob: 7, vis: 10, direct: 9, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', airKind: 'multi' },
+    U23: { id: 'U23', name: '攻击/侦察无人机队', cat: 'air', atk: 70, def: 20, mob: 10, vis: 14, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', airKind: 'multi' },
+    // ── 五机型空军（v1.32）：重型隐身战斗机 / 隐身中型多用途战机（中美专用具名机型）──
+    U52: { id: 'U52', name: '重型隐身战斗机', cat: 'air', atk: 170, def: 70, mob: 9, vis: 12, direct: 10, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', airKind: 'heavy' },
+    U53: { id: 'U53', name: '隐身中型多用途战机', cat: 'air', atk: 140, def: 58, mob: 9, vis: 11, direct: 9, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', airKind: 'multi' },
+    U47: { id: 'U47', name: '大型战略隐身轰炸机', cat: 'air', atk: 300, def: 65, mob: 8, vis: 12, direct: 10, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', blast: 5, strategic: true, airKind: 'bomber' },
+    U50: { id: 'U50', name: '电子战飞机', cat: 'air', atk: 30, def: 50, mob: 9, vis: 12, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', ewPlane: true, airKind: 'ew' },
+    // ── 预警机（《04》§16.18，v1.29 新增）────────────────────────────
+    //   不承担对地打击；作为**持续性**空中平台提供探测、指挥与护航反制
+    U51: { id: 'U51', name: '预警机', cat: 'air', atk: 0, def: 60, mob: 6, vis: 14, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', awacs: true, airKind: 'awacs' },
+    // ── 电子战单位（《04》§16.17，v1.27 新增）────────────────────────
+    // ewCarrier：电子战覆盖载体——在自身周围投射本方电子战覆盖区（强度取阵营档位）
+    U48: { id: 'U48', name: '电子对抗营', cat: 'ew', atk: 15, def: 50, mob: 6, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew', ewCarrier: true },
+    U49: { id: 'U49', name: '电子对抗连', cat: 'ew', atk: 10, def: 40, mob: 7, vis: 6, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew', ewCarrier: true },
+    // ── 防空单位（A 形，含拦截能力）——《04》§16.4 ─────────────────────
+    U27: { id: 'U27', name: '近程防空', cat: 'ad', atk: 60, def: 55, mob: 5, vis: 6, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 9 },
+    U28: { id: 'U28', name: '中程防空', cat: 'ad', atk: 110, def: 60, mob: 5, vis: 10, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 20 },
+    U29: { id: 'U29', name: '远程防空/反导', cat: 'ad', atk: 160, def: 70, mob: 4, vis: 14, direct: 12, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 38 },
+    // ── 空中基地载体（形态 B 的来源，不可移动/不可主动开火）───────────
+    U34: { id: 'U34', name: '前沿机场', cat: 'airbase', atk: 0, def: 40, mob: 0, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'airbase', form: 'B' }
+  };
+
+  // 《04》§17.2 七阵营标签矩阵（strong/mid/weak）
+  // 属性类偏移严格限制在 ±15% 以内（《04》§18 B7）
+  const TAG_POWER = { strong: 1.15, mid: 1.08, weak: 1.00 };
+
+  const FACTIONS = {
+    CN: {
+      id: 'CN', name: '中国', short: '中', color: '#3FA9C9', color2: '#1B4F63', shape: 'circle',
+      title: '系统化 · 多域精确', advantage: '多域打击链完整、无人体系规模、远程火力纵深', weakness: '后勤与夜战、基层数字化落地不均',
+      tags: { strikeChain: 'strong', space: 'strong', ew: 'mid', drones: 'strong', fires: 'strong', ad: 'strong' },
+      comp: { U31: 2, U40: 1, U24: 1, U32: 1, U44: 1, U42: 1, U33: 1, U48: 1, U14: 1, U15: 1, U29: 1 },
+      doctrine: '先瘫痪雷达/防空/指挥节点，再歼灭部队'
+    },
+    US: {
+      id: 'US', name: '美国', short: '美', color: '#6E86A8', color2: '#2E3D52', shape: 'square',
+      title: '分布式 · 传感器优先', advantage: '情报/后勤/精确打击/指挥控制', weakness: '基层规模小、拦截弹昂贵导致弹药经济脆弱',
+      tags: { strikeChain: 'mid', space: 'strong', ew: 'strong', drones: 'strong', fires: 'strong', ad: 'strong' },
+      comp: { U31: 2, U06: 1, U05: 1, U39: 2, U25: 1, U35: 1, U07: 1, U14: 1, U15: 1, U29: 1 },
+      doctrine: '传感器前推 + 精确火力，靠后勤维持节奏'
+    },
+    RF: {
+      id: 'RF', name: '俄罗斯', short: '俄', color: '#A8763F', color2: '#4A3018', shape: 'triangle',
+      title: '数量 · 炮兵纵深', advantage: '炮兵与火箭炮密度、坦克数量、无人系统化', weakness: '情报与后勤、防空消耗战、指挥链脆弱',
+      tags: { strikeChain: 'mid', space: 'mid', ew: 'strong', drones: 'strong', fires: 'strong', ad: 'mid' },
+      comp: { U31: 2, U05: 2, U24: 1, U45: 1, U35: 1, U43: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
+      doctrine: '炮兵前推 + 无人机前沿，密集弹幕消耗对手弹药池'
+    },
+    EU: {
+      id: 'EU', name: '欧洲', short: '欧', color: '#7E8CB8', color2: '#333C5C', shape: 'hex',
+      title: '多国协同 · 精确纵深', advantage: '多国互操作、精确弹药、联合防空与太空', weakness: '兵力规模、产能爬坡、体制分散、决策周期长',
+      tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'mid', fires: 'mid', ad: 'strong' },
+      comp: { U31: 1, U05: 2, U38: 1, U26: 1, U41: 1, U36: 1, U07: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
+      doctrine: '旅属合成 + 精确火力连打后撤，多国协同令牌'
+    },
+    JP: {
+      id: 'JP', name: '日本', short: '日', color: '#D8DCE4', color2: '#4A5260', shape: 'diamond',
+      title: '离岛链式 · 反击', advantage: '离岛部署与火控、反舰与防空纵深', weakness: '兵源薄弱、阵地固定脆弱、政治授权闸门',
+      tags: { strikeChain: 'mid', space: 'strong', ew: 'mid', drones: 'weak', fires: 'weak', ad: 'mid' },
+      comp: { U05: 2, U49: 1, U02: 1, U26: 1, U03: 1, U04: 1, U07: 1, U14: 1, U15: 1, U28: 1, U31: 1 },
+      doctrine: '岸基导弹封锁岛链，航空快速反应'
+    },
+    IN: {
+      id: 'IN', name: '印度', short: '印', color: '#C08A3C', color2: '#5A3B14', shape: 'star',
+      title: '数量 · 国产化纵深', advantage: '兵力规模、战略纵深、高原山地作战', weakness: '多源后勤割裂、尖端缺位、战斗机中队缺口',
+      tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'strong', fires: 'strong', ad: 'strong' },
+      comp: { U31: 2, U05: 2, U24: 1, U38: 1, U37: 1, U46: 1, U49: 1, U14: 1, U15: 1, U29: 1 },
+      doctrine: '高原据守 + 远程炮火覆盖 + 分层拦截'
+    },
+    IR: {
+      id: 'IR', name: '伊朗', short: '伊', color: '#8B9A5B', color2: '#3B4426', shape: 'stripe',
+      title: '非对称 · 廉价蜂群', advantage: '弹道导弹与无人机规模、成本不对称、岸基 A2/AD', weakness: '装备老旧且来源混杂、防空脆弱、制空缺失',
+      tags: { strikeChain: 'weak', space: 'weak', ew: 'weak', drones: 'strong', fires: 'strong', ad: 'weak' },
+      comp: { U31: 2, U05: 1, U01: 1, U25: 1, U08: 1, U03: 1, U07: 1, U13: 1, U14: 1, U15: 1, U27: 1 },
+      doctrine: '廉价蜂群 + 简易工事 + 岸基拒止，拖垮对手拦截弹药池'
+    }
+  };
+
+  // 《04》§4 指令表（cat = 结算类别序号）
+  const ORDERS = {
+    O01: { id: 'O01', name: '机动', cat: 5, catName: '机动', cp: 0, active: true, passive: false },
+    O02: { id: 'O02', name: '防御', cat: 6, catName: '防御', cp: 0, active: false, passive: true },
+    O03: { id: 'O03', name: '火力打击', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false },
+    O04: { id: 'O04', name: '侦察', cat: 3, catName: '侦察', cp: 1, active: true, passive: false },
+    O05: { id: 'O05', name: '工程', cat: 4, catName: '工程', cp: 1, active: true, passive: false },
+    O06: { id: 'O06', name: '指挥控制', cat: 1, catName: '指挥控制', cp: 1, active: true, passive: false },
+    O09: { id: 'O09', name: '补给', cat: 4, catName: '补给', cp: 1, active: true, passive: false },
+    O10: { id: 'O10', name: '撤退', cat: 6, catName: '撤退', cp: 0, active: true, passive: false },
+    O12: { id: 'O12', name: '火力节点打击', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false, nodeOnly: true },
+    O11: { id: 'O11', name: '空袭', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false, airOnly: true },
+    O13: { id: 'O13', name: '天基调度', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, spaceOnly: true },
+    O14: { id: 'O14', name: '战场遮断', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, airOnly: true },
+    O15: { id: 'O15', name: '区域防御', cat: 6, catName: '防御', cp: 1, active: true, passive: false }
+  };
+
+  // 《04》§4.1 弹药消耗
+  const AMMO_COST = { direct: 10, ap: 15, indirect: 20 };
+
+  // 《04》§15 速查 + §16/§17 补充
+  const K = {
+    H0_DIRECT: 0.70, H0_INDIRECT: 0.55,
+    H_MIN: 0.05, H_MAX: 0.95,
+    DECAY: 400,
+    TOUGHNESS_BASE: 100, TOUGHNESS_DEF_MUL: 2,
+    STR_FACTOR: [0, 0.35, 0.55, 0.78, 1.00],   // 下标 = 强度档位 0覆灭 1残部 2寡不敌 3减员 4满编
+    STR_TIER_NAME: ['覆灭', '残部', '寡不敌', '减员', '满编'],
+    MORALE_MIN: 0, MORALE_MAX: 100,
+    MORALE_NATURAL: 3,
+    MORALE_HIT: -2,
+    MORALE_TIER: -8,
+    MORALE_SUPPRESSED: -6,
+    MORALE_ENEMY_NEAR: -4,
+    MORALE_OFFCHAIN: -12,
+    MORALE_NO_AMMO: -5,
+    MORALE_NO_SUPPLY: -3,
+    AMMO_MAX: 100,
+    SUPPLY_RADIUS: 3,
+    SUPPLY_RATE: 15,
+    AMMO_MOVE_PER_MP: 1,
+    CP_COMPANY: 3, CP_BATTALION: 4,
+    CMD_RANGE_COMPANY: 6, CMD_RANGE_BATTALION: 8,
+    INTEL_MAX: 3,
+    INTEL_DECAY: -1,
+    INTEL_HIT_MOD: { 0: -0.25, 1: -0.05, 2: 0.05, 3: 0.10 },
+    DEF_BONUS_HIT_PENALTY: true,   // 《03》T-2 待 P3 签字口径：地形防御加成折算为防御姿态命中惩罚
+    AI_RANDOM_WEIGHT: { easy: 0.40, standard: 0.15, expert: 0.05 },
+    AI_SUPPORT_RATE: { easy: 0.0, standard: 0.60, expert: 0.90 },
+    AI_WITHDRAW_MORALE: { easy: null, standard: 30, expert: 40 },
+    // ── AI 决策质量轴（《04》§12.2，v1.6 新增）────────────────────────
+    // N4 铁律：难度只改「决策质量」，绝不改单位属性（《04》§18 B10）。
+    // intelThreshold  : AI 需要多高的情报才把敌方当目标（看得清 = 决策质量高）
+    // bestTargetRate   : 命中「最优目标」的概率，其余取次优（选得准 = 决策质量高）
+    // reconRate        : 侦察单位主动外探的概率（勤不勤侦察）
+    // nodeMinChain     : 火力节点开火所需的最低精度链（省不省弹药）
+    // airMinIntel      : 空袭目标所需的最低情报等级
+    AI_SKILL: {
+      easy: { intelThreshold: 3, bestTargetRate: 0.45, reconRate: 0.15, nodeMinChain: 'no_recon', airMinIntel: 1 },
+      standard: { intelThreshold: 2, bestTargetRate: 0.80, reconRate: 0.40, nodeMinChain: 'unconfirmed_coord', airMinIntel: 1 },
+      expert: { intelThreshold: 1, bestTargetRate: 1.00, reconRate: 0.70, nodeMinChain: 'confirmed', airMinIntel: 2 }
+    },
+    // AI 多回合推进：规划路线的回合数（v1.17）——原实现只按单回合机动寻路，
+    // 目标超出一步可达范围时 findPath 返回 null，单位「想走却走不动」→ 双方永不接敌。
+    AI_ADVANCE_TURNS: 4,
+    // AI 接触半径口径：'weapon' = 只在火力射程 +2 内视为受威胁；'vision' = 视野 +3（更敏感）
+    AI_CONTACT_MODE: 'weapon',
+    CHAIN_RANK: { no_recon: 0, unconfirmed_coord: 1, confirmed: 2 },
+    // ── 攻坚与区域防御（v1.11 新增，《04》§16.13）──────────────────
+    ZONE_DEF_HIT_BONUS: 0.05,      // 区域防御：防御方对区内敌人命中加成
+    ZONE_DEF_PENALTY: 0.05,        // 区域防御：区内敌人对防御方命中惩罚
+    ASSAULT_BONUS: 0.10,            // 攻坚：对处于区域防御中的目标命中加成
+    ZONE_DEF_MAX_RADIUS: 3,         // 区域防御半径上限（hex）
+    // ── 战场遮断（v1.11 新增，《04》§16.14）──────────────────────
+    INTERDICTION_RADIUS: 2,         // 遮断区半径（目标格 + 周围 18 格，共 19 格）
+    INTERDICTION_MAX: 3,            // 每方最多同时划定的遮断区数
+    INTERDICTION_CONTROL_RING: 1,   // 「我方实际控制区」= 已控据点及其周围 1 hex
+    INTERDICTION_STRIKE_SCALE: 0.5, // 遮断轰炸伤害系数（是常规出击的一半火力）
+    // ── 集群（v1.11 新增，《04》§16.15）──────────────────────────
+    CLUSTER_MIN_UNITS: 2,           // 组建集群的最少单位数
+    CLUSTER_MAX_UNITS: 4,           // 集群规模上限
+    // ── 装甲闪击战机制（v1.7 新增）──────────────────────────────────
+    // 强行军：装甲单位无视地形移动力惩罚推进，代价是下一回合进入整备、无法开火
+    FORCE_MOVE_MP: 1,          // 强行军时每个 hex 的移动力消耗（无视地形惩罚）
+    FORCE_MOVE_REST: 2,        // 强行军后需整备的回合计数（开火被锁直到归零）
+    // ── 射程纵深（v1.7 新增）────────────────────────────────────────
+    // 打击链纵深：火力节点在精度链「坐标已确认」时获得额外射程（纵深 ≠ 面杀伤）
+    STRIKE_CHAIN_DEPTH: { strong: 8, mid: 4, weak: 0 },
+    // 作用半径不加成：否则 U24「已确认」半径会与「散布降级」半径打平，降级机制形同虚设
+    STRIKE_CHAIN_BLAST: { strong: 0, mid: 0, weak: 0 },
+    // ── 无人机打击链纵深（v1.8 新增）────────────────────────────────
+    // 察打一体无人机沿用本方「多域打击链」标签：CN 是唯一 strikeChain strong，
+    // 因此只有中国的无人机能同时拿到「更远」与「更准」
+    DRONE_CHAIN_DEPTH: { strong: 2, mid: 1, weak: 0 },
+    // 依托天基预警：MDA 预警生效且防守方远程防空（U29）已展开 → 弹道导弹命中期望减半
+    // （等价于《11》U29「依托天基预警 +50%」：防御方防御效能 +50%）（关闭《12》S15）
+    AD_MDA_HIT_MULT: 0.5,
+    SPACE_REFRESH: { strong: 3, mid: 5, weak: 0 },   // 天基重访周期（回合）
+    EW_DURATION: { strong: 3, mid: 2, weak: 1 },
+    EW_EFFECT: { strong: -0.08, mid: -0.05, weak: -0.03 },
+    AD_HIT_BONUS: { strong: 0.10, mid: 0.05, weak: 0.00 },
+    STRIKE_CHAIN_BONUS: { strong: 0.05, mid: 0.03, weak: 0.00 },
+    STRIKE_CHAIN_INTEL: { strong: 2, mid: 3, weak: 99 },
+    // ── 形态 C 火力节点（《04》§16.3.1 / 《03》§19）─────────────────────
+    NODE_DEPLOY_TURNS: { U24: 2, U25: 3, U26: 2, U32: 4 },
+    NODE_ROUNDS_CAP: { U24: 12, U25: 4, U26: 8, U32: 2 },
+    NODE_RELOAD_TURNS: 2,
+    NODE_RELOAD_BY_UID: { U32: 5 },          // 战役导弹营：发射速率慢（装填 5 回合）
+    NODE_MP: 2,
+    NODE_ARC_RANGE: { U24: 40, U25: 48, U26: 34, U32: 48 },
+    NODE_BLAST: { U24: 2, U25: 1, U26: 1, U32: 2 },
+    NODE_DEGRADE_MULT: 0.40,          // 缺环降级伤害系数
+    NODE_DEGRADE_RADIUS_MULT: 1.5,    // 缺环时作用半径放大（向上取整）
+    NODE_COORD_INTEL: 2,              // 坐标确认所需情报等级
+    NODE_RECON_INTEL: 1,              // 侦察环所需情报等级
+    NODE_EXPOSURE_INTEL_DELTA: 0.05,  // 暴露后按"已确认"处理的 Δintel
+    NODE_STUCK_HIT_MULT: 1.5,         // 暴露且未打后撤 → 敌方对其命中倍率
+    NODE_STUCK_HIT_MULT_EU: 2.0,      // 欧阵营专属强化（《04》§17.3）
+    NODE_FORCED_DISENGAGE: ['EU'],    // 强制打后撤的阵营
+    VP_WIN_MARGIN: 2,                  // 控制点「战役目标达成」的领先门槛（v1.7；v1.10 起不再用于早胜）
+    WIN_ATTRITION_RATIO: 0.2,          // 「大部分消灭有生力量」的判定：存活 ≤ 初始 × 20%（v1.10）
+    ARC_HIT_PENALTY: -0.10,           // 《04》§3.3 第 2 条：曲射额外命中惩罚
+    // ── 形态 B 空中编队（《04》§16.5 / 《03》§18）────────────────────
+    AIR: {
+      wavesPerTurn: { AIRFIELD: 2, CARRIER_CATAPULT: 3, CARRIER_SKI_JUMP: 2, ISLAND_STRIP: 1 },
+      sortiesPerWave: { AIRFIELD: 2, CARRIER_CATAPULT: 2, CARRIER_SKI_JUMP: 2, ISLAND_STRIP: 1 },
+      launchPrepTurns: { AIRFIELD: 0, CARRIER_CATAPULT: 0, CARRIER_SKI_JUMP: 1, ISLAND_STRIP: 0 },
+      capacityFormations: 2,
+      fuelCap: 100,
+      refillRate: 25,
+      baseDef: 40,
+      maintenanceSlots: { AIRFIELD: 3, CARRIER: 2, ISLAND_STRIP: 1 },
+      maintenanceTurns: 2,
+      fuelPerHex: 0.5,          // 往返油料（点/hex）—— v1.27：全机型油耗再降一半（原 1）
+      detourAllowance: 4,       // 绕飞额外路径上限（hex）
+      coverageRadius: { AIRFIELD: 18, CARRIER: 14, ISLAND_STRIP: 10 },  // v1.6：10/8/6 → 18/14/10
+      interceptAmmoCap: 2,      // 每防空单位每回合拦截弹上限
+      interceptCostPerWave: 1,  // 每波每防空单位消耗
+      airBlast: 2,              // 空袭作用半径（hex）—— v1.6：1 → 2，让"轰炸"有实际面杀伤
+      baseFormationProtos: ['U21', 'U23'],
+      strategicFormationProto: 'U47',   // 大型战略隐身轰炸机（仅中美配备，v1.22）
+      ewFormationProto: 'U50',          // 电子战飞机编队（仅中美配备，v1.27）
+      awacsFormationProto: 'U51'         // 预警机编队（中美俄欧日印配备，v1.29）
+    },
+    // ── 五机型空军（v1.32）：机型职能 / 可执行任务 / 制空权权重 ──────────
+    //   missions 为该机型可执行的任务；default 为半自动模式下的默认任务
+    //   weight 为制空权计分权重（重型隐身战斗机最高，轰炸机几乎不贡献）
+    AIR_KIND: {
+      heavy:  { label: '重型隐身战斗机', roles: ['制空权', '精确对地打击'], weight: 3.0, missions: ['airsuperiority', 'strike', 'recon'], defaultMission: 'airsuperiority' },
+      multi:  { label: '隐身中型多用途战机', roles: ['多用途对空/对地'], weight: 2.0, missions: ['strike', 'airsuperiority', 'recon'], defaultMission: 'strike' },
+      bomber: { label: '隐身战略轰炸机', roles: ['战役/战略轰炸'], weight: 0.5, missions: ['precision', 'carpet'], defaultMission: 'precision' },
+      ew:     { label: '电子战飞机', roles: ['电子压制'], weight: 0.5, missions: ['ew'], defaultMission: 'ew' },
+      awacs:  { label: '空中预警机', roles: ['侦察指挥', '护航伴随'], weight: 1.0, missions: ['sead', 'recon'], defaultMission: 'auto' }
+    },
+    // 任务说明（界面与战报共用）
+    AIR_MISSION: {
+      airsuperiority: { name: '制空巡逻', desc: '夺取目标空域制空权，与敌方编队空战，不对地打击' },
+      strike:         { name: '精确对地打击', desc: '对目标区实施精确对地打击（作用半径 2 hex）' },
+      precision:      { name: '精确轰炸', desc: '战略轰炸机对单一目标精确投弹（作用半径 1 hex，命中与伤害提高）' },
+      carpet:         { name: '地毯式轰炸', desc: '战略轰炸机对目标区大面积覆盖轰炸（作用半径 5 hex，命中与伤害降低，士气打击加倍）' },
+      recon:          { name: '空中侦察', desc: '提升目标区敌方单位情报等级' },
+      ew:             { name: '电子压制', desc: '瘫痪目标区敌方防空并展开电子战覆盖' },
+      sead:           { name: '护航反制', desc: '压制/摧毁目标区敌方防空，并与敌方编队交战' },
+      auto:           { name: '自动值守', desc: '预警机自动侦察、指挥与护航伴随，无需下达指令' }
+    },
+    // 中美具名五机型（v1.32）：其余阵营沿用通用编队
+    AIR_AIRFRAME: {
+      CN: {
+        protos: ['U52', 'U53', 'U47', 'U50', 'U51'],
+        names: {
+          U52: '歼-20 重型隐身战斗机',
+          U53: '歼-35 隐身中型多用途战机',
+          U47: '轰-20 隐身战略轰炸机',
+          U50: '歼-16D 电子战飞机',
+          U51: '空警-3000 预警机'
+        }
+      },
+      US: {
+        protos: ['U52', 'U53', 'U47', 'U50', 'U51'],
+        names: {
+          U52: 'F-22 重型隐身战斗机',
+          U53: 'F-35 隐身中型多用途战机',
+          U47: 'B-2 隐身战略轰炸机',
+          U50: 'EA-18G 电子战飞机',
+          U51: 'E-7 预警机'
+        }
+      }
+    },
+    // 制空权（v1.32）：一方空中战力 ≥ 对方 1.5 倍即掌握制空权
+    AIR_SUPERIORITY_RATIO: 1.5,
+    AIR_SUPERIORITY_LOSS: 0.25,       // 无制空权一方出击时额外损失架次比例
+    AIR_SUPERIORITY_EXPOSURE_INTEL: 2, // 丧失制空权一方地面单位被对方掌握到的最低情报等级
+    AIR_PRECISION_HIT_BONUS: 0.15,     // 精确轰炸命中加成
+    AIR_PRECISION_DMG_MULT: 1.2,       // 精确轰炸伤害倍率
+    AIR_CARPET_HIT_MULT: 0.75,         // 地毯式轰炸命中倍率
+    AIR_CARPET_DMG_MULT: 0.85,         // 地毯式轰炸伤害倍率
+    AIR_CARPET_MORALE_MULT: 2,         // 地毯式轰炸士气打击倍率
+    AIR_ESCORT_EXTRA_LOSS: 1,          // 预警机护航机拦截敌方编队时造成的额外架次损失
+    // ── 按阵营改称 / 改配（《04》§6.2c，v1.31 新增）────────────────
+    //   同一原型在不同阵营可不同名称与参数（原型 ID 与出生位不变 → 平衡可比）
+    //   FACTION_UNIT_MOD 的参数覆盖到原型的**副本**，不影响其它阵营
+    FACTION_UNIT_NAME: {
+      CN: { U31: '察打一体无人机大队' },
+      US: { U05: '空降装甲连', U06: '装甲营' },
+      RF: { U05: '装甲营', U45: '强化自走炮连' },
+      EU: { U05: '装甲连', U38: '机步连' },
+      IN: { U05: '装甲营', U38: '机步营' },
+      IR: { U05: '装甲营' },
+      JP: { U05: '装甲连' }
+    },
+    FACTION_UNIT_MOD: {
+      US: { U05: { atk: 135, def: 100, airdrop: true } },      // 空降装甲连：机动同空降机步排、战斗力强悍、可空降
+      IR: { U03: { mob: 11, vis: 7 } },                        // 无人机侦察班：大幅提高机动性
+      JP: { U03: { mob: 11, vis: 7 } }                         // 无人机侦察班：大幅提高机动性
+    },
+    // ── 预警机档位（《04》§16.18，v1.29 新增）──────────────────────    //   detect   探测半径（hex）
+    //   area     活动范围：global 全域（可在对方防空火力外巡逻）/ ownControl 仅己方控制区
+    //   endurance 制空（滞空）回合数
+    //   jam      抗干扰：覆盖区内单位受电子压制的影响折减比例
+    //   escort   护航机型：stealth 隐身护航机 / normal 普通护航机
+    //   sead     反制防空导弹：full 完全压制 / partial 部分压制
+    AEW: {
+      CN: { name: '大型预警机（先进）', detect: 18, area: 'global', endurance: 3, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90 },
+      US: { name: '大型预警机（先进）', detect: 18, area: 'global', endurance: 3, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90 },
+      RF: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      IN: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      EU: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      JP: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      IR: null
+    },
+    // ── 电子战模式（《04》§16.17，v1.27 新增）──────────────────────
+    // 阵营电子战强度：压制强度（power）与电子战覆盖半径（radius）
+    //   战役级 100 / 较强 70 / 一定 45 / 无 0
+    // 反制规则：影响比例 ratio = (敌方压制 − 己方反制) ÷ 敌方压制
+    //   ratio ≤ 0 → 对等或超过，不受影响；ratio 越高影响越强
+    EW_FORCE: {
+      CN: { power: 100, radius: 10, tier: '战役级' },
+      US: { power: 100, radius: 10, tier: '战役级' },
+      RF: { power: 70, radius: 8, tier: '较强' },
+      EU: { power: 70, radius: 8, tier: '较强' },
+      IN: { power: 45, radius: 6, tier: '一定' },
+      JP: { power: 45, radius: 6, tier: '一定' },
+      IR: { power: 0, radius: 0, tier: '无' }
+    },
+    EW_TIER_HEAVY: 0.60,       // 重度压制阈值：完全失去指挥链 + 丧失行动/侦察/作战
+    EW_TIER_MODERATE: 0.30,    // 中度压制阈值：失去指挥链 + 命中/视野折减
+    EW_HIT_PENALTY: 0.20,      // 命中惩罚系数（按 ratio 线性折减）
+    EW_CMD_PENALTY: 0.05,      // 指挥所中度受压制时的通信劣化（全方命中折减）
+    EW_PLANE_RADIUS_BONUS: 4,   // 电子战飞机（空中基地编队）比地面电子战单位多覆盖的半径
+    // ── 空军能力分档（v1.9 新增，《04》§16.11）────────────────────
+    // 五项能力决定一个阵营空军的作战方式：
+    //   stealth    天然隐身：被拦截时的等效拦截弹量大幅折减
+    //   global     全域航程：可飞到战场任意角落
+    //   standOff   防区外作战：可在敌方防空圈**外**实施空战/侦察/精确轰炸（不受拦截）
+    //   ewSuppress 电子压制：可瘫痪敌方防空若干回合
+    //   zone       作战圈层：global 全域 / ownAD 己方防空圈内 / ownRecon 己方侦察圈内
+    AIR_FORCE: {
+      CN: { stealth: true, global: true, standOff: true, ewSuppress: true, zone: 'global', sorties: 2, waves: 3, fuelFactor: 1 / 3, strategic: true, formations: 5, fuelCap: 200, ewPlane: true, awacs: true, label: '隐身 · 全域 · 防区外空战/侦察/精确轰炸/电子压制 · 战略隐身轰炸机 · 电子战飞机 · 先进大型预警机 · 油耗 1/3 · 油储 ×2' },
+      US: { stealth: true, global: true, standOff: true, ewSuppress: true, zone: 'global', sorties: 2, waves: 3, fuelFactor: 1 / 3, strategic: true, formations: 5, fuelCap: 200, ewPlane: true, awacs: true, label: '隐身 · 全域 · 防区外空战/侦察/精确轰炸/电子压制 · 战略隐身轰炸机 · 电子战飞机 · 先进大型预警机 · 油耗 1/3 · 油储 ×2' },
+      RF: { stealth: false, global: true, standOff: false, ewSuppress: false, zone: 'global', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '全域航程与作战，无隐身、无防区外 · 预警机（标准型）' },
+      EU: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（中型）' },
+      JP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（中型）' },
+      IN: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方侦察区域内小范围轰炸 · 预警机（标准型）' },
+      IR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, label: '仅在己方侦察区域内小范围轰炸（无预警机）' }
+    },
+    // 中美空军的油耗系数（1/3）与波次上限：远距打击不再被油料卡死
+    AIR_STEALTH_INTERCEPT: 0.4,   // 隐身编队被拦截时的等效拦截弹量系数
+    AIR_EW_SUPPRESS_ROUNDS: 3,     // 电子压制持续回合
+    AIR_RECON_INTEL: 2,            // 空中侦察提供的情报等级提升
+    AIR_RECON_RADIUS: 2,            // 空中侦察的情报覆盖半径（hex）
+    AIR_AIRCOMBAT_RATIO: 0.5,       // 空战中双方编队交换的架次比例
+    AIR_AIRCOMBAT_RANGE: 10,         // 敌方机场周边多少 hex 内会触发空战
+    AIR_BASE_LOSS_DELAY: 2,           // 基地被毁后编队延迟几回合才消失（S14）
+    AIR_ZONE_RADIUS: {
+      global: 99,      // 全域（实际不设限）
+      ownAD: 0,        // 由本方防空单位覆盖派生
+      ownRecon: 0      // 由本方侦察/无人机视野派生
+    },
+    SPACE: {
+      revisitTurns: { LEO: 3, MEO: 5, GEO: 8 },
+      coverageRadius: 10,
+      intelGain: 1,
+      cmdTurnReduction: 1,       // 指挥链加速：脱链士气惩罚减半
+      commImmunity: true,        // 通信卫星覆盖区免疫电子战（通信类）影响
+      mdaWarningRounds: 1,
+      interceptCharges: 1,       // 天基拦截余量，每次过顶 +1
+      interceptH: 0.55,          // 曲射口径（H0 0.55 + Δarc −0.10 + Δintel 0.10）
+      jamDurationTurns: 2,
+      asatCharges: 1,            // 每方反卫星次数
+      asatNodeUid: 'U25',        // 反卫星由该 C 类节点执行
+      programIntelForDetection: 1 // 探测到敌方天基计划所需的 spaceProgramIntel 等级
+    }
+  };
+
+  /* =========================================================================
+   * 1. 工具：确定性随机
+   * ====================================================================== */
+  function makeRng(seed) {
+    let s = (seed >>> 0) || 1;
+    const r = {
+      seed: s,
+      next() { s |= 0; s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; },
+      reset(newSeed) { s = (newSeed >>> 0) || 1; r.seed = s; }
+    };
+    return r;
+  }
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const round2 = (v) => Math.round(v * 100) / 100;
+
+  /* =========================================================================
+   * 2. 六角格数学（轴向坐标 pointy-top）
+   * ====================================================================== */
+  const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+  const hkey = (q, r) => q + ',' + r;
+  function hdist(a, b) {
+    const dq = a.q - b.q, dr = a.r - b.r;
+    return (Math.abs(dq) + Math.abs(dq + dr) + Math.abs(dr)) / 2;
+  }
+  function hneighbors(h) {
+    return DIRS.map(d => ({ q: h.q + d[0], r: h.r + d[1] }));
+  }
+  function hline(a, b) {
+    const N = hdist(a, b);
+    if (N === 0) return [{ q: a.q, r: a.r }];
+    // 线性插值 + 立方体取整
+    const x = a.q, z = a.r, y = -x - z;
+    const x2 = b.q, z2 = b.r, y2 = -x2 - z2;
+    const out = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      let rx = x + (x2 - x) * t, ry = y + (y2 - y) * t, rz = z + (z2 - z) * t;
+      let rxr = Math.round(rx), ryr = Math.round(ry), rzr = Math.round(rz);
+      const dx = Math.abs(rxr - rx), dy = Math.abs(ryr - ry), dz = Math.abs(rzr - rz);
+      if (dx > dy && dx > dz) rxr = -ryr - rzr;
+      else if (dy > dz) ryr = -rxr - rzr;
+      else rzr = -rxr - ryr;
+      out.push({ q: rxr, r: rzr });
+    }
+    return out;
+  }
+  function hrings(a, radius) {
+    // 半径必须是整数：非整数会生成小数坐标，hex key 全部失配（威胁图/覆盖圈会整体失效）
+    const R = Math.max(0, Math.ceil(radius));
+    const out = [];
+    for (let dq = -R; dq <= R; dq++) {
+      const lo = Math.max(-R, -dq - R), hi = Math.min(R, -dq + R);
+      for (let dr = lo; dr <= hi; dr++) out.push({ q: a.q + dq, r: a.r + dr });
+    }
+    return out;
+  }
+  function hexToPixel(h, size) {
+    return { x: size * Math.sqrt(3) * (h.q + h.r / 2), y: size * 1.5 * h.r };
+  }
+  function pixelToHex(x, y, size) {
+    const qf = (Math.sqrt(3) / 3 * x - y / 3) / size;
+    const rf = (2 / 3 * y) / size;
+    return cubeRound(qf, -qf - rf, rf);
+  }
+  function cubeRound(x, y, z) {
+    let rx = Math.round(x), ry = Math.round(y), rz = Math.round(z);
+    const dx = Math.abs(rx - x), dy = Math.abs(ry - y), dz = Math.abs(rz - z);
+    if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry;
+    return { q: rx, r: rz };
+  }
+
+  /* =========================================================================
+   * 3. 地图
+   * ====================================================================== */
+  // 场景模板（《04》§11 M1~M5；v1.6 扩展为 S1~S7）
+  // layout 决定建图骨架，七种布局对应七种不同的战术命题：
+  //   corridor 纵贯河谷（渡口受限） / urban 铁路枢纽（路网切割）/ mountain 山隘（隘口受限）
+  //   city     街区巷战（短射程口袋）  / coastal 滨海走廊（海岸线约束）/
+  //   highland 高原开阔（机动受限）   / delta   三角洲水网（桥即绞肉机）
+  const SCENARIOS = {
+    S1: {
+      id: 'S1', name: '河谷走廊', brief: '一条纵贯南北的河谷走廊连接两侧高地，中部有两处渡口与一座铁路枢纽。谁先控制枢纽并切断对方补给，谁就掌握主动。',
+      layout: 'corridor', width: 36, height: 22, maxTurns: 22, vpCount: 4,
+      terrainWeights: { T01: 30, T02: 8, T03: 18, T04: 14, T05: 8, T06: 5, T07: 6, T08: 11 },
+      objective: 'T1'
+    },
+    S2: {
+      id: 'S2', name: '铁路枢纽', brief: '工业区的中央车站是双方后勤的心脏。枢纽四周是开阔地与残破街区，正面推进代价极高。',
+      layout: 'urban', width: 40, height: 24, maxTurns: 24, vpCount: 6,
+      terrainWeights: { T01: 14, T02: 24, T03: 6, T04: 8, T05: 34, T06: 6, T07: 2, T08: 6 },
+      objective: 'T1'
+    },
+    S3: {
+      id: 'S3', name: '山隘走廊', brief: '两侧山体夹出一条南北隘道，只有三条路能过车。山脊上的观察哨让任何机动都暴露在对方视野里。',
+      layout: 'mountain', width: 36, height: 22, maxTurns: 22, vpCount: 4,
+      terrainWeights: { T01: 18, T02: 4, T03: 26, T04: 16, T05: 5, T06: 7, T07: 3, T08: 21 },
+      objective: 'T1'
+    },
+    S4: {
+      id: 'S4', name: '城区巷战', brief: '老城区的街巷把战场切成无数短射程口袋。步战优势在这里被放大，但补给线一旦被切断，谁也撑不过三个回合。',
+      layout: 'city', width: 36, height: 22, maxTurns: 20, vpCount: 5,
+      terrainWeights: { T01: 10, T02: 20, T03: 4, T04: 4, T05: 46, T06: 8, T07: 2, T08: 6 },
+      objective: 'T1'
+    },
+    S5: {
+      id: 'S5', name: '滨海走廊', brief: '沿海公路串起滩头、机场与后方工业园。北面是海，任何侧翼机动都会把自己送进滩涂；内陆丘陵能俯瞰整条公路。',
+      layout: 'coastal', width: 42, height: 26, maxTurns: 26, vpCount: 5,
+      terrainWeights: { T01: 26, T02: 10, T03: 18, T04: 12, T05: 8, T06: 5, T07: 4, T08: 10, T09: 4, T10: 3 },
+      objective: 'T1'
+    },
+    S6: {
+      id: 'S6', name: '高原争夺', brief: '起伏的高原几乎没有天然屏障，双方都能看到彼此。机动距离被地形吃掉，谁先把部队铺开谁就先挨打。',
+      layout: 'highland', width: 40, height: 24, maxTurns: 24, vpCount: 5,
+      terrainWeights: { T01: 18, T02: 4, T03: 30, T04: 16, T05: 4, T06: 6, T07: 2, T08: 20 },
+      objective: 'T1'
+    },
+    S7: {
+      id: 'S7', name: '三角洲水网', brief: '河汊把战区切成一片片岛。没有桥的地方过不去，有桥的地方就是绞肉机——控制桥梁比控制地面更重要。',
+      layout: 'delta', width: 42, height: 26, maxTurns: 28, vpCount: 6,
+      terrainWeights: { T01: 24, T02: 8, T03: 12, T04: 24, T05: 8, T06: 5, T07: 14, T08: 5 },
+      objective: 'T1'
+    },
+    S8: {
+      id: 'S8', name: '双桥要点', brief: '一条贯穿南北的宽河把战区切成东西两块，只有两座桥能过。桥头就是战场——夺桥、守桥、还是绕过去抢要点，全看你怎么下决心。',
+      layout: 'bridges', width: 40, height: 24, maxTurns: 24, vpCount: 5,
+      terrainWeights: { T01: 26, T02: 8, T03: 20, T04: 16, T05: 8, T06: 4, T07: 12, T08: 6, T10: 4 },
+      objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：14 回合内占领 3 个据点'
+    },
+    S9: {
+      id: 'S9', name: '环城攻坚', brief: '中央要塞被一圈开阔地包住，四个城区入口各成一路。开阔地利于机动，城区利于固守——是围点打援，还是四面强攻？',
+      layout: 'ring', width: 38, height: 24, maxTurns: 26, vpCount: 5,
+      terrainWeights: { T01: 22, T02: 8, T03: 14, T04: 18, T05: 22, T06: 8, T08: 8 },
+      objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位'
+    }
+  };
+
+  function createMap(spec, rng) {
+    const map = { w: spec.width, h: spec.height, cells: new Map(), vps: [], spec };
+    const keys = Object.keys(spec.terrainWeights);
+    const weights = keys.map(k => spec.terrainWeights[k]);
+    const total = weights.reduce((a, b) => a + b, 0);
+    function pickTerrain() {
+      let t = rng.next() * total;
+      for (let i = 0; i < keys.length; i++) { t -= weights[i]; if (t <= 0) return keys[i]; }
+      return keys[0];
+    }
+    for (let r = 0; r < map.h; r++) {
+      for (let q = 0; q < map.w; q++) {
+        map.cells.set(hkey(q, r), { q, r, terrain: pickTerrain() });
+      }
+    }
+    const setT = (q, r, id) => { const c = map.cells.get(hkey(q, r)); if (c) c.terrain = id; };
+    function fillRect(q0, r0, w, h, id, p) {
+      for (let r = r0; r < r0 + h; r++) for (let q = q0; q < q0 + w; q++) {
+        if (q < 0 || r < 0 || q >= map.w || r >= map.h) continue;
+        if (p !== undefined && rng.next() > p) continue;
+        setT(q, r, id);
+      }
+    }
+    function townAt(cq, cr, radius) {
+      for (let r = cr - radius; r <= cr + radius; r++) {
+        for (let q = cq - radius; q <= cq + radius; q++) {
+          const c = map.cells.get(hkey(q, r));
+          if (!c) continue;
+          if (c.terrain === 'T07' || c.terrain === 'TBR') continue;
+          c.terrain = 'T05';
+        }
+      }
+    }
+    function fortAt(cq, cr) {
+      const c = map.cells.get(hkey(cq, cr));
+      if (c && c.terrain !== 'T07' && c.terrain !== 'TBR') c.terrain = 'T06';
+    }
+    const vpSpots = [];
+    const layout = spec.layout || 'corridor';
+
+    if (layout === 'corridor') {
+      // 纵贯南北的河谷：一条 2 格宽的河流把战场切成东西两半，仅两处渡口可过
+      const cx = Math.floor(map.w * 0.5);
+      const centers = [];
+      for (let r = 0; r < map.h; r++) {
+        const off = Math.round(Math.sin(r / map.h * Math.PI * 1.6) * 1.6);
+        const c0 = cx + off;
+        setT(c0, r, 'T07'); setT(c0 + 1, r, 'T07');
+        centers.push(c0);
+        for (let d = 3; d <= 5; d++) { setT(c0 - d, r, 'T03'); setT(c0 + 2 + d, r, 'T03'); }
+      }
+      const fordRows = [Math.floor(map.h * 0.30), Math.floor(map.h * 0.70)];
+      fordRows.forEach(fr => { setT(centers[fr], fr, 'TBR'); setT(centers[fr] + 1, fr, 'TBR'); });
+      townAt(cx - 7, Math.floor(map.h * 0.20), 2);
+      townAt(cx + 9, Math.floor(map.h * 0.44), 2);
+      townAt(cx - 8, Math.floor(map.h * 0.80), 2);
+      fortAt(cx - 3, Math.floor(map.h * 0.50)); fortAt(cx + 4, Math.floor(map.h * 0.50));
+      vpSpots.push({ q: centers[fordRows[0]], r: fordRows[0] });
+      vpSpots.push({ q: centers[fordRows[1]], r: fordRows[1] });
+      vpSpots.push({ q: cx - 7, r: Math.floor(map.h * 0.20) });
+      vpSpots.push({ q: cx + 9, r: Math.floor(map.h * 0.44) });
+    } else if (layout === 'bridges') {
+      // 双桥要点（v1.19 新增骨架）：一条贯穿南北的宽河把战场切成东西两块，
+      // 只有两座桥能过——桥头即要点，夺桥与守桥决定全局。
+      const cx = Math.floor(map.w * 0.5);
+      const centers = [];
+      for (let r = 0; r < map.h; r++) {
+        const off = Math.round(Math.sin(r / map.h * Math.PI * 1.1) * 1.2);
+        const c0 = cx + off;
+        setT(c0, r, 'T07'); setT(c0 + 1, r, 'T07'); setT(c0 + 2, r, 'T07');
+        centers.push(c0);
+        for (let d = 4; d <= 6; d++) { setT(c0 - d, r, 'T03'); setT(c0 + 3 + d, r, 'T03'); }
+      }
+      const bridgeRows = [Math.floor(map.h * 0.28), Math.floor(map.h * 0.72)];
+      bridgeRows.forEach(br => {
+        for (let k = 0; k < 3; k++) setT(centers[br] + k, br, 'TBR');
+        fortAt(centers[br] - 1, br); fortAt(centers[br] + 3, br);
+      });
+      townAt(cx - 8, Math.floor(map.h * 0.16), 2);
+      townAt(cx + 10, Math.floor(map.h * 0.40), 2);
+      townAt(cx - 9, Math.floor(map.h * 0.84), 2);
+      fillRect(Math.floor(map.w * 0.06), Math.floor(map.h * 0.50), 5, 4, 'T10');
+      fillRect(Math.floor(map.w * 0.88), Math.floor(map.h * 0.30), 5, 4, 'T10');
+      vpSpots.push({ q: centers[bridgeRows[0]] + 1, r: bridgeRows[0] });
+      vpSpots.push({ q: centers[bridgeRows[1]] + 1, r: bridgeRows[1] });
+      vpSpots.push({ q: cx - 8, r: Math.floor(map.h * 0.16) });
+      vpSpots.push({ q: cx + 10, r: Math.floor(map.h * 0.40) });
+      vpSpots.push({ q: Math.floor(map.w * 0.5), r: Math.floor(map.h * 0.5) });
+    } else if (layout === 'ring') {
+      // 环城攻坚（v1.19 新增骨架）：中央要塞被环形开阔地包住，四个城区入口各成一路
+      const pcx = Math.floor(map.w * 0.5), pcy = Math.floor(map.h * 0.5);
+      const ringR = Math.min(map.w, map.h) * 0.24;
+      for (const c of map.cells.values()) {
+        const d = Math.hypot((c.q - pcx) * 0.87, (c.r - pcy) * 1.0);
+        if (d < ringR * 0.42) continue;               // 中心留空
+        if (d < ringR) c.terrain = 'T01';            // 环形开阔地（机动战）
+        else if (d < ringR * 1.5) c.terrain = rng.next() < 0.55 ? 'T05' : 'T04';  // 外圈街区
+      }
+      fillRect(pcx - 2, pcy - 2, 5, 5, 'T06');       // 中央要塞
+      const gates = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+      gates.forEach(gd => {
+        const gx = pcx + gd[0] * Math.round(ringR * 0.8), gy = pcy + gd[1] * Math.round(ringR * 0.8);
+        fortAt(gx, gy);
+        vpSpots.push({ q: gx, r: gy });
+      });
+      vpSpots.push({ q: pcx, r: pcy });
+      townAt(Math.floor(map.w * 0.12), Math.floor(map.h * 0.12), 2);
+      townAt(Math.floor(map.w * 0.86), Math.floor(map.h * 0.20), 2);
+      townAt(Math.floor(map.w * 0.14), Math.floor(map.h * 0.84), 2);
+      townAt(Math.floor(map.w * 0.84), Math.floor(map.h * 0.82), 2);
+      fillRect(Math.floor(map.w * 0.44), Math.floor(map.h * 0.06), 5, 3, 'T10');
+      fillRect(Math.floor(map.w * 0.52), Math.floor(map.h * 0.90), 5, 3, 'T10');
+    } else if (layout === 'urban') {
+      // 铁路枢纽：规则路网把城区切成街区，中央车站是唯一枢纽
+      for (let q = 0; q < map.w; q++) if (q % 5 === 2) for (let r = 0; r < map.h; r++) setT(q, r, 'T02');
+      for (let r = 0; r < map.h; r++) if (r % 5 === 2) for (let q = 0; q < map.w; q++) setT(q, r, 'T02');
+      const railRow = Math.floor(map.h * 0.5);
+      for (let q = 0; q < map.w; q++) setT(q, railRow, 'T02');
+      const scx = Math.floor(map.w * 0.5);
+      fillRect(scx - 3, railRow - 2, 7, 5, 'T05');
+      fillRect(scx - 1, railRow - 1, 3, 3, 'T06');
+      for (let i = 0; i < 5; i++) {
+        townAt(4 + Math.floor(rng.next() * (map.w - 8)), 2 + Math.floor(rng.next() * (map.h - 4)), 2);
+      }
+      fortAt(scx - 6, railRow - 3); fortAt(scx + 6, railRow + 3);
+      vpSpots.push({ q: scx, r: railRow });
+      vpSpots.push({ q: scx - 6, r: railRow - 3 });
+      vpSpots.push({ q: scx + 6, r: railRow + 3 });
+      vpSpots.push({ q: Math.floor(map.w * 0.20), r: Math.floor(map.h * 0.22) });
+      vpSpots.push({ q: Math.floor(map.w * 0.80), r: Math.floor(map.h * 0.78) });
+      vpSpots.push({ q: Math.floor(map.w * 0.50), r: Math.floor(map.h * 0.14) });
+    } else if (layout === 'mountain') {
+      // 山隘：两侧山体夹出一条南北隘道，仅三条路可通
+      const cx = Math.floor(map.w * 0.5);
+      const centers = [];
+      for (let r = 0; r < map.h; r++) {
+        const off = Math.round(Math.sin(r / map.h * Math.PI * 1.2) * 1.2);
+        centers.push(cx + off);
+        for (let q = 0; q < map.w; q++) {
+          const d = Math.abs(q - (cx + off));
+          if (d >= 5 && d <= 8) setT(q, r, 'T08');
+          else if (d > 8) setT(q, r, rng.next() < 0.45 ? 'T03' : 'T08');
+        }
+      }
+      const passRows = [Math.floor(map.h * 0.18), Math.floor(map.h * 0.48), Math.floor(map.h * 0.80)];
+      passRows.forEach(pr => {
+        for (let q = 0; q < map.w; q++) if (Math.abs(q - centers[pr]) <= 4) setT(q, pr, 'T01');
+      });
+      for (let i = 0; i < 4; i++) {
+        fillRect(3 + Math.floor(rng.next() * (map.w - 8)), 2 + Math.floor(rng.next() * (map.h - 6)), 5, 5, 'T04', 0.7);
+      }
+      fortAt(cx - 3, Math.floor(map.h * 0.48)); fortAt(cx + 3, Math.floor(map.h * 0.48));
+      passRows.forEach(pr => vpSpots.push({ q: centers[pr], r: pr }));
+      vpSpots.push({ q: cx - 9, r: Math.floor(map.h * 0.66) });
+    } else if (layout === 'city') {
+      // 城区巷战：4 格一格的窄街网络 + 高密度街区
+      for (let q = 0; q < map.w; q++) if (q % 4 === 1) for (let r = 0; r < map.h; r++) setT(q, r, 'T02');
+      for (let r = 0; r < map.h; r++) if (r % 4 === 1) for (let q = 0; q < map.w; q++) setT(q, r, 'T02');
+      for (let i = 0; i < 10; i++) {
+        townAt(3 + Math.floor(rng.next() * (map.w - 6)), 3 + Math.floor(rng.next() * (map.h - 6)), 2);
+      }
+      const pcx = Math.floor(map.w * 0.5), pcy = Math.floor(map.h * 0.5);
+      fillRect(pcx - 3, pcy - 3, 7, 7, 'T05');
+      fortAt(pcx, pcy);
+      vpSpots.push({ q: pcx, r: pcy });
+      vpSpots.push({ q: Math.floor(map.w * 0.25), r: Math.floor(map.h * 0.25) });
+      vpSpots.push({ q: Math.floor(map.w * 0.75), r: Math.floor(map.h * 0.75) });
+      vpSpots.push({ q: Math.floor(map.w * 0.18), r: Math.floor(map.h * 0.80) });
+      vpSpots.push({ q: Math.floor(map.w * 0.82), r: Math.floor(map.h * 0.20) });
+    } else if (layout === 'coastal') {
+      // 滨海走廊：北面是海，海岸线把战场压成一条东西向的带
+      const seaRows = 5;
+      for (let r = 0; r < seaRows; r++) for (let q = 0; q < map.w; q++) setT(q, r, 'T11');
+      for (let q = 0; q < map.w; q++) setT(q, seaRows, 'T12');
+      const shore = seaRows + 1;
+      for (let q = 0; q < map.w; q++) setT(q, shore, 'T02');   // 沿海公路
+      const beachCols = [Math.floor(map.w * 0.22), Math.floor(map.w * 0.74)];
+      beachCols.forEach(bc => {
+        for (let q = bc - 1; q <= bc + 1; q++) for (let r = shore; r <= shore + 3; r++) setT(q, r, 'T12');
+      });
+      for (let q = 0; q < map.w; q++) for (let r = shore + 4; r < shore + 8; r++) if (rng.next() < 0.55) setT(q, r, 'T08');
+      fillRect(Math.floor(map.w * 0.06), shore - 0, 5, 3, 'T10');
+      fillRect(Math.floor(map.w * 0.86), shore - 0, 5, 3, 'T10');
+      townAt(Math.floor(map.w * 0.44), Math.floor(map.h * 0.80), 2);
+      fortAt(beachCols[0], shore + 2); fortAt(beachCols[1], shore + 2);
+      vpSpots.push({ q: beachCols[0], r: shore + 2 });
+      vpSpots.push({ q: beachCols[1], r: shore + 2 });
+      vpSpots.push({ q: Math.floor(map.w * 0.5), r: shore });
+      vpSpots.push({ q: Math.floor(map.w * 0.08), r: shore + 1 });
+      vpSpots.push({ q: Math.floor(map.w * 0.44), r: Math.floor(map.h * 0.80) });
+    } else if (layout === 'highland') {
+      // 高原：无水，两条山脊把开阔地切成三段
+      for (const c of map.cells.values()) if (c.terrain === 'T07' || c.terrain === 'TBR') c.terrain = 'T03';
+      const ridgeCols = [Math.floor(map.w * 0.32), Math.floor(map.w * 0.68)];
+      const ridgeCenters = [];
+      ridgeCols.forEach(rc => {
+        const centers = [];
+        for (let r = 0; r < map.h; r++) {
+          const off = Math.round(Math.sin(r / map.h * Math.PI * 1.4) * 2);
+          centers.push(rc + off);
+          for (let d = -1; d <= 1; d++) setT(rc + off + d, r, 'T08');
+        }
+        ridgeCenters.push(centers);
+      });
+      for (let i = 0; i < 5; i++) {
+        fillRect(3 + Math.floor(rng.next() * (map.w - 8)), 2 + Math.floor(rng.next() * (map.h - 6)), 5, 5, 'T04', 0.65);
+      }
+      fortAt(ridgeCenters[0][Math.floor(map.h * 0.35)], Math.floor(map.h * 0.35));
+      fortAt(ridgeCenters[1][Math.floor(map.h * 0.65)], Math.floor(map.h * 0.65));
+      vpSpots.push({ q: ridgeCenters[0][Math.floor(map.h * 0.30)], r: Math.floor(map.h * 0.30) });
+      vpSpots.push({ q: ridgeCenters[1][Math.floor(map.h * 0.62)], r: Math.floor(map.h * 0.62) });
+      vpSpots.push({ q: Math.floor(map.w * 0.5), r: Math.floor(map.h * 0.45) });
+      vpSpots.push({ q: Math.floor(map.w * 0.16), r: Math.floor(map.h * 0.78) });
+      vpSpots.push({ q: Math.floor(map.w * 0.84), r: Math.floor(map.h * 0.22) });
+    } else if (layout === 'delta') {
+      // 三角洲：三条南北河汊，每条两座桥
+      const chCols = [Math.floor(map.w * 0.28), Math.floor(map.w * 0.50), Math.floor(map.w * 0.72)];
+      const chCenters = chCols.map((cc, ci) => {
+        const centers = [];
+        for (let r = 0; r < map.h; r++) {
+          const off = Math.round(Math.sin(r / map.h * Math.PI * 2 + ci * 1.1) * 1.8);
+          const c0 = cc + off;
+          setT(c0, r, 'T07');
+          if (ci === 1) setT(c0 + 1, r, 'T07');
+          centers.push(c0);
+        }
+        return centers;
+      });
+      const brRows = [0.26, 0.62];
+      chCenters.forEach((centers, ci) => {
+        brRows.forEach(br => {
+          const r = Math.floor(map.h * br);
+          setT(centers[r], r, 'TBR');
+          if (ci === 1) setT(centers[r] + 1, r, 'TBR');
+        });
+      });
+      for (let i = 0; i < 6; i++) {
+        fillRect(3 + Math.floor(rng.next() * (map.w - 8)), 2 + Math.floor(rng.next() * (map.h - 6)), 5, 5, 'T04', 0.65);
+      }
+      townAt(Math.floor(map.w * 0.40), Math.floor(map.h * 0.50), 2);
+      fortAt(Math.floor(map.w * 0.50), Math.floor(map.h * 0.26));
+      chCenters.forEach(centers => brRows.forEach(br => {
+        const r = Math.floor(map.h * br);
+        vpSpots.push({ q: centers[r], r: r });
+      }));
+      vpSpots.push({ q: Math.floor(map.w * 0.50), r: Math.floor(map.h * 0.50) });
+    }
+
+    // 控制点：优先取布局给出的战术要点，不足时用通用分布补齐
+    const vpCount = spec.vpCount;
+    const seen = new Set();
+    for (const s of vpSpots) {
+      if (map.vps.length >= vpCount) break;
+      const c = map.cells.get(hkey(s.q, s.r));
+      if (!c) continue;
+      const k = hkey(s.q, s.r);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      map.vps.push({ q: c.q, r: c.r, owner: null, id: 'VP' + (map.vps.length + 1) });
+    }
+    for (let i = 0; map.vps.length < vpCount; i++) {
+      const cq = Math.floor(map.w * (0.3 + 0.4 * (i / Math.max(1, vpCount - 1)))) + (i % 2 === 0 ? -2 : 2);
+      const cr = Math.floor(map.h * (0.28 + 0.44 * ((i * 7 % 5) / 4)));
+      const c = map.cells.get(hkey(cq, cr));
+      if (!c) continue;
+      const k = hkey(cq, cr);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      map.vps.push({ q: c.q, r: c.r, owner: null, id: 'VP' + (map.vps.length + 1) });
+    }
+    return map;
+  }
+  function cellAt(map, q, r) { return map.cells.get(hkey(q, r)); }
+  function terrainAt(map, h) { const c = map.cells.get(hkey(h.q, h.r)); return c ? TERRAIN[c.terrain] : null; }
+  function cellTerrainId(map, h) { const c = map.cells.get(hkey(h.q, h.r)); return c ? c.terrain : null; }
+
+  /* =========================================================================
+   * 4. 单位与阵营实例
+   * ====================================================================== */
+  /** 某阵营的初始有生力量：战斗单位数（不含火力节点与空中基地） */
+  function countCombatUnits(fid) {
+    const fac = FACTIONS[fid];
+    if (!fac) return 0;
+    let n = 0;
+    for (const uid of Object.keys(fac.comp)) {
+      const p = UNITS[uid];
+      if (!p) continue;
+      if (p.form === 'C') continue;        // 火力节点是阵地，不是有生力量
+      if (p.role === 'airbase') continue;  // 机场是设施
+      n += fac.comp[uid];
+    }
+    return n;
+  }
+
+  function spawnUnits(game, factionId, side, sideTag) {
+    const fac = FACTIONS[factionId];
+    const spec = game.scenario.spec;
+    const startCol = sideTag === 'A' ? 1 : spec.width - 2;
+    const dir = sideTag === 'A' ? 1 : -1;
+    const list = [];
+    let idx = 0;
+    for (const uid of Object.keys(fac.comp)) {
+      const count = fac.comp[uid];
+      const proto = UNITS[uid];
+      for (let i = 0; i < count; i++) {
+        const row = 3 + (idx % (spec.height - 6));
+        const col = startCol + dir * Math.floor(idx / (spec.height - 6)) * 1;
+        const q = clamp(col, 0, spec.width - 1);
+        const r = clamp(row, 0, spec.height - 1);
+        let spot = { q, r };
+        if (!game.map.cells.has(hkey(spot.q, spot.r))) spot = { q: clamp(startCol, 0, spec.width - 1), r: clamp(row, 0, spec.height - 1) };
+        list.push(makeUnit(game, uid, fac, side, spot, idx));
+        idx++;
+      }
+    }
+    return list;
+  }
+
+  function makeUnit(game, uid, fac, side, pos, idx) {
+    const baseProto = UNITS[uid];
+    // 按阵营改称 / 改配（v1.31）：同一原型在不同阵营可不同名称与参数
+    //   名称取 FACTION_UNIT_NAME；参数取 FACTION_UNIT_MOD（覆盖到原型的**副本**，不影响其它阵营）
+    const nameOv = (K.FACTION_UNIT_NAME[fac.id] || {})[uid];
+    const modOv = (K.FACTION_UNIT_MOD[fac.id] || {})[uid];
+    const proto = modOv ? Object.assign({}, baseProto, modOv) : baseProto;
+    const tag = fac.tags;
+    // 「无人体系」标签同时作用于侦察单位与无人机单位：规模靠编成表，视野靠派生
+    const isDrone = proto.role === 'recon' || proto.role === 'uav' || proto.role === 'drone';
+    const visMul = isDrone ? TAG_POWER[tag.drones] : 1;
+    const rangeMul = proto.art ? TAG_POWER[tag.fires] : 1;
+    const u = {
+      id: game.nextUnitId++,
+      uid, proto, side, faction: fac.id,
+      name: nameOv || proto.name,
+      role: proto.role,
+      q: pos.q, r: pos.r,
+      atk: proto.atk, def: proto.def,
+      mob: proto.mob,
+      // 视野与射程保留精确值（不四舍五入），避免跨阵营 ±15% 校验被舍入误差推高
+      vis: proto.vis * visMul,
+      direct: proto.direct, indirect: proto.indirect * rangeMul,
+      ammo: proto.ammo, ammoMax: proto.ammo,
+      tier: 4, morale: 70, dmgAcc: 0,
+      stance: 'still',            // moving | still | defend | concealed
+      defendRadius: 0,            // 区域防御半径（0 = 普通防御姿态）
+      movedThisTurn: false,       // 指挥所本回合是否移动（移动则当回合指挥链中断，v1.27）
+      orders: [],
+      deployLeft: proto.deploy,
+      exposed: false,
+      chainOk: true,              // 是否在指挥链内
+      supplyOk: true,
+      alive: true, withdrawn: false,
+      heat: 0,                    // 暴露计数
+      kills: 0, losses: 0,
+      form: proto.form || 'A',
+      // 装甲闪击战：可下达「强行军」，强行军后需整备（v1.7）
+      forceMove: !!proto.forceMove,
+      forcedRest: 0
+    };
+    // 形态 C 火力节点：独立的状态机与「发数制」资源（《03》§19.2.2~19.2.5）
+    if (u.form === 'C') {
+      u.nodeRounds = K.NODE_ROUNDS_CAP[uid] !== undefined ? K.NODE_ROUNDS_CAP[uid] : proto.rounds;
+      u.nodeRoundsMax = u.nodeRounds;
+      u.nodeDeployLeft = K.NODE_DEPLOY_TURNS[uid] !== undefined ? K.NODE_DEPLOY_TURNS[uid] : proto.deploy;
+      u.nodeReloadLeft = 0;
+      u.nodeMp = proto.nodeMp || K.NODE_MP;
+      u.nodeMpMax = u.nodeMp;
+      u.nodeBlast = K.NODE_BLAST[uid] !== undefined ? K.NODE_BLAST[uid] : proto.blast;
+      // 节点射程 = 基准弧长 × 火力纵深标签（跨阵营差异 ≤ ±15%，《04》§18 B7）；取整以保证覆盖圈与判定一致
+      u.nodeRangeBase = K.NODE_ARC_RANGE[uid] !== undefined ? K.NODE_ARC_RANGE[uid] : proto.indirect;
+      u.nodeRange = Math.round(u.nodeRangeBase * TAG_POWER[tag.fires]);
+      u.nodeState = 'deploying';   // deploying | ready | empty | reloading | destroyed
+      u.nodeExposure = 'hidden';    // hidden | suspected | located
+      u.nodeFiredTurn = -1;
+      u.nodeStuck = false;          // 开火后未打后撤
+      u.morale = 100;               // 节点不挂载士气（《03》§19.6）
+      u.deployLeft = 0;             // 节点使用 nodeDeployLeft 而非 deployLeft
+    }
+    // 防空单位：每回合拦截弹上限（《03》§18.2.5 AIR-INT-2）；覆盖半径按防空标签派生
+    if (proto.aa) {
+      u.interceptAmmo = K.AIR.interceptAmmoCap;
+      u.suppressedTurns = 0;          // 被电子压制剩余回合（《04》§16.11）
+      u.adCoverageBase = proto.coverage;
+      u.adCoverage = Math.round(proto.coverage * TAG_POWER[tag.ad]);
+    }
+    // 空中基地：以不可移动、不可主动开火的实体承载基地状态（《03》§18.2.1）
+    if (u.role === 'airbase') {
+      u.mob = 0;
+      u.airBase = {
+        kind: 'AIRFIELD',
+        wavesPerTurn: K.AIR.wavesPerTurn.AIRFIELD,
+        sortiesPerWave: K.AIR.sortiesPerWave.AIRFIELD,
+        launchPrepTurns: K.AIR.launchPrepTurns.AIRFIELD,
+        prepTurnsLeft: K.AIR.launchPrepTurns.AIRFIELD,
+        wavesReady: K.AIR.wavesPerTurn.AIRFIELD,
+        fuel: (K.AIR_FORCE[fac.id] && K.AIR_FORCE[fac.id].fuelCap) || K.AIR.fuelCap,
+        fuelCap: (K.AIR_FORCE[fac.id] && K.AIR_FORCE[fac.id].fuelCap) || K.AIR.fuelCap,
+        maintenanceSlots: K.AIR.maintenanceSlots.AIRFIELD,
+        maintenanceQueue: [],
+        capacityFormations: K.AIR.capacityFormations,
+        state: 'active'
+      };
+    }
+    return u;
+  }
+
+  function unitById(game, id) { return game.units.find(u => u.id === id); }
+  function aliveUnits(game, side) { return game.units.filter(u => u.alive && !u.withdrawn && (side === undefined || u.side === side)); }
+  function unitAt(game, q, r) {
+    const list = game.units.filter(u => u.alive && !u.withdrawn && u.q === q && u.r === r);
+    // 节点不占用同 hex 容量：优先返回普通单位（《03》§19.2.7）
+    for (const u of list) if (u.form !== 'C') return u;
+    return list[0] || null;
+  }
+
+  /* =========================================================================
+   * 5. 阵营标签派生属性
+   * ====================================================================== */
+  function factionOf(game, side) { return FACTIONS[side === 'A' ? game.playerFaction : game.aiFaction]; }
+  function tagsOf(game, side) { return factionOf(game, side).tags; }
+
+  function effectiveVision(game, u) {
+    let v = u.vis;
+    if (u.uid === 'U11') v = Math.max(v, u.vis); // 侦察无人机
+    // 电子压制削弱侦察能力（《04》§16.17）：视野按 (1 − ratio) 折减，重度压制 → 视野归零
+    const ew = ewStatus(game, u);
+    if (ew.ratio > 0) v = Math.floor(v * (1 - ew.ratio));
+    return v;
+  }
+  function directRange(game, u) {
+    let r = u.direct;
+    if (u.proto.wMult >= 1.15 && u.uid === 'U07') r = u.direct;
+    // 无人机打击链纵深（《04》§16.10）：察打一体无人机沿用本方「多域打击链」标签
+    if (u.proto.role === 'uav' || u.proto.role === 'drone') {
+      const sc = tagsOf(game, u.side).strikeChain;
+      r += K.DRONE_CHAIN_DEPTH[sc] || 0;
+    }
+    return r;
+  }
+  function indirectRange(game, u) { return u.indirect; }
+
+  /* =========================================================================
+   * 6. 视线与寻路
+   * ====================================================================== */
+  function hasLOS(map, from, to) {
+    const line = hline(from, to);
+    for (let i = 1; i < line.length - 1; i++) {
+      const c = map.cells.get(hkey(line[i].q, line[i].r));
+      if (!c) continue;
+      const t = TERRAIN[c.terrain];
+      if (t && t.blocksLOS) return false;
+    }
+    return true;
+  }
+  function mpCost(map, h) {
+    const c = map.cells.get(hkey(h.q, h.r));
+    if (!c) return Infinity;
+    // 工兵开路（v1.20）：被开辟的复杂地形对全员只算 1 点移动力
+    if (c.road) return 1;
+    return TERRAIN[c.terrain].mp;
+  }
+  // A*：返回从 start 到 goal 的 hex 序列（不含 start）
+  // flat=true：每个 hex 的移动力按 1 计（强行军，无视地形惩罚）
+  function findPath(map, start, goal, maxCost, flat) {
+    const startK = hkey(start.q, start.r), goalK = hkey(goal.q, goal.r);
+    if (startK === goalK) return [];
+    const open = [{ h: start, g: 0, f: hdist(start, goal), k: startK, parent: null }];
+    const best = new Map([[startK, 0]]);
+    const came = new Map();
+    let guard = 0;
+    while (open.length && guard++ < 20000) {
+      open.sort((a, b) => a.f - b.f);
+      const cur = open.shift();
+      if (cur.k === goalK) {
+        const path = [];
+        let k = goalK;
+        while (came.has(k)) { const p = came.get(k); path.unshift({ q: p.q, r: p.r }); k = p.pk; }
+        return path;
+      }
+      for (const nb of hneighbors(cur.h)) {
+        const c = map.cells.get(hkey(nb.q, nb.r));
+        if (!c) continue;
+        const step = flat ? K.FORCE_MOVE_MP : mpCost(map, nb);
+        const g = cur.g + step;
+        if (g > maxCost) continue;
+        const nk = hkey(nb.q, nb.r);
+        if (best.has(nk) && best.get(nk) <= g) continue;
+        best.set(nk, g);
+        came.set(nk, { q: nb.q, r: nb.r, pk: cur.k });
+        open.push({ h: nb, g, f: g + hdist(nb, goal), k: nk });
+      }
+    }
+    return null;
+  }
+  function pathCost(map, path, flat) {
+    let c = 0;
+    for (const h of path) c += flat ? K.FORCE_MOVE_MP : mpCost(map, h);
+    return c;
+  }
+
+  /* =========================================================================
+   * 7. 情报与战争迷雾（《04》§10）
+   * ====================================================================== */
+  function intelOf(game, side, unitId) {
+    const k = side + ':' + unitId;
+    return game.intel.get(k) || 0;
+  }
+  function setIntel(game, side, unitId, level) {
+    const k = side + ':' + unitId;
+    const cur = game.intel.get(k) || 0;
+    if (level > cur) {
+      game.intel.set(k, level);
+      const u = unitById(game, unitId);
+      if (u) game.intelPos.set(k, { q: u.q, r: u.r, turn: game.turn });
+    }
+    return game.intel.get(k);
+  }
+  function intelPos(game, side, unitId) { return game.intelPos.get(side + ':' + unitId) || null; }
+  // 视野覆盖：己方单位视野内的敌方单位情报升至 3（《04》§10.2）
+  function refreshVisionIntel(game) {
+    const changed = [];
+    for (const side of ['A', 'B']) {
+      const foe = side === 'A' ? 'B' : 'A';
+      for (const u of aliveUnits(game, side)) {
+        detectFromSource(game, side, foe, { q: u.q, r: u.r, radius: effectiveVision(game, u) }, changed);
+      }
+      // 预警机探测（v1.29，《04》§16.18）：在位预警机按探测半径提供情报
+      for (const s of awacsSources(game, side)) {
+        detectFromSource(game, side, foe, s, changed);
+      }
+    }
+    return changed;
+  }
+  /** 单一探测源（单位视野或预警机）刷新情报与已探索区域 */
+  function detectFromSource(game, side, foe, src, changed) {
+    for (const h of hrings(src, Math.ceil(src.radius))) game.explored.add(hkey(h.q, h.r));
+    for (const e of aliveUnits(game, foe)) {
+      if (hdist(src, e) > src.radius) continue;
+      const concealed = e.stance === 'concealed' || (e.stance === 'defend' && isConcealedTerrain(game, e));
+      const cap = concealed ? (TERRAIN[cellTerrainId(game.map, e)] && TERRAIN[cellTerrainId(game.map, e)].defBonus >= 0.25 ? 1 : 2) : 3;
+      const before = intelOf(game, side, e.id);
+      const after = Math.min(cap, Math.max(before, 3));
+      if (after > before) { setIntel(game, side, e.id, after); changed.push({ side, unit: e.id, level: after }); }
+    }
+  }
+  function isConcealedTerrain(game, u) {
+    const t = TERRAIN[cellTerrainId(game.map, u)];
+    return !!(t && (t.id === 'T04' || t.id === 'T05' || t.id === 'T06'));
+  }
+  // 注：原「天基覆盖标签 → 周期性全图情报刷新」的简化实现已被**能力卡体系**取代
+  // （《03》§20.2.1~§20.2.3：重访周期 + 覆盖半径 + 按卡片类型结算）
+  // 情报衰减（《04》§10.2）
+  function decayIntel(game) {
+    for (const side of ['A', 'B']) {
+      const foe = side === 'A' ? 'B' : 'A';
+      for (const e of aliveUnits(game, foe)) {
+        const k = side + ':' + e.id;
+        if (!game.intel.has(k)) continue;
+        const cur = game.intel.get(k);
+        const contact = game.contactTurn.get(side + ':' + e.id) === game.turn;
+        let next = contact ? cur : cur + K.INTEL_DECAY;
+        // 暴露的火力节点：坐标暴露是永久性的，直到被摧毁或转移（《03》§19.2.4）
+        if (e.form === 'C' && e.nodeExposure === 'located' && next < 1) next = 1;
+        if (next < 0) next = 0;
+        game.intel.set(k, next);
+      }
+    }
+  }
+
+  /* =========================================================================
+   * 8. 战斗结算（《04》§5）—— 严格按公式
+   * ====================================================================== */
+  function strFactor(tier) { return K.STR_FACTOR[clamp(tier, 0, 4)]; }
+  function moraleFactor(morale) { return 0.75 + (clamp(morale, 0, 100) / 100) * 0.5; }
+
+  /**
+   * 计算一次开火的完整结果。
+   * @param game
+   * @param shooter 单位
+   * @param target 单位
+   * @param kind 'direct' | 'indirect'
+   */
+  function computeShot(game, shooter, target, kind) {
+    const map = game.map;
+    const dist = hdist(shooter, target);
+    const direct = kind === 'direct';
+    const proto = shooter.proto;
+    const isAirTarget = !!target.proto.air;
+
+    // ---- Δintel：观察方（shooter 侧）对 target 的情报等级 ----
+    const intelLv = intelOf(game, shooter.side, target.id);
+    let dIntel = K.INTEL_HIT_MOD[intelLv] !== undefined ? K.INTEL_HIT_MOD[intelLv] : -0.25;
+    // 暴露的火力节点按「已确认」处理，不再叠加额外修正（《03》§19.2.4 ②）
+    const targetExposed = target.form === 'C' && target.nodeExposure === 'located';
+    if (targetExposed) dIntel = K.NODE_EXPOSURE_INTEL_DELTA;
+
+    // ---- 武器类型与射程 ----
+    let wMult = wMultFor(direct, proto.weapon || 'standard');
+    let range = direct ? directRange(game, shooter) : indirectRange(game, shooter);
+    if (isAirTarget && shooter.uid === 'U07') wMult *= 1.20;   // 《04》§6.2 反装甲/防空排对空
+    if (isAirTarget && shooter.uid === 'U12') wMult *= 1.30;   // 武装直升机首击
+    // 《04》§6.2 反装甲/防空排 → 装甲 ×1.15
+    if (shooter.uid === 'U07' && (target.uid === 'U05' || target.uid === 'U06')) wMult *= 1.15;
+    // 防空厚度标签：对空中目标额外命中（《04》§17.1）
+    const adBonus = K.AD_HIT_BONUS[tagsOf(game, shooter.side).ad] || 0;
+
+    // ---- Δzone：区域防御与攻坚（《04》§16.13）----
+    // 防御方在自己的防御区里对敌命中更好；区内敌人打防御方更难；
+    // 具备攻坚能力的单位（装甲 / 反装甲）对区域防御中的目标有额外加成
+    let dZone = 0;
+    const sr = shooter.defendRadius || 0;
+    const tr = target.defendRadius || 0;
+    if (sr > 0 && hdist(shooter, target) <= sr) dZone += K.ZONE_DEF_HIT_BONUS;
+    if (tr > 0 && hdist(target, shooter) <= tr) {
+      dZone -= K.ZONE_DEF_PENALTY;
+      if (shooter.proto && shooter.proto.assault) dZone += K.ASSAULT_BONUS;
+    }
+
+    const inRange = dist <= range;
+    // 防空单位的雷达直视：对**已发现**的空中目标（含空中突击单位）不受地形遮蔽（v1.21）
+    const hasLos = (shooter.ignoreLOS || (shooter.proto.aa && isAirTarget)) ? true : hasLOS(map, shooter, target);
+    const losOk = direct ? hasLos : true;
+    const losPenalty = direct && !hasLos ? 0.25 : 0;   // 无 LOS 的直瞄视为无效（《04》§3.3 直瞄需 LOS）
+
+    // ---- Δatk ----
+    const atkEff = shooter.atk * strFactor(shooter.tier) * moraleFactor(shooter.morale);
+    let dAtk = clamp((atkEff - 100) * 0.0015, -0.12, 0.12);
+    // ---- Δdef ----
+    const defEff = target.def * (target.stance === 'defend' && target.dmgAcc > 0 ? 1 : 1);
+    let dDef = clamp(-(defEff - 100) * 0.0012, -0.10, 0.05);
+    // ---- Δdist ----
+    const optimal = direct ? Math.max(1, Math.floor(range * 0.5)) : range;
+    const dDist = -0.03 * Math.max(0, dist - optimal);
+    // ---- Δterr ----
+    const tterr = TERRAIN[cellTerrainId(map, target)];
+    const dTerr = tterr ? ({ T01: 0, T02: 0, T03: -0.03, T04: -0.05, T05: -0.10, T06: -0.15, T07: 0, T08: 0, T09: 0, T10: 0, T11: 0, T12: 0, T13: 0, TBR: 0 }[tterr.id] || 0) : 0;
+    // ---- Δmorale ----
+    const dMorale = clamp((shooter.morale - 50) * 0.002, -0.10, 0.10);
+    // ---- Δstance ----
+    let dStance = 0;
+    if (shooter.stance === 'defend') dStance += 0.05;
+    if (target.stance === 'defend') dStance -= 0.10;
+    if (target.stance === 'moving') dStance -= 0.10;
+    if (target.stance === 'concealed') dStance -= 0.05;
+    // 地形防御加成（仅目标防御姿态时折算为命中惩罚）——《03》T-2 待签字
+    if (K.DEF_BONUS_HIT_PENALTY && target.stance === 'defend' && tterr) dStance -= tterr.defBonus;
+    dStance = clamp(dStance, -0.25, 0.05);
+    // ---- Δheight ----
+    const sHigh = !!(TERRAIN[cellTerrainId(map, shooter)] && TERRAIN[cellTerrainId(map, shooter)].high);
+    const tHigh = !!(tterr && tterr.high);
+    const dHeight = sHigh && !tHigh ? 0.05 : (!sHigh && tHigh ? -0.05 : 0);
+    // ---- Δstate：电磁压制（《10》§5）—— 压制由敌方施加给本方
+    const dState = -(game.ewEffect && game.ewEffect.side !== shooter.side ? (game.ewEffect.magnitude || 0) : 0)
+      // 电子压制模式（《04》§16.17）：被压制的单位命中率按影响比例折减
+      - (ewRatioOf(game, shooter) * K.EW_HIT_PENALTY)
+      // 指挥所中度受压制 → 全方通信劣化（《04》§16.17）
+      - (cmdDegraded(game, shooter.side) ? K.EW_CMD_PENALTY : 0);
+    // ---- 打击链标签加成（《04》§17.1）
+    const sc = tagsOf(game, shooter.side).strikeChain;
+    const scBonus = intelLv >= K.STRIKE_CHAIN_INTEL[sc] ? K.STRIKE_CHAIN_BONUS[sc] : 0;
+
+    // ---- Δarc：曲射额外命中惩罚（《04》§3.3 第 2 条）----
+    const dArc = direct ? 0 : K.ARC_HIT_PENALTY;
+    // ---- 战役导弹（v1.20 / v1.21 修订）：两档效果 ----
+    //   ① 精准打击 + 重创：对**任何**单位（装甲 / 节点 / 指挥部 / 空中）命中 +15%、伤害 ×1.5
+    //   ② 毁灭打击：对**营级以下**的一线单位（DEF ≤ 60）再叠加 命中 +25%、伤害 ×2.5
+    const apAny = !!(shooter.proto && shooter.proto.ap);
+    const apKill = apAny && target.form !== 'C' && target.def <= 60;
+    let H = K.H0_DIRECT + (direct ? 0 : (K.H0_INDIRECT - K.H0_DIRECT));
+    H += dAtk + dDef + dDist + dTerr + dIntel + dMorale + dStance + dHeight + dState + scBonus + adBonus + dZone + dArc;
+    if (apAny) H += 0.15;                        // 精确制导：命中期望提升
+    if (apKill) H += 0.25;                       // 营级以下：毁灭打击
+    H = clamp(H, K.H_MIN, K.H_MAX);
+    // 暴露且未打后撤的节点：敌方对其命中倍率放大（《04》§17.3 欧机制 ×2，其余 ×1.5）
+    if (target.form === 'C' && target.nodeStuck) {
+      H *= (target.faction === 'EU') ? K.NODE_STUCK_HIT_MULT_EU : K.NODE_STUCK_HIT_MULT;
+      H = clamp(H, K.H_MIN, K.H_MAX);
+    }
+    if (losPenalty > 0) H = 0;           // 直瞄无 LOS：无法命中
+    if (!inRange) H = 0;
+    if (shooter.ammo <= 0 && shooter.form !== 'C') H = 0;
+
+    // ---- 期望伤害 ----
+    const coverMul = tterr ? tterr.cover : 1;
+    const stanceMul = target.stance === 'moving' ? 0.75 : target.stance === 'defend' ? 1.30 : target.stance === 'concealed' ? 1.15 : 1.00;
+    // 《04》§6.2 步兵 → 城区内的装甲：目标 DEF_eff +25%
+    let defBase = defEff;
+    if ((shooter.uid === 'U01' || shooter.uid === 'U02') && (target.uid === 'U05' || target.uid === 'U06') && tterr && tterr.id === 'T05') defBase = defEff * 1.25;
+    const TA = defBase * coverMul * stanceMul;
+    let ED = atkEff * wMult * (1 - TA / (TA + K.DECAY));
+    if (apAny) ED *= 1.5;                        // 战役导弹：精准重创任何单位
+    if (apKill) ED *= 2.5;                       // 战役导弹：对营级以下具备毁灭打击能力
+    // 远程衰减：自行火炮「攻击范围较窄」——超出最佳射程后伤害递减（《04》§16.12）
+    if (proto.falloff && dist > proto.falloff.from) {
+      const f = Math.max(proto.falloff.min, 1 - proto.falloff.per * (dist - proto.falloff.from));
+      ED = ED * f;
+    }
+
+    return {
+      direct, dist, range, inRange, losOk,
+      H: round2(H), ED: round2(ED), intelLv, wMult: round2(wMult),
+      dIntel, dAtk: round2(dAtk), dDef: round2(dDef), dDist: round2(dDist),
+      dTerr, dMorale: round2(dMorale), dStance: round2(dStance), dHeight, dState, scBonus, adBonus,
+      dZone: round2(dZone),
+      breakdown: { H0: direct ? K.H0_DIRECT : K.H0_INDIRECT }
+    };
+  }
+
+  function rollShot(game, shooter, target, kind) {
+    const calc = computeShot(game, shooter, target, kind);
+    const roll = game.rng.next();
+    const hit = calc.H > 0 && roll < calc.H;
+    let damage = 0;
+    if (hit) {
+      const variance = 0.85 + game.rng.next() * 0.30;
+      damage = calc.ED * variance;
+    }
+    return { calc, roll: round2(roll), hit, damage: round2(damage) };
+  }
+
+  /** 战损死因（《04》§16.16 战损情报）：交战 / 空袭 / 遮断轰炸 / 集群打击 / 火力节点打击 */
+  const CAUSE_LABEL = {
+    direct: '直瞄命中', indirect: '曲射命中', combat: '交战命中',
+    air_sortie: '空袭', interdiction: '遮断轰炸', cluster: '集群打击',
+    node: '火力节点打击', unknown: '不明原因'
+  };
+  function causeOf(shooter, hint) {
+    if (hint) return hint;
+    if (!shooter) return 'unknown';
+    const sid = shooter.id;
+    if (typeof sid === 'string' && sid.indexOf('CLS') === 0) return 'cluster';
+    if (typeof sid === 'string' && sid.indexOf('FM') === 0) return 'air_sortie';
+    if (shooter.form === 'C') return 'node';
+    return 'combat';
+  }
+  /** 战损通报文案：谁、在哪、被谁、因为什么 */
+  function lossText(game, target, shooter, cause) {
+    const who = shooter ? (shooter.name || '不明单位') : '不明';
+    const sideTxt = shooter ? (shooter.side === 'A' ? '我方 ' : '敌方 ') : '';
+    const c = CAUSE_LABEL[cause] || CAUSE_LABEL.unknown;
+    return target.name + ' 在 (' + target.q + ',' + target.r + ') 被 ' + sideTxt + who + ' 摧毁（' + c + '）';
+  }
+
+  function applyDamage(game, target, damage, shooter, events, cause) {
+    if (!target.alive || damage <= 0) return;
+    target.dmgAcc += damage;
+    // 形态 C 节点：无强度档，损伤累积到阈值即损毁（《03》§19.2.8）
+    if (target.form === 'C') {
+      const T = K.TOUGHNESS_BASE + target.def * K.TOUGHNESS_DEF_MUL;
+      if (target.dmgAcc >= T) {
+        target.dmgAcc = 0;
+        target.alive = false;
+        target.nodeState = 'destroyed';
+        if (shooter) shooter.kills++;
+        const c = causeOf(shooter, cause);
+        events.push({
+          type: 'node_destroyed', unit: target.id, name: target.name, side: target.side,
+          by: shooter ? shooter.id : null, byName: shooter ? (shooter.name || '不明单位') : null,
+          cause: c, q: target.q, r: target.r, loss: true,
+          text: lossText(game, target, shooter, c)
+        });
+      }
+      return;
+    }
+    const T = K.TOUGHNESS_BASE + target.def * K.TOUGHNESS_DEF_MUL;
+    while (target.dmgAcc >= T && target.tier > 0) {
+      target.dmgAcc -= T;
+      target.tier -= 1;
+      target.morale = clamp(target.morale + K.MORALE_TIER, K.MORALE_MIN, K.MORALE_MAX);
+      events.push({ type: 'tier_down', unit: target.id, tier: target.tier, name: target.name });
+      if (target.tier <= 0) {
+        target.alive = false;
+        target.tier = 0;
+        if (shooter) shooter.kills++;
+        target.losses = 1;
+        const c = causeOf(shooter, cause);
+        events.push({
+          type: 'destroyed', unit: target.id, name: target.name, side: target.side,
+          by: shooter ? shooter.id : null, byName: shooter ? (shooter.name || '不明单位') : null,
+          cause: c, q: target.q, r: target.r, loss: true,
+          text: lossText(game, target, shooter, c)
+        });
+        // 空中基地损毁 → 编队**延迟一回合**才消失（S14：《03》§18.2.6 返航时序）
+        // 已升空的编队无法召回，它们要飞回才消失——这段时间里仍可能被空战消耗
+        if (target.role === 'airbase' && target.airBase) {
+          target.airBase.state = 'destroyed';
+          target.airBase.wavesReady = 0;
+          target.airBase.pendingLoss = K.AIR_BASE_LOSS_DELAY;
+          events.push({ type: 'air_base_lost', side: target.side, unit: target.id, delay: K.AIR_BASE_LOSS_DELAY, text: target.name + '（空中基地）被摧毁，在外编队将于 ' + K.AIR_BASE_LOSS_DELAY + ' 回合内陆续损失', key: true });
+          for (const f of formationsOf(game, target.side, target.id)) {
+            if (f.state === 'lost') continue;
+            f.stranded = true;               // 滞留：无法再出动，但仍在空战中可被消耗
+          }
+          // 基地被毁 → 其划定的战场遮断区随之失效（《04》§16.14）
+          if (game.interdictions) {
+            const lost = game.interdictions.filter(z => z.baseId === target.id);
+            if (lost.length) {
+              game.interdictions = game.interdictions.filter(z => z.baseId !== target.id);
+              events.push({ type: 'interdiction_lost', side: target.side, unit: target.id, count: lost.length, text: '　└ ' + lost.length + ' 块战场遮断区随基地损毁而失效', key: true });
+            }
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  /* =========================================================================
+   * 9. 指令合法性
+   * ====================================================================== */
+  function cpPool(game, side) {
+    let cp = 0;
+    for (const u of aliveUnits(game, side)) if (u.uid === 'U14') cp += UNITS.U14.cp;
+    return cp;
+  }
+  function cpSpent(game, side) {
+    let cp = 0;
+    for (const u of aliveUnits(game, side)) for (const o of u.orders) cp += (ORDERS[o.order] ? ORDERS[o.order].cp : 0);
+    return cp;
+  }
+  /* -------------------------------------------------------------------------
+   * 电子战模式（《04》§16.17，v1.27）
+   *   压制强度：敌方电子战覆盖区在我方单位所在格的强度
+   *   反制强度：我方电子战覆盖区（含电子战单位自身）在我方单位所在格的强度
+   *   影响比例：ratio = (压制 − 反制) ÷ 压制，≤0 表示对等或超过 → 不受影响
+   * ---------------------------------------------------------------------- */
+  function ewZones(game) {
+    const out = [];
+    for (const u of aliveUnits(game)) {
+      if (!u.proto || !u.proto.ewCarrier) continue;
+      const fac = factionOf(game, u.side);
+      const ew = K.EW_FORCE[fac.id];
+      if (!ew || !ew.power) continue;
+      out.push({ side: u.side, q: u.q, r: u.r, radius: ew.radius, power: ew.power, kind: 'unit', sourceId: u.id, name: u.name });
+    }
+    // 电子战飞机（空中基地编队）：覆盖以基地为中心的更大区域
+    for (const base of aliveUnits(game)) {
+      if (base.role !== 'airbase' || !base.airBase || base.airBase.state !== 'active') continue;
+      const fac = factionOf(game, base.side);
+      const ew = K.EW_FORCE[fac.id];
+      if (!ew || !ew.power) continue;
+      const hasPlane = formationsOf(game, base.side, base.id).some(x => x.ewPlane && x.state !== 'lost');
+      if (!hasPlane) continue;
+      out.push({ side: base.side, q: base.q, r: base.r, radius: ew.radius + K.EW_PLANE_RADIUS_BONUS, power: ew.power, kind: 'air', sourceId: base.id, name: '电子战飞机' });
+    }
+    // 临时电子压制区（O06 电子压制）
+    for (const z of (game.ewTemp || [])) out.push(z);
+    return out;
+  }
+  /** 预警机在位（on station）：编队处于 ready 状态（《04》§16.18） */
+  function awacsOnStation(game, side) {
+    const out = [];
+    for (const base of aliveUnits(game, side)) {
+      if (base.role !== 'airbase' || !base.airBase || base.airBase.state !== 'active') continue;
+      for (const f of formationsOf(game, side, base.id)) {
+        if (!f.awacs || !f.aew || f.state !== 'ready') continue;
+        out.push({ f: f, base: base, aew: f.aew });
+      }
+    }
+    return out;
+  }
+  /** 预警机探测/掩护范围源：global 以基地为中心；ownControl 以已控据点为中心 */
+  function awacsSources(game, side) {
+    const out = [];
+    for (const s of awacsOnStation(game, side)) {
+      if (s.aew.area === 'global') {
+        out.push({ q: s.base.q, r: s.base.r, radius: s.aew.detect, jam: s.aew.jam, aew: s.aew, f: s.f });
+      } else {
+        for (const vp of game.scenario.vps.filter(v => v.owner === side)) {
+          out.push({ q: vp.q, r: vp.r, radius: s.aew.detect, jam: s.aew.jam, aew: s.aew, f: s.f });
+        }
+      }
+    }
+    return out;
+  }
+  /** 某格是否被本方在位预警机覆盖 */
+  function awacsCovers(game, side, hex) {
+    return awacsSources(game, side).some(s => hdist(s, hex) <= s.radius);
+  }
+  /** 该格的抗干扰系数（取覆盖它的预警机中最大者） */
+  function awacsJamAt(game, side, hex) {
+    let jam = 0;
+    for (const s of awacsSources(game, side)) {
+      if (hdist(s, hex) <= s.radius && s.jam > jam) jam = s.jam;
+    }
+    return jam;
+  }
+  /** 单位所处的电子战状态 */
+  function ewStatus(game, u) {
+    const zones = ewZones(game);
+    let suppress = 0, counter = 0, srcName = null;
+    for (const z of zones) {
+      if (hdist(z, u) > z.radius) continue;
+      if (z.side === u.side) { if (z.power > counter) counter = z.power; }
+      else if (z.power > suppress) { suppress = z.power; srcName = z.name; }
+    }
+    // 电子战单位自身具备反制能力
+    if (u.proto && u.proto.ewCarrier) {
+      const ew = K.EW_FORCE[factionOf(game, u.side).id];
+      if (ew && ew.power > counter) counter = ew.power;
+    }
+    const ratio = suppress > 0 ? clamp((suppress - counter) / suppress, 0, 1) : 0;
+    let r2 = ratio;
+    // 预警机抗干扰（v1.29）：覆盖区内单位受压制的影响按抗干扰系数折减
+    if (r2 > 0) {
+      const jam = awacsJamAt(game, u.side, u);
+      if (jam > 0) r2 = r2 * (1 - jam);
+    }
+    const tier = r2 >= K.EW_TIER_HEAVY ? 'heavy' : r2 >= K.EW_TIER_MODERATE ? 'moderate' : r2 > 0 ? 'light' : 'none';
+    return { suppress, counter, ratio: round2(r2), tier, source: srcName, jammed: r2 < ratio };
+  }
+  /** 电子战影响分级说明（《09》术语表） */
+  const EW_TIER_LABEL = { heavy: '重度压制', moderate: '中度压制', light: '轻度压制', none: '未受压制' };
+  /** 指挥链状态：自动全域建链（《04》§9，v1.27）
+   *   指挥所存在 + 本回合未移动 + 未被重度电子压制 → 全域指挥链畅通 */
+  function commandChainState(game, side) {
+    const hq = aliveUnits(game, side).find(x => x.uid === 'U14');
+    if (!hq) return { up: false, reason: '本方无指挥所', hq: null, degraded: false };
+    if (hq.movedThisTurn) return { up: false, reason: '指挥所本回合移动，指挥链中断（下回合自动恢复）', hq: hq, degraded: false };
+    const ew = ewStatus(game, hq);
+    if (ew.tier === 'heavy') {
+      // 预警机接管指挥（v1.29）：在位预警机覆盖指挥所时，指挥链不中断，但通信劣化
+      if (awacsCovers(game, side, hq)) {
+        return { up: true, reason: '指挥所被电子压制，由在位预警机接管指挥（通信劣化）', hq: hq, degraded: true, ew: ew };
+      }
+      return { up: false, reason: '指挥所被电子重度压制，指挥链中断', hq: hq, degraded: false };
+    }
+    return { up: true, reason: '指挥链畅通（全域）', hq: hq, degraded: ew.tier === 'moderate', ew: ew };
+  }
+  /** 电子战模式辅助：单位的电子压制比例 / 指挥链通信劣化（v1.27） */
+  function ewRatioOf(game, u) {
+    if (!u || !u.alive) return 0;
+    const ew = ewStatus(game, u);
+    return ew.ratio;
+  }
+  function cmdDegraded(game, side) {
+    const c = commandChainState(game, side);
+    return !!(c.up && c.degraded);
+  }
+
+  function inCommandChain(game, u) {
+    if (u.uid === 'U14') return true;
+    // 指挥链自动覆盖全域：只要本方指挥链畅通，全方单位均在链内（《04》§9，v1.27）
+    const chain = commandChainState(game, u.side);
+    if (!chain.up) return false;
+    // 自身被电子压制：中度起失去指挥链（《04》§16.17）
+    const ew = ewStatus(game, u);
+    if (ew.tier === 'heavy' || ew.tier === 'moderate') return false;
+    return true;
+  }
+  /** 电子压制下的可用机动值（重度不可机动；中/轻度按比例折减） */
+  function ewMoveBudget(game, u) {
+    const ew = ewStatus(game, u);
+    if (ew.tier === 'heavy') return 0;
+    if (ew.tier === 'none') return u.mob;
+    return Math.max(1, Math.floor(u.mob * (1 - ew.ratio * 0.5)));
+  }
+  /** 是否为无人机单位（自主作战 + 无视地形） */
+  function isDroneUnit(u) {
+    return !!u && (u.role === 'drone' || u.role === 'uav');
+  }
+  /** 是否为空中突击/蛙跳单位（脱离指挥链 + 不依赖补给车队，v1.20） */
+  function isAirAssaultUnit(u) {
+    return !!(u && u.proto && (u.proto.jump || u.proto.airdrop));
+  }
+  /** 蛙跳：可在 jump 半径内无视地形跃进；空降：可空降到任何已侦察格 */
+  function jumpReachOk(game, u, target) {
+    const p = u.proto;
+    if (p.airdrop) {
+      if (!game.explored.has(hkey(target.q, target.r))) return { ok: false, reason: '空降只能落在**已侦察**的位置' };
+      return { ok: true, reason: '空降至已侦察位置' };
+    }
+    if (p.jump) {
+      const d = hdist(u, target);
+      if (d > p.jump) return { ok: false, reason: '超出蛙跳半径（' + p.jump + ' hex）' };
+      return { ok: true, reason: '蛙跳 ' + d + ' hex' };
+    }
+    return { ok: true, reason: '' };
+  }
+  /** 蛙跳/空降的路径：直接连到目标格（无视地形阻挡） */
+  function jumpPath(from, target) {
+    const line = hline(from, target);
+    return line.slice(1);
+  }
+  /** 移动力口径：强行军或无人机一律每格 1 点（无视地形惩罚） */
+  function moveIsFlat(unit, forced) { return !!(forced || isDroneUnit(unit)); }
+  function hasOrderOf(unit, orderId) { return unit.orders.some(o => o.order === orderId); }
+
+  /* ------------------------------------------------------------------
+   * 空军能力分档（《04》§16.11）
+   * ---------------------------------------------------------------- */
+  function airProfile(game, side) {
+    const fid = side === 'A' ? game.playerFaction : game.aiFaction;
+    return K.AIR_FORCE[fid] || K.AIR_FORCE.RF;
+  }
+  /** 作战圈层 → 覆盖半径（hex） */
+  function airRadius(game, side) {
+    const prof = airProfile(game, side);
+    if (prof.global) return K.AIR_ZONE_RADIUS.global;
+    const fac = factionOf(game, side);
+    if (prof.zone === 'ownAD') {
+      let r = 0;
+      for (const uid of Object.keys(fac.comp)) {
+        const p = UNITS[uid];
+        if (p && p.aa) r = Math.max(r, Math.round(p.coverage * TAG_POWER[fac.tags.ad]));
+      }
+      return Math.max(1, r);
+    }
+    let v = 0;
+    for (const uid of Object.keys(fac.comp)) {
+      const p = UNITS[uid];
+      if (!p) continue;
+      if (p.role === 'recon' || p.role === 'uav' || p.role === 'drone') {
+        v = Math.max(v, Math.round(p.vis * TAG_POWER[fac.tags.drones]));
+      }
+    }
+    return Math.max(1, v);
+  }
+  /** 圈层名称（界面与战报用） */
+  function airZoneName(prof) {
+    return prof.zone === 'global' ? '全域' : prof.zone === 'ownAD' ? '己方防空圈内' : '己方侦察圈内';
+  }
+
+  /** 编队机型（未标注时按多用途处理） */
+  function airKindOf(f) {
+    const p = UNITS[f.protoId];
+    return (f && f.airKind) || (p && p.airKind) || 'multi';
+  }
+  /** 机型职能说明 */
+  function airKindInfo(f) {
+    return K.AIR_KIND[airKindOf(f)] || K.AIR_KIND.multi;
+  }
+  /** 编队可执行的任务列表 */
+  function formationMissions(f) {
+    return airKindInfo(f).missions.slice();
+  }
+
+  /** 空中基地与其编队（《03》§18.2.1 / §18.2.2） */
+  function spawnAirBase(game, side, q, r) {
+    const fac = FACTIONS[side === 'A' ? game.playerFaction : game.aiFaction];
+    const base = makeUnit(game, 'U34', fac, side, { q, r }, game.nextUnitId);
+    game.units.push(base);
+    const cell = game.map.cells.get(hkey(q, r));
+    if (cell) cell.terrain = 'T10';
+    const prof = airProfile(game, side);
+    const radius = airRadius(game, side);
+    // 中美额外配备一支**大型战略隐身轰炸机**编队（v1.22）与一支**电子战飞机**编队（v1.27）
+    const protos = prof.strategic
+      ? K.AIR.baseFormationProtos.concat([K.AIR.strategicFormationProto])
+      : K.AIR.baseFormationProtos;
+    const allProtos = prof.ewPlane ? protos.concat([K.AIR.ewFormationProto]) : protos;
+    // 预警机编队（v1.29）：中美俄欧日印配备
+    const aew = K.AEW[fac.id];
+    const withAwacs = (prof.awacs && aew) ? allProtos.concat([K.AIR.awacsFormationProto]) : allProtos;
+    // 五机型空军（v1.32）：中美改用具名五机型，其余阵营沿用通用编队
+    const af = K.AIR_AIRFRAME[fac.id] || null;
+    const protoList = af ? af.protos.slice() : withAwacs;
+    for (const pid of protoList) {
+      const fp = UNITS[pid];
+      const kind = fp.airKind || 'multi';
+      game.formations.push({
+        id: 'F' + (game.nextFormationId++),
+        side, baseUnitId: base.id, protoId: pid,
+        name: (af && af.names[pid]) || fp.name,
+        airKind: kind,
+        sorties: prof.sorties,
+        sortiesLeft: prof.sorties,
+        fuel: K.AIR.fuelCap,
+        radius: radius,
+        // 空军能力分档（《04》§16.11）
+        stealth: prof.stealth,
+        standOff: prof.standOff,
+        ewSuppress: prof.ewSuppress,
+        zone: prof.zone,
+        fuelFactor: prof.fuelFactor,
+        blast: fp.blast || K.AIR.airBlast,     // 战略轰炸机作用半径更大（v1.22）
+        strategic: !!fp.strategic,
+        ewPlane: !!fp.ewPlane,                 // 电子战飞机：以基地为中心投射电子战覆盖（v1.27）
+        // 预警机（v1.29）：持续性空中平台——探测、指挥、抗干扰、护航反制
+        awacs: !!fp.awacs,
+        aew: fp.awacs ? aew : null,
+        awacsTurnsLeft: fp.awacs ? aew.endurance : 0,
+        threatFlag: false, state: 'ready', maintTurnsLeft: 0, waveCount: 0
+      });
+    }
+    base.airBase.capacityFormations = prof.formations || K.AIR.capacityFormations;
+    base.airBase.wavesPerTurn = prof.waves;
+    base.airBase.wavesReady = prof.waves;
+    return base;
+  }
+  function formationsOf(game, side, baseUnitId) {
+    return game.formations.filter(f => f.side === side && (baseUnitId === undefined || f.baseUnitId === baseUnitId));
+  }
+  function formationById(game, id) { return game.formations.find(f => f.id === id); }
+
+  /* ------------------------------------------------------------------
+   * 制空权（v1.32）：按在位编队的机型权重 × 架次计分
+   *   holder = 'A' / 'B' / 'none'（none 含「争夺中」与「均无空军」）
+   * ---------------------------------------------------------------- */
+  function awacsEscortOf(game, side) {
+    if (!awacsOnStation(game, side).length) return null;
+    const cands = formationsOf(game, side).filter(f => f.state === 'ready' &&
+      (airKindOf(f) === 'heavy' || airKindOf(f) === 'multi'));
+    if (!cands.length) return null;
+    cands.sort((x, y) => airKindInfo(y).weight - airKindInfo(x).weight);
+    return cands[0];
+  }
+  function airSuperiority(game) {
+    const score = { A: 0, B: 0 };
+    for (const f of game.formations) {
+      if (f.state === 'lost') continue;
+      const avail = f.state === 'ready' ? 1 : 0.4;
+      score[f.side] += airKindInfo(f).weight * Math.max(1, f.sortiesLeft || 1) * avail;
+    }
+    for (const side of ['A', 'B']) {
+      const esc = awacsEscortOf(game, side);
+      if (esc) score[side] += airKindInfo(esc).weight * 0.5;   // 护航伴随加成
+    }
+    const a = Math.round(score.A * 10) / 10, b = Math.round(score.B * 10) / 10;
+    let holder = 'none';
+    if (a > 0 && a >= b * K.AIR_SUPERIORITY_RATIO) holder = 'A';
+    else if (b > 0 && b >= a * K.AIR_SUPERIORITY_RATIO) holder = 'B';
+    return { A: a, B: b, holder: holder, contested: holder === 'none' && a > 0 && b > 0 };
+  }
+
+  /* ------------------------------------------------------------------
+   * 半自动空军（v1.32）：为每个编队推荐「任务 + 目标 + 突防方式」
+   *   界面据此一键执行；AI 亦复用同一套推荐
+   * ---------------------------------------------------------------- */
+  function airTargetValue(e) {
+    const p = e.proto || {};
+    let v = 10;
+    if (e.role === 'hq') v += 60;
+    if (e.role === 'airbase') v += 45;
+    if (p.aa) v += 30;
+    if (e.form === 'C') v += 35;
+    if (p.art) v += 25;
+    if (e.role === 'armor') v += 20;
+    if (p.air) v += 8;
+    return v;
+  }
+  function airPlan(game, side) {
+    const foe = side === 'A' ? 'B' : 'A';
+    const sup = airSuperiority(game);
+    const detected = threatMap(game, side, true);
+    const minIntel = K.NODE_RECON_INTEL;
+    const foes = aliveUnits(game, foe);
+    const foeBase = foes.find(u => u.role === 'airbase');
+    const foeFighters = formationsOf(game, foe).filter(f => f.state === 'ready' &&
+      (airKindOf(f) === 'heavy' || airKindOf(f) === 'multi')).length;
+    const plans = [];
+    for (const base of aliveUnits(game, side)) {
+      if (base.role !== 'airbase' || !base.airBase) continue;
+      const b = base.airBase;
+      const used = base.orders.filter(o => o.order === 'O11').length;
+      for (const f of formationsOf(game, side, base.id)) {
+        const kind = airKindOf(f);
+        const info = airKindInfo(f);
+        const plan = {
+          formationId: f.id, baseId: base.id, baseName: base.name,
+          name: f.name || UNITS[f.protoId].name, kind: kind, kindLabel: info.label, roles: info.roles.slice(),
+          state: f.state, mission: info.defaultMission, targetHex: null, targetName: null,
+          mode: 'direct', modeLabel: '直线突入', reason: '', ok: false, errors: [], fuel: 0,
+          auto: false, order: null, wavesLeft: Math.max(0, (b.wavesReady || 0) - used)
+        };
+        plans.push(plan);
+        if (f.state !== 'ready') {
+          const st = { maintenance: '维护中（剩 ' + f.maintTurnsLeft + ' 回合）', lost: '已全失', exhausted: '返场补充中（剩 ' + f.maintTurnsLeft + ' 回合）' }[f.state] || f.state;
+          plan.reason = '不可用：' + st;
+          continue;
+        }
+        if (kind === 'awacs') {
+          plan.auto = true; plan.mission = 'auto'; plan.ok = true;
+          plan.reason = '自动侦察、指挥与护航伴随，无需下达指令';
+          continue;
+        }
+        if (!b || b.state !== 'active') { plan.reason = '基地不可用'; continue; }
+        if (b.prepTurnsLeft > 0) { plan.reason = '基地起飞准备中（剩 ' + b.prepTurnsLeft + ' 回合）'; continue; }
+
+        const known = foes.filter(e => intelOf(game, side, e.id) >= minIntel && hdist(base, e) <= f.radius);
+        const anyInRange = foes.filter(e => hdist(base, e) <= f.radius);
+        const byValue = known.slice().sort((x, y) => airTargetValue(y) - airTargetValue(x));
+        let mission = info.defaultMission;
+        let target = null;
+        let reason = '';
+
+        if (kind === 'heavy') {
+          const needAir = sup.holder === foe || (sup.contested && foeFighters > 0);
+          if (needAir && foeBase && hdist(base, foeBase) <= f.radius) {
+            mission = 'airsuperiority'; target = { q: foeBase.q, r: foeBase.r };
+            reason = sup.holder === foe ? '敌方掌握制空权，优先夺回制空权' : '制空权争夺中，优先压制敌方战斗机';
+          } else if (byValue.length) {
+            mission = 'strike'; target = { q: byValue[0].q, r: byValue[0].r };
+            reason = '制空权在握，转入精确对地打击';
+          } else if (anyInRange.length) {
+            mission = 'recon'; target = { q: anyInRange[0].q, r: anyInRange[0].r };
+            reason = '尚无确认目标，先行侦察';
+          }
+        } else if (kind === 'multi') {
+          if (byValue.length) {
+            mission = 'strike'; target = { q: byValue[0].q, r: byValue[0].r };
+            reason = '多用途：对高价值目标实施精确对地打击';
+          } else if (anyInRange.length) {
+            mission = 'recon'; target = { q: anyInRange[0].q, r: anyInRange[0].r };
+            reason = '尚无确认目标，先行侦察';
+          }
+        } else if (kind === 'bomber') {
+          const cluster = densestEnemyCluster(game, side, base, f, minIntel);
+          if (cluster) {
+            mission = 'carpet'; target = cluster;
+            reason = '敌群密集（≥3 个已确认目标），实施地毯式轰炸';
+          } else if (byValue.length) {
+            mission = 'precision'; target = { q: byValue[0].q, r: byValue[0].r };
+            reason = '单一高价值目标，实施精确轰炸';
+          }
+        } else if (kind === 'ew') {
+          const ads = known.filter(e => e.proto && e.proto.aa)
+            .sort((x, y) => adCoverageOf(y) - adCoverageOf(x));
+          if (ads.length) {
+            mission = 'ew'; target = { q: ads[0].q, r: ads[0].r };
+            reason = '压制敌方防空，为后续打击打开通道';
+          } else {
+            const cluster = densestEnemyCluster(game, side, base, f, minIntel);
+            if (cluster) { mission = 'ew'; target = cluster; reason = '对敌群集中区实施区域电子压制'; }
+          }
+        }
+
+        if (!target) { plan.reason = '作战圈内没有可用的敌方目标'; continue; }
+        plan.mission = mission;
+        plan.targetHex = target;
+        const tu = foes.find(e => e.q === target.q && e.r === target.r);
+        plan.targetName = tu ? tu.name : (mission === 'airsuperiority' ? '敌方机场空域' : '目标区');
+
+        // 突防方式：系统自动选择（规则保留，玩家可在高级选项里改）
+        const inThreat = detected.has(target.q + ',' + target.r);
+        if (inThreat) {
+          if (f.standOff) { plan.mode = 'standOff'; plan.modeLabel = '防区外投弹'; }
+          else { plan.mode = 'force'; plan.modeLabel = '强行突入'; }
+        }
+        const order = { order: 'O11', formationId: f.id, targetHex: { q: target.q, r: target.r } };
+        if (mission !== 'strike') order.mission = mission;
+        if (plan.mode === 'standOff') order.standOff = true;
+        if (plan.mode === 'force') order.forceEntry = true;
+        const errs = validateOrder(game, base, order);
+        const dist = hdist(base, target);
+        plan.fuel = Math.ceil(dist * 2 * K.AIR.fuelPerHex * (f.fuelFactor || 1));
+        plan.order = order;
+        plan.errors = errs;
+        plan.ok = errs.length === 0;
+        plan.reason = reason;
+      }
+    }
+    return plans;
+  }
+  /** 一键执行推荐任务（受波次限制）；返回已下达与被跳过项 */
+  function autoAirOrders(game, side) {
+    const plans = airPlan(game, side);
+    const pri = { airsuperiority: 0, ew: 1, precision: 2, carpet: 2, strike: 3, recon: 4, sead: 5 };
+    const submitted = [], skipped = [];
+    plans.filter(p => !p.auto && p.state === 'ready')
+      .sort((x, y) => (pri[x.mission] === undefined ? 9 : pri[x.mission]) - (pri[y.mission] === undefined ? 9 : pri[y.mission]))
+      .forEach(p => {
+        if (!p.order) { skipped.push({ plan: p, reason: p.reason || '无可用目标' }); return; }
+        const base = unitById(game, p.baseId);
+        const b = base.airBase;
+        const used = base.orders.filter(o => o.order === 'O11').length;
+        if (used >= (b.wavesReady || 0)) { skipped.push({ plan: p, reason: '本回合波次已用尽' }); return; }
+        const res = submitOrder(game, base.id, p.order);
+        if (res.ok) submitted.push(p);
+        else skipped.push({ plan: p, reason: res.errors[0] });
+      });
+    return { submitted: submitted, skipped: skipped, plans: plans };
+  }
+
+  /** 编队伪装成射击者，复用 computeShot 的三步结算（《03》§11.11 ①）
+   *  pos = 打击时的编队位置（空袭为对地打击，编队位于目标上空，故取目标 hex） */
+  function formationAsUnit(game, f, pos) {
+    const proto = UNITS[f.protoId];
+    const p = pos || { q: 0, r: 0 };
+    return {
+      id: 'FM' + f.id, proto: proto, side: f.side, name: proto.name,
+      q: p.q, r: p.r, atk: proto.atk, def: proto.def, mob: proto.mob, vis: proto.vis,
+      direct: proto.direct, indirect: 0, ammo: 100, ammoMax: 100,
+      tier: 4, morale: 70, dmgAcc: 0, stance: 'still', form: 'B', alive: true
+    };
+  }
+
+  /**
+   * 威胁图（《03》§18.2.3）
+   * detected = 只含「已被侦察到」的敌方防空（《07》三态显示契约）
+   * true     = 敌方全部防空的覆盖并集（结算时使用）
+   */
+  function threatMap(game, side, detectedOnly) {
+    const foe = side === 'A' ? 'B' : 'A';
+    const cells = new Set();
+    for (const aa of aliveUnits(game, foe)) {
+      if (!aa.proto.aa) continue;
+      if (detectedOnly && intelOf(game, side, aa.id) < K.NODE_RECON_INTEL) continue;
+      if (aa.suppressedTurns > 0) continue;      // 被电子压制的防空不进入威胁图
+      for (const h of hrings(aa, adCoverageOf(aa))) cells.add(h.q + ',' + h.r);
+    }
+    return cells;
+  }
+
+  function legalOrders(game, unit) {
+    const out = [];
+    if (!unit.alive || unit.withdrawn) return out;
+    const def = UNITS[unit.uid];
+    // 空中基地：可下达多条 O11（每回合波次数由基地状态决定，《03》§18.2.2）
+    if (unit.role === 'airbase') {
+      const b = unit.airBase;
+      if (b && b.state === 'active' && b.wavesReady > 0 && b.prepTurnsLeft <= 0) out.push('O11');
+      if (b && b.state === 'active') out.push('O14');   // 战场遮断（《04》§16.14）
+      return out;
+    }
+    // 形态 C 火力节点：一条主动指令（O12 打击 或 O13 天基调度）+ 被动防御；不可机动（《03》§19.4）
+    if (unit.form === 'C') {
+      if (!hasOrderOf(unit, 'O12') && !hasOrderOf(unit, 'O13')) {
+        out.push('O12');
+        out.push('O13');
+      }
+      if (!hasOrderOf(unit, 'O02')) out.push('O02');
+      return out;
+    }
+    // 主动指令：每单位每回合 1 条
+    if (!hasOrderOf(unit, 'O01') && !hasOrderOf(unit, 'O03') && !hasOrderOf(unit, 'O04') && !hasOrderOf(unit, 'O05') && !hasOrderOf(unit, 'O09') && !hasOrderOf(unit, 'O06') && !hasOrderOf(unit, 'O10') && !hasOrderOf(unit, 'O15')) {
+      if (def.direct > 0 || def.indirect > 0) out.push('O03');
+      out.push('O01');
+      out.push('O04');
+      if (unit.uid === 'U13') out.push('O05');
+      out.push('O06');
+      if (unit.uid === 'U15') out.push('O09');
+      out.push('O10');
+      out.push('O15');   // 区域防御（《04》§16.13）
+    }
+    if (!hasOrderOf(unit, 'O02')) out.push('O02');
+    return out;
+  }
+
+  /** 火力节点精度链状态：confirmed / unconfirmed_coord / no_recon（《03》§19.2.6） */
+  function nodeChainState(game, side, targetHex) {
+    const node = unitAt(game, targetHex.q, targetHex.r);
+    let radius = 1;
+    if (node && node.form === 'C') radius = node.nodeBlast;
+    let best = 0;
+    for (const e of aliveUnits(game, side === 'A' ? 'B' : 'A')) {
+      if (hdist(e, targetHex) > radius) continue;
+      const lv = intelOf(game, side, e.id);
+      if (lv > best) best = lv;
+    }
+    // 节点同样需要指挥链（《04》§9，v1.27）：脱链时坐标确认链断裂 → 打击降级为「散布」
+    const chain = commandChainState(game, side);
+    if (!chain.up) return 'no_recon';
+    if (best >= K.NODE_COORD_INTEL) return 'confirmed';
+    if (best >= K.NODE_RECON_INTEL) return 'unconfirmed_coord';
+    return 'no_recon';
+  }
+  function nodeDegradeMult(chain) { return chain === 'confirmed' ? 1 : K.NODE_DEGRADE_MULT; }
+  /** 打击链纵深：该阵营「打击链」标签对应的射程/作用半径加成（《04》§16.9） */
+  function strikeChainBonus(node) {
+    const fac = node ? FACTIONS[node.faction] : null;
+    const t = fac ? fac.tags.strikeChain : 'mid';
+    return { depth: K.STRIKE_CHAIN_DEPTH[t] || 0, blast: K.STRIKE_CHAIN_BLAST[t] || 0 };
+  }
+  /** 节点的**有效射程**：精度链「坐标已确认」时才拿到打击链纵深 */
+  function nodeEffectiveRange(node, chain) {
+    const base = node ? node.nodeRange : 0;
+    if (chain !== 'confirmed') return base;
+    return base + strikeChainBonus(node).depth;
+  }
+  function nodeBlastRadius(node, chain) {
+    const base = node ? node.nodeBlast : 1;
+    if (chain === 'confirmed') return base + strikeChainBonus(node).blast;
+    return Math.ceil(base * K.NODE_DEGRADE_RADIUS_MULT);
+  }
+
+  function validateOrder(game, unit, order) {
+    const errs = [];
+    const def = UNITS[unit.uid];
+    if (!unit.alive || unit.withdrawn) { errs.push('单位已不可用'); return errs; }
+    const legal = legalOrders(game, unit);
+    if (!legal.includes(order.order)) errs.push('该单位本回合不能再下达此指令');
+    const od = ORDERS[order.order];
+    if (!od) { errs.push('未知指令'); return errs; }
+    if (od.cp > 0) {
+      if (cpPool(game, unit.side) - cpSpent(game, unit.side) < od.cp) errs.push('指挥点不足');
+    }
+    // 电子重度压制：完全丧失行动、侦察与作战能力（《04》§16.17）
+    const ewSt = ewStatus(game, unit);
+    if (ewSt.tier === 'heavy' && od.active) {
+      errs.push(unit.name + ' 遭受电子重度压制，已丧失行动/侦察/作战能力（仅可防御或撤退）');
+    }
+    if (order.order === 'O01') {
+      if (!order.path || !order.path.length) errs.push('未指定机动路径');
+      else {
+        const forced = !!order.forced;
+        if (forced) {
+          if (!unit.forceMove) errs.push(unit.name + '不具备强行军能力（仅装甲单位可强行军）');
+          else if (unit.forcedRest > 0) errs.push(unit.name + '强行军整备中（剩余 ' + unit.forcedRest + ' 回合）');
+        }
+        const last = order.path[order.path.length - 1];
+        if (isAirAssaultUnit(unit)) {
+          // 蛙跳 / 空降：无视地形与移动力，只受蛙跳半径或「已侦察」限制（v1.20）
+          const jr = jumpReachOk(game, unit, last);
+          if (!jr.ok) errs.push(unit.name + jr.reason);
+        } else {
+          const flat = moveIsFlat(unit, forced);
+          const cost = pathCost(game.map, order.path, flat);
+          // 电子压制削弱机动能力（《04》§16.17）：可用机动值按影响比例折减
+          const budget = forced ? unit.mob : ewMoveBudget(game, unit);
+          if (cost > budget) errs.push((forced ? '强行军机动值不足' : '机动力不足') + '：需要 ' + cost + '，仅有 ' + budget + (budget < unit.mob ? '（受电子压制折减）' : ''));
+        }
+        for (const step of order.path) {
+          const c = game.map.cells.get(hkey(step.q, step.r));
+          if (!c) { errs.push('路径越界'); break; }
+        }
+      }
+    }
+    if (order.order === 'O03') {
+      if (unit.forcedRest > 0) errs.push(unit.name + '强行军整备中，本回合无法开火（剩余 ' + unit.forcedRest + ' 回合）');
+      if (!order.targetId) errs.push('未指定目标');
+      else {
+        const t = unitById(game, order.targetId);
+        if (!t || !t.alive) errs.push('目标无效');
+        else {
+          const kind = order.mode === 'indirect' ? 'indirect' : 'direct';
+          const range = kind === 'direct' ? directRange(game, unit) : indirectRange(game, unit);
+          if (hdist(unit, t) > range) errs.push('目标超出射程');
+          if (kind === 'direct' && !hasLOS(game.map, unit, t)) errs.push('无视线，无法直瞄');
+          if (unit.ammo <= 0) errs.push('弹药耗尽');
+        }
+      }
+    }
+    if (order.order === 'O04') {
+      if (!order.path || !order.path.length) errs.push('未指定侦察路径');
+    }
+    if (order.order === 'O06' && order.sub === 'EW') {
+      // 区域电子压制（v1.27）：必须指定目标格，且落在**本方单位视野内**
+      const ewF = K.EW_FORCE[factionOf(game, unit.side).id];
+      if (!ewF || !ewF.power) errs.push('本方无电子战能力，无法实施电磁压制');
+      else if (!order.targetHex) errs.push('未指定电磁压制目标区');
+      else {
+        const vr = effectiveVision(game, unit);
+        if (hdist(unit, order.targetHex) > vr) {
+          errs.push('目标区超出本方视野（' + Math.round(vr) + ' hex）');
+        }
+      }
+    }
+    if (order.order === 'O09') {
+      if (!order.targetId) errs.push('未指定补给对象');
+    }
+    // ── O15 区域防御（《04》§16.13）──
+    if (order.order === 'O15') {
+      const r = order.radius;
+      if (!Number.isInteger(r) || r < 1 || r > K.ZONE_DEF_MAX_RADIUS) {
+        errs.push('区域防御半径须为 1~' + K.ZONE_DEF_MAX_RADIUS + ' 的整数');
+      }
+      if (unit.stance === 'defend' && unit.defendRadius > 0) errs.push(unit.name + ' 已在区域防御中');
+    }
+    // ── O14 战场遮断（《04》§16.14）──
+    if (order.order === 'O14') {
+      if (unit.role !== 'airbase') { errs.push('战场遮断仅限空中基地下达'); return errs; }
+      const b = unit.airBase;
+      if (!b || b.state !== 'active') { errs.push('基地已失效'); return errs; }
+      if (!order.targetHex) errs.push('未指定遮断区中心');
+      else {
+        const mine = (game.interdictions || []).filter(z => z.side === unit.side);
+        const effective = mine.filter(z => !(z.q === order.targetHex.q && z.r === order.targetHex.r));
+        if (effective.length >= K.INTERDICTION_MAX) errs.push('遮断区数量已达上限（' + K.INTERDICTION_MAX + '）');
+        else {
+          const okZone = interdictionAllowed(game, unit.side, order.targetHex);
+          if (!okZone.ok) errs.push('无法在该处划定遮断区：' + okZone.reason);
+        }
+      }
+    }
+    if (order.order === 'O11') {
+      if (unit.role !== 'airbase') { errs.push('空袭仅限空中基地下达'); return errs; }
+      const b = unit.airBase;
+      if (!b || b.state !== 'active') { errs.push('基地已失效'); return errs; }
+      if (b.prepTurnsLeft > 0) errs.push('基地起飞准备中（剩余 ' + b.prepTurnsLeft + ' 回合）');
+      const used = unit.orders.filter(o => o.order === 'O11').length;
+      if (used >= b.wavesPerTurn) errs.push('该基地本回合波次已用尽');
+      const f = formationById(game, order.formationId);
+      if (!f) errs.push('未指定编队');
+      else {
+        if (f.state === 'lost') errs.push(f.name + ' 已全失');
+        if (f.state === 'maintenance') errs.push(f.name + ' 正在维护（剩余 ' + f.maintTurnsLeft + ' 回合）');
+        const mission = order.mission || 'strike';
+        const allowed = formationMissions(f);
+        if (allowed.indexOf(mission) < 0) {
+          const names = allowed.map(m => (K.AIR_MISSION[m] || {}).name || m).join(' / ');
+          errs.push(f.name + '（' + airKindInfo(f).label + '）不能执行该任务，可执行：' + names);
+        }
+        if (mission === 'ew' && !f.ewSuppress) errs.push(f.name + ' 不具备电子压制能力');
+        // 护航反制（v1.29）：仅预警机编队可执行
+        if (mission === 'sead' && !(f.awacs && f.aew)) errs.push(f.name + ' 不具备护航反制能力');
+        // 电子战飞机等无打击能力的编队不得执行对地打击（否则白耗油料且可能被拦截，v1.27）
+        if ((mission === 'strike' || mission === 'precision' || mission === 'carpet') &&
+            !(UNITS[f.protoId].direct > 0 || UNITS[f.protoId].indirect > 0)) {
+          errs.push(f.name + ' 不具备对地打击能力（仅可执行电子压制 / 空中侦察 / 护航反制任务）');
+        }
+        if (order.standOff && !f.standOff) errs.push(f.name + ' 不具备防区外投弹能力');
+        if (!order.targetHex) errs.push('未指定目标区域');
+        else {
+          const dist = hdist(unit, order.targetHex);
+          const detected = threatMap(game, unit.side, true);
+          const detour = (order.detour && order.detour.length) ? order.detour : null;
+          // 预警机（ownControl 档）：只能在**己方控制区域内**活动（v1.29）
+          if (f.awacs && f.aew && f.aew.area === 'ownControl') {
+            const ctl = inOwnControlArea(game, unit.side, order.targetHex);
+            if (!ctl.ok) errs.push(f.name + ' 只能在己方控制区域内活动');
+          } else if (dist > f.radius) {
+            errs.push('目标超出' + f.name + '作战圈层（' + airZoneName({ zone: f.zone }) + '，半径 ' + f.radius + ' hex）');
+          }
+            if (detour) {
+              if (detour.length > f.radius + K.AIR.detourAllowance) errs.push('绕飞路径过长（上限 ' + (f.radius + K.AIR.detourAllowance) + ' hex）');
+              for (const h of detour) {
+                if (detected.has(h.q + ',' + h.r)) { errs.push('绕飞路径穿过已知敌方防空区'); break; }
+                const blocker = unitAt(game, h.q, h.r);
+                if (blocker && blocker.side !== unit.side) { errs.push('绕飞路径被敌方单位占据'); break; }
+              }
+            } else if (detected.has(order.targetHex.q + ',' + order.targetHex.r) && !order.forceEntry && !order.standOff) {
+              errs.push('目标位于已知敌方防空区，需确认强行突入或改用防区外投弹');
+            }
+            const pathLen = detour ? detour.length : dist;
+            const fuelCost = Math.ceil(pathLen * 2 * K.AIR.fuelPerHex * (f.fuelFactor || 1));
+            if (fuelCost > b.fuel) errs.push('基地油料不足：需 ' + fuelCost + '，现有 ' + b.fuel);
+        }
+      }
+    }
+    if (order.order === 'O13') {      if (unit.form !== 'C') { errs.push('天基调度仅限火力节点下达'); return errs; }
+      if (unit.nodeState !== 'ready') errs.push(unit.name + ' 尚未完成部署');
+      if (unit.nodeRounds <= 0) errs.push(unit.name + ' 弹药已打空');
+      if (order.sub === 'ASAT') {
+        if (unit.uid !== K.SPACE.asatNodeUid) errs.push('仅战术弹道导弹连具备反卫星打击能力');
+        if ((game.asatCharges[unit.side] || 0) <= 0) errs.push('本方反卫星打击次数已用尽');
+        if (game.spaceProgramIntel[unit.side] < K.SPACE.programIntelForDetection) errs.push('尚未探测到敌方天基计划，无法盲反卫');
+        const t = spaceCardById(game, order.targetCardId);
+        if (!t) errs.push('未指定反卫目标');
+        else if (t.side === unit.side) errs.push('不能反制己方天基能力');
+        else if (!cardActive(t)) errs.push('该目标已处于瘫痪状态');
+      } else if (order.sub === 'SET_ANCHOR') {
+        const c = spaceCardById(game, order.cardId);
+        if (!c) errs.push('未指定能力卡');
+        else if (c.side !== unit.side) errs.push('只能调度己方能力卡');
+        else if (!order.anchorHex) errs.push('未指定新的覆盖锚点');
+        else if (!game.map.cells.has(order.anchorHex.q + ',' + order.anchorHex.r)) errs.push('锚点不在地图内');
+      } else {
+        errs.push('未指定天基调度子动作');
+      }
+    }
+    if (order.order === 'O12') {
+      if (unit.form !== 'C') { errs.push('火力节点打击仅限形态 C 节点'); return errs; }
+      if (unit.nodeState === 'deploying') errs.push(unit.name + '仍在部署中（剩余 ' + unit.nodeDeployLeft + ' 回合）');
+      if (unit.nodeState === 'empty') errs.push(unit.name + '弹药已打空（' + unit.nodeReloadLeft + ' 回合后补充）');
+      if (unit.nodeState === 'reloading') errs.push(unit.name + '正在装填（剩余 ' + unit.nodeReloadLeft + ' 回合）');
+      if (unit.nodeState === 'destroyed') errs.push(unit.name + '已被摧毁');
+      if (unit.nodeRounds <= 0) errs.push(unit.name + '弹药已打空');
+      if (!order.targetHex) errs.push('未指定目标区域');
+      else {
+        const d = hdist(unit, order.targetHex);
+        // 射程判定用**有效射程**：精度链闭合时拿打击链纵深（《04》§16.9）
+        const chain = nodeChainState(game, unit.side, order.targetHex);
+        const eff = nodeEffectiveRange(unit, chain);
+        if (d > eff) errs.push('目标区域超出' + unit.name + '射程（' + eff + '）');
+      }
+      // 打后撤：欧阵营强制（《03》§19.2.5 / 《04》§17.3）
+      const forced = K.NODE_FORCED_DISENGAGE.indexOf(unit.faction) >= 0;
+      if (forced && !order.disengage) errs.push(unit.name + '必须下达「打后撤」机动指令');
+      if (order.disengage) {
+        if (!order.disengage.path || !order.disengage.path.length) errs.push('打后撤未指定机动路径');
+        else {
+          const cost = pathCost(game.map, order.disengage.path);
+          if (cost > unit.nodeMp) errs.push('打后撤机动值不足：需要 ' + cost + '，仅有 ' + unit.nodeMp);
+          for (const step of order.disengage.path) {
+            const blocker = unitAt(game, step.q, step.r);
+            if (blocker && blocker.side !== unit.side) { errs.push('打后撤路径被敌方单位封锁'); break; }
+          }
+        }
+      }
+    }
+    return errs;
+  }
+
+  /* =========================================================================
+   * 10. 指令提交
+   * ====================================================================== */
+  function submitOrder(game, unitId, order) {
+    const u = unitById(game, unitId);
+    if (!u) return { ok: false, errors: ['单位不存在'] };
+    const errs = validateOrder(game, u, order);
+    if (errs.length) return { ok: false, errors: errs };
+    // 覆盖同类型的既有指令（O11 空袭、O14 战场遮断例外：可同时存在多条）
+    if (order.order !== 'O11' && order.order !== 'O14') u.orders = u.orders.filter(o => o.order !== order.order);
+    const rec = Object.assign({ unitId: u.id, side: u.side }, order);
+    // 记录目标提交时的位置：节点移动后，敌方的旧坐标打击应判为 NO_OP(target_moved)（《03》§19.2.4）
+    if (order.targetId) {
+      const t = unitById(game, order.targetId);
+      if (t) rec.targetPos = { q: t.q, r: t.r };
+    }
+    if (order.order === 'O11' && u.airBase) {
+      const f = formationById(game, order.formationId);
+      const b = u.airBase;
+      const dist = hdist(u, order.targetHex);
+      const pathLen = (order.detour && order.detour.length) ? order.detour.length : dist;
+      b.wavesReady = Math.max(0, b.wavesReady - 1);
+      b.fuel = Math.max(0, b.fuel - Math.ceil(pathLen * 2 * K.AIR.fuelPerHex * (f.fuelFactor || 1)));
+      if (f) f.waveCount++;
+    }
+    if (order.order === 'O13' && u.form === 'C') {
+      // 反卫星消耗节点 1 发（与 O12 同口径：提交即扣）
+      u.nodeRounds = Math.max(0, u.nodeRounds - 1);
+      if (u.nodeRounds === 0) { u.nodeState = 'empty'; u.nodeReloadLeft = K.NODE_RELOAD_BY_UID[u.uid] || K.NODE_RELOAD_TURNS; }
+    }
+    if (order.order === 'O12') {
+      // 发数在提交时扣除，撤令不返还（《03》§19.2.3）
+      u.nodeRounds = Math.max(0, u.nodeRounds - 1);
+      if (u.nodeRounds === 0) { u.nodeState = 'empty'; u.nodeReloadLeft = K.NODE_RELOAD_BY_UID[u.uid] || K.NODE_RELOAD_TURNS; }
+    }
+    if (order.order === 'O14') {
+      // 战场遮断区在下达指令时即建立，结算阶段起每回合轰炸（《04》§16.14）
+      if (!game.interdictions) game.interdictions = [];
+      // 同一位置只允许一块遮断区：换基地重划也只更新同一块，不产生重复区
+      const exist = game.interdictions.find(z => z.side === u.side && z.q === order.targetHex.q && z.r === order.targetHex.r);
+      if (exist) {
+        exist.turn = game.turn; exist.announced = false; exist.baseId = u.id;
+      } else {
+        game.interdictions.push({
+          id: 'IZ' + (game.nextInterdictionId++), side: u.side, baseId: u.id,
+          q: order.targetHex.q, r: order.targetHex.r, turn: game.turn, announced: false
+        });
+      }
+    }
+    u.orders.push(rec);
+    return { ok: true, errors: [] };
+  }
+  function clearOrders(game, side) {
+    for (const u of aliveUnits(game, side)) u.orders = [];
+  }
+
+  /* =========================================================================
+   * 11. 回合结算
+   * ====================================================================== */
+  function resolveTurn(game) {
+    const events = [];
+    const turn = game.turn;
+
+    // --- ① 情报阶段 ---
+    const vision = refreshVisionIntel(game);
+    spacePassPhase(game, events);
+    for (const v of vision) events.push({ type: 'intel', side: v.side, unit: v.unit, level: v.level, text: '视野内确认敌方单位' });
+
+    // --- ①b 战场遮断轰炸：先于本回合指令结算，区内敌军无法靠机动脱离（《04》§16.14）---
+    runInterdictions(game, events);
+
+    // --- ② 收集双方指令 ---
+    const allOrders = [];
+    for (const u of game.units) {
+      if (!u.alive || u.withdrawn) continue;
+      for (const o of u.orders) allOrders.push(o);
+    }
+    // 结算优先级：类别序号升序；同类内按单位 id 升序（确定性）
+    allOrders.sort((a, b) => {
+      const ca = ORDERS[a.order].cat, cb = ORDERS[b.order].cat;
+      if (ca !== cb) return ca - cb;
+      return a.unitId - b.unitId;
+    });
+
+    // --- ③ 结算阶段 ---
+    for (const o of allOrders) {
+      const u = unitById(game, o.unitId);
+      if (!u || !u.alive || u.withdrawn) continue;
+      if (o.order === 'O06') { doC2(game, u, o, events); }
+      else if (o.order === 'O13') { doSpaceCommand(game, u, o, events); }
+      else if (o.order === 'O11') { doAirSortie(game, u, o, events); }
+      else if (o.order === 'O12') { doNodeFire(game, u, o, events); }
+      else if (o.order === 'O03') { doFire(game, u, o, events); }
+      else if (o.order === 'O04') { doRecon(game, u, o, events); }
+      else if (o.order === 'O05') { doEngineer(game, u, o, events); }
+      else if (o.order === 'O09') { doResupply(game, u, o, events); }
+      else if (o.order === 'O01') { doMove(game, u, o, events); }
+      else if (o.order === 'O02') { doHold(game, u, o, events); }
+      else if (o.order === 'O10') { doWithdraw(game, u, o, events); }
+      else if (o.order === 'O14') { doInterdiction(game, u, o, events); }
+      else if (o.order === 'O15') { doZoneDefend(game, u, o, events); }
+    }
+
+    // --- ④ 补员阶段 ---
+    supplyPhase(game, events);
+    moralePhase(game, events);
+    nodePhase(game, events);
+    airPhase(game, events);
+    spaceJamPhase(game, events);
+    cpPhase(game, events);
+    decayIntel(game);
+
+    // --- 控制点归属 ---
+    updateVP(game, events);
+
+    // 指令按回合消费：《04》§4.2「每单位每回合 1 条主动指令」→ 回合结束后清空，
+    // 否则单位一旦下达过某类指令，跨回合也无法再下达（《03》§2.6）
+    for (const u of game.units) u.orders = [];
+
+    // 胜负判定
+    const result = checkEnd(game);
+    // 回合计数：game.turn 是「下一回合号」（结算后自增），roundsPlayed 是「已打完的回合数」。
+    // 二者分开是为了让战报与界面都能取到真实回合数，而不依赖 turn 的自增时机。
+    game.turn++;
+    game.roundsPlayed++;
+    if (result) { game.result = result; events.push({ type: 'end', result }); }
+    return { events, result };
+  }
+
+  /**
+   * O12 火力节点打击（《03》§19.2）
+   * 区域曲射 + 精度链降级 + 发射暴露 + 打后撤
+   */
+  function doNodeFire(game, node, o, events) {
+    if (node.nodeState !== 'ready') {
+      events.push({ type: 'node_fire_blocked', side: node.side, unit: node.id, text: node.name + ' 状态为「' + node.nodeState + '」，无法开火' });
+      return;
+    }
+    const target = o.targetHex;
+    const chain = nodeChainState(game, node.side, target);
+    const degraded = chain !== 'confirmed';
+    const radius = nodeBlastRadius(node, chain);
+    const mult = nodeDegradeMult(chain);
+    const foe = node.side === 'A' ? 'B' : 'A';
+    const inArea = aliveUnits(game, foe).filter(e => hdist(e, target) <= radius);
+    const groundVictims = inArea.filter(e => !e.proto.air);   // 曲射对空中单位 NO_OP(arc_vs_air)
+    const airSkipped = inArea.length - groundVictims.length;
+
+    events.push({
+      type: 'node_fire', side: node.side, unit: node.id, targetHex: target,
+      from: { q: node.q, r: node.r },
+      nodeUid: node.uid, weapon: node.proto.weapon || 'he',
+      chain: chain, degraded: degraded, radius: radius, roundsLeft: node.nodeRounds,
+      text: node.name + ' 对 (' + target.q + ',' + target.r + ') 实施火力节点打击' +
+        (degraded ? '（散布射击，伤害 ×' + mult + '，半径 ' + radius + '）' : '（坐标已确认）')
+    });
+
+    let hits = 0;
+    let intercepted = false;
+    let adWarned = false;      // 依托天基预警：远程防空提前展开，弹道导弹命中期望减半
+    // 导弹预警窗口（《03》§20.2.5）与天基拦截（§20.2.6，PIPE-2：插在命中判定之前）
+    if (node.uid === 'U25') {
+      const defender = node.side === 'A' ? 'B' : 'A';
+      const mda = spaceCardsOf(game, defender).find(c => c.capabilityId === 'MDA' && cardCovers(c, node));
+      if (mda) {
+        game.spaceProgramIntel[defender] = Math.min(3, game.spaceProgramIntel[defender] + 1);
+        setIntel(game, defender, node.id, 3);
+        events.push({
+          type: 'space_mda_warning', side: defender, card: mda.id, unit: node.id,
+          windowRounds: K.SPACE.mdaWarningRounds,
+          text: '　└ 导弹预警：侦测到 (' + node.q + ',' + node.r + ') 的弹道导弹发射，预警窗口 ' + K.SPACE.mdaWarningRounds + ' 回合', key: true
+        });
+        // 依托天基预警（《04》§16.4）：预警让防御方远程防空提前展开 → 突防概率减半
+        const sam = aliveUnits(game, defender).find(aa =>
+          aa.uid === 'U29' && aa.proto.aa && aa.interceptAmmo > 0 && hdist(aa, target) <= adCoverageOf(aa));
+        if (sam) {
+          adWarned = true;
+          events.push({
+            type: 'ad_mda_warn', side: defender, unit: sam.id, card: mda.id,
+            text: '　└ 依托天基预警：' + sam.name + ' 展开拦截，弹道导弹命中期望减半', key: true
+          });
+        }
+      }
+      const sic = spaceCardsOf(game, defender).find(c => c.capabilityId === 'SPACE_INTERCEPT' && cardCovers(c, target) && c.interceptCharges > 0);
+      if (sic) {
+        const success = game.rng.next() < K.SPACE.interceptH;
+        sic.interceptCharges = Math.max(0, sic.interceptCharges - 1);
+        events.push({
+          type: 'space_intercept', side: defender, card: sic.id, success: success, chargesLeft: sic.interceptCharges,
+          text: '　└ 天基拦截判定：' + (success ? '拦截成功，弹道导弹伤害不落地' : '拦截失败，弹道导弹继续命中'), key: success
+        });
+        intercepted = success;
+      }
+    }
+    if (!intercepted) {
+    for (const v of groundVictims) {
+      const calc = computeShot(game, node, v, 'indirect');
+      // 依托天基预警：命中期望减半（防御方远程防空提前展开）
+      const H = adWarned ? calc.H * K.AD_MDA_HIT_MULT : calc.H;
+      const roll = game.rng.next();
+      const hit = roll < H;
+      const damage = hit ? calc.ED * mult * (0.85 + game.rng.next() * 0.30) : 0;
+      if (hit) {
+        hits++;
+        applyDamage(game, v, damage, node, events, 'node');
+        v.morale = clamp(v.morale + K.MORALE_HIT, 0, 100);
+        game.contactTurn.set(node.side + ':' + v.id, game.turn);
+        setIntel(game, node.side, v.id, 3);
+      }
+      events.push({
+        type: 'node_hit', side: node.side, unit: node.id, target: v.id,
+        to: { q: v.q, r: v.r },
+        hit: hit, damage: Math.round(damage * 10) / 10, H: Math.round(H * 100) / 100,
+        text: '　└ ' + v.name + (hit ? ' 命中，伤害 ' + Math.round(damage * 10) / 10 : ' 未命中（期望命中 ' + Math.round(H * 100) / 100 + '）')
+      });
+    }
+    }
+    if (airSkipped > 0) {
+      events.push({ type: 'node_noop', side: node.side, unit: node.id, reason: 'arc_vs_air', text: '　└ ' + airSkipped + ' 个空中目标不受曲射影响（arc_vs_air）' });
+    }
+    if (degraded) {
+      events.push({
+        type: 'node_degraded', side: node.side, unit: node.id, reason: chain,
+        text: '　└ 精度链缺环（' + (chain === 'no_recon' ? '无侦察记录' : '坐标未确认') + '），伤害 ×' + mult
+      });
+    }
+
+    // 发射暴露：阵地位置暴露（《03》§19.2.4）
+    node.nodeExposure = 'located';
+    node.nodeFiredTurn = game.turn;
+    setIntel(game, foe, node.id, Math.max(1, intelOf(game, foe, node.id)));
+    events.push({ type: 'node_exposed', side: node.side, unit: node.id, text: '　└ ' + node.name + '阵地暴露，敌方已获得其坐标', key: true });
+
+    // 打后撤：开火后立即机动（与开火同属一条主动指令）
+    // 《03》§19.4：路径在结算时被敌方封锁 → 开火效果不受影响，节点留在原地并承受暴露惩罚
+    if (o.disengage && o.disengage.path && o.disengage.path.length) {
+      const from = { q: node.q, r: node.r };
+      const blocked = o.disengage.path.some(step => {
+        const e = unitAt(game, step.q, step.r);
+        return e && e.side !== node.side;
+      });
+      if (blocked) {
+        node.nodeStuck = true;
+        events.push({ type: 'node_disengage_failed', side: node.side, unit: node.id, text: '　└ ' + node.name + ' 打后撤路径被敌方封锁，节点留在原地（开火效果不受影响）', key: true });
+      } else {
+        const last = o.disengage.path[o.disengage.path.length - 1];
+        const cost = pathCost(game.map, o.disengage.path);
+        node.q = last.q; node.r = last.r;
+        node.nodeMp = Math.max(0, node.nodeMp - cost);
+        node.nodeExposure = 'hidden';      // 新阵地位置未暴露
+        node.nodeStuck = false;
+        // 敌方对节点的坐标情报作废（旧坐标已失效）
+        game.intel.set(foe + ':' + node.id, 0);
+        events.push({ type: 'node_disengage', side: node.side, unit: node.id, from: from, to: { q: last.q, r: last.r }, text: '　└ ' + node.name + ' 打后撤机动至 (' + last.q + ',' + last.r + ')', key: true });
+      }
+    } else {
+      node.nodeStuck = true;
+      events.push({ type: 'node_stuck', side: node.side, unit: node.id, text: '　└ ' + node.name + ' 未转移，阵地暴露将持续' });
+    }
+  }
+
+  /**
+   * O11 空袭（《03》§18.2.2~§18.2.5）
+   * 出击波次 → 拦截子判定（PIPE-1）→ 伤害落地
+   */
+  function doAirSortie(game, base, o, events) {
+    const b = base.airBase;
+    const f = formationById(game, o.formationId);
+    if (!b || !f || f.state === 'lost') {
+      events.push({ type: 'air_noop', side: base.side, unit: base.id, text: base.name + ' 无可用编队，空袭未执行' });
+      return;
+    }
+    const target = o.targetHex;
+    const foe = base.side === 'A' ? 'B' : 'A';
+    const sorties = b.sortiesPerWave;
+    const mission = o.mission || 'strike';   // strike 精确轰炸 / recon 空中侦察 / ew 电子压制
+    const standOff = !!o.standOff;            // 防区外投弹（不进敌方防空圈，完全不受拦截）
+
+    // 威胁图在结算时重算：绕飞路径若已进入真实防空区 → 绕飞失效（《03》§18.4）
+    const trueThreat = threatMap(game, base.side, false);
+    const detour = (o.detour && o.detour.length) ? o.detour : null;
+    let detourValid = true;
+    if (detour) {
+      for (const h of detour) if (trueThreat.has(h.q + ',' + h.r)) { detourValid = false; break; }
+    }
+
+    // 拦截子判定：覆盖目标 hex 的敌方防空单位（AIR-INT-1）
+    // 隐身编队：敌方雷达难以稳定跟踪 → 等效拦截弹量大幅折减（《04》§16.11）
+    const interceptors = aliveUnits(game, foe).filter(aa =>
+      aa.proto.aa && aa.interceptAmmo > 0 && !(aa.suppressedTurns > 0) && hdist(aa, target) <= adCoverageOf(aa));
+    const stealthMul = f.stealth ? K.AIR_STEALTH_INTERCEPT : 1;
+    const ammoAvailable = standOff ? 0 : interceptors.reduce((s, aa) => s + aa.interceptAmmo * stealthMul, 0);
+    let lostAd = 0;
+    if (interceptors.length && !standOff) {
+      const lossRatio = Math.min(1, ammoAvailable / sorties);
+      lostAd = Math.ceil(sorties * lossRatio);
+      for (const aa of interceptors) aa.interceptAmmo = Math.max(0, aa.interceptAmmo - K.AIR.interceptCostPerWave);
+    }
+    let lost = lostAd;
+    // 制空权（v1.32）：敌方掌握制空权 → 额外损失；本方掌握 → 损失减免
+    const sup = airSuperiority(game);
+    let supNote = '';
+    if (!standOff && sup.holder === foe) {
+      const extra = Math.ceil(sorties * K.AIR_SUPERIORITY_LOSS);
+      if (extra > 0) { lost = Math.min(sorties, lost + extra); supNote = '敌方掌握制空权，额外损失 ' + extra + ' 架次'; }
+    } else if (!standOff && sup.holder === base.side && lost > 0) {
+      const cut = Math.min(lost, Math.ceil(sorties * K.AIR_SUPERIORITY_LOSS));
+      lost -= cut; lostAd -= cut; supNote = '本方掌握制空权，损失减少 ' + cut + ' 架次';
+    }
+    // 预警机护航伴随（v1.32）：目标空域被敌方在位预警机覆盖且有护航机 → 护航机拦截
+    let escortNote = '';
+    if (!standOff && awacsCovers(game, foe, target) && awacsEscortOf(game, foe)) {
+      const extra = Math.min(Math.max(0, sorties - lost), K.AIR_ESCORT_EXTRA_LOSS);
+      if (extra > 0) { lost += extra; escortNote = '敌方预警机护航机拦截，损失 ' + extra + ' 架次'; }
+    }
+    let surviving = Math.max(0, sorties - lost);
+
+    const missionName = (K.AIR_MISSION[mission] || {}).name || (mission === 'strike' ? '精确对地打击' : mission);
+    events.push({
+      type: 'air_sortie', side: base.side, unit: base.id, formation: f.id, targetHex: target,
+      from: { q: base.q, r: base.r },
+      path: detour && detour.length ? detour.slice() : null,
+      sorties: sorties, lost: lost, detour: !!detour, detourValid: detourValid, mission: mission, standOff: standOff,
+      text: base.name + ' 派出 ' + f.name + ' 对 (' + target.q + ',' + target.r + ') 执行' + missionName + '（' + sorties + ' 架次' +
+        (standOff ? '，防区外投弹' : (detour ? '，绕飞' : '，直线突入')) + (f.stealth ? '，隐身突防' : '') + '）'
+    });
+    if (supNote) events.push({ type: 'air_superiority', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + supNote, key: true });
+    if (escortNote) events.push({ type: 'air_escort', side: foe, unit: base.id, formation: f.id, text: '　└ ' + escortNote, key: true });
+    if (lostAd > 0) {
+      f.threatFlag = true;
+      events.push({
+        type: 'air_intercepted', side: base.side, unit: base.id, formation: f.id, lost: lostAd,
+        text: '　└ ' + f.name + ' 被拦截，损失 ' + lostAd + ' 架次（敌方有效拦截弹池 ' + Math.round(ammoAvailable * 10) / 10 + ' 发）', key: true
+      });
+    } else if (lost > 0) {
+      f.threatFlag = true;
+    }
+    if (surviving <= 0) {
+      f.state = 'lost';
+      events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 全灭，本次打击不落地', key: true });
+      return;
+    }
+
+    // ---- 制空巡逻（v1.32）：夺取目标空域制空权，与敌方编队空战，不对地打击 ----
+    if (mission === 'airsuperiority') {
+      const theirs = formationsOf(game, foe).filter(x => x.state !== 'lost');
+      let myLoss = 0, theirLoss = 0, theirName = null;
+      if (theirs.length) {
+        const their = theirs.slice().sort((a, b2) => airKindInfo(b2).weight - airKindInfo(a).weight)[0];
+        theirName = their.name;
+        const myW = airKindInfo(f).weight;
+        const theirW = airKindInfo(their).weight;
+        const ratio = myW / Math.max(0.5, myW + theirW);          // 交换比按机型权重
+        myLoss = Math.min(surviving, Math.max(0, Math.round(sorties * K.AIR_AIRCOMBAT_RATIO * (1 - ratio) * 2)));
+        theirLoss = Math.min(their.sorties, Math.max(1, Math.round(their.sorties * K.AIR_AIRCOMBAT_RATIO * ratio * 2)));
+        their.sortiesLeft = Math.max(0, their.sortiesLeft - theirLoss);
+        if (their.sortiesLeft <= 0) {
+          their.state = 'lost';
+          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: '　└ ' + their.name + ' 在制空权争夺中损失殆尽', key: true });
+        }
+        surviving -= myLoss;
+      }
+      if (!game.airMarks) game.airMarks = [];
+      game.airMarks.push({ q: target.q, r: target.r, turn: game.turn, myLoss: myLoss, theirLoss: theirLoss });
+      events.push({
+        type: 'air_combat', side: base.side, unit: base.id, formation: f.id, targetHex: target,
+        myLoss: myLoss, theirLoss: theirLoss,
+        text: '　└ 制空巡逻：' + (theirs.length
+          ? ('与 ' + theirName + ' 空战，我方损失 ' + myLoss + ' 架次，敌方损失 ' + theirLoss + ' 架次')
+          : '目标空域无敌方编队，制空权巩固'), key: true
+      });
+      if (surviving <= 0) {
+        f.state = 'lost';
+        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 空战中被击落', key: true });
+      } else if (lost > 0) {
+        f.state = 'maintenance';
+        f.maintTurnsLeft = K.AIR.maintenanceTurns;
+        events.push({ type: 'air_maint_start', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 受损，进入维护 ' + K.AIR.maintenanceTurns + ' 回合' });
+      }
+      return;
+    }
+
+    // ---- 空中侦察：目标区敌方单位情报提升（《04》§16.11）----
+    if (mission === 'recon') {
+      const recR = f.awacs && f.aew ? Math.max(K.AIR_RECON_RADIUS, Math.min(8, f.aew.detect)) : K.AIR_RECON_RADIUS;
+      let boosted = 0;
+      for (const v of aliveUnits(game, foe)) {
+        if (hdist(v, target) > recR) continue;
+        const before = intelOf(game, base.side, v.id);
+        setIntel(game, base.side, v.id, Math.min(3, before + K.AIR_RECON_INTEL));
+        if (intelOf(game, base.side, v.id) > before) {
+          boosted++;
+          // 侦察结果当回合不衰减（《04》§10.2 的「接触维持」口径）
+          game.contactTurn.set(base.side + ':' + v.id, game.turn);
+        }
+      }
+      events.push({
+        type: 'air_recon', side: base.side, unit: base.id, formation: f.id, targetHex: target, boosted: boosted, radius: recR,
+        text: '　└ 空中侦察：半径 ' + recR + ' hex 内 ' + boosted + ' 个敌方单位情报 +' + K.AIR_RECON_INTEL, key: true
+      });
+      return;
+    }
+
+    // ---- 预警机护航反制：压制/摧毁敌方防空，并与之交战（《04》§16.18）----
+    if (mission === 'sead') {
+      const aew = f.aew || {};
+      const full = aew.sead === 'full';
+      let hits = 0, paralyzed = 0;
+      for (const aa of aliveUnits(game, foe)) {
+        if (!aa.proto.aa) continue;
+        if (hdist(aa, target) > adCoverageOf(aa)) continue;
+        hits++;
+        // 护航机对防空导弹阵地实施压制打击
+        const dmg = (aew.escortAtk || 60) * (full ? 1 : 0.6);
+        applyDamage(game, aa, dmg, { id: 'AWACS', name: aew.name || '预警机', side: base.side, proto: { weapon: 'standard', air: true } }, events, 'air_sortie');
+        if (full) { aa.suppressedTurns = K.AIR_EW_SUPPRESS_ROUNDS; paralyzed++; }
+        else { aa.adDegradedTurns = K.AIR_EW_SUPPRESS_ROUNDS; }
+      }
+      events.push({
+        type: 'air_sead', side: base.side, unit: base.id, formation: f.id, targetHex: target, hits: hits, paralyzed: paralyzed,
+        text: '　└ 护航反制：' + hits + ' 个敌方防空单位遭到打击' + (full ? ('，其中 ' + paralyzed + ' 个瘫痪 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合') : '（覆盖减半，持续 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合）'), key: true
+      });
+      // 护航机与敌方编队交战（预警机可在目标区直接反制敌方战机）
+      const theirs = formationsOf(game, foe).filter(x => x.state !== 'lost' && hdist(x, target) <= 4);
+      if (theirs.length) {
+        const their = theirs[0];
+        const myLoss = Math.min(surviving, 1);
+        surviving -= myLoss;
+        const theirLoss = Math.min(their.sorties, 1);
+        their.sortiesLeft = Math.max(0, their.sortiesLeft - theirLoss);
+        if (their.sortiesLeft <= 0) {
+          their.state = 'lost';
+          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: '　└ ' + their.name + ' 被预警机护航机击落', key: true });
+        }
+        events.push({
+          type: 'air_combat', side: base.side, unit: base.id, formation: f.id, targetHex: target, myLoss: myLoss, theirLoss: theirLoss,
+          text: '　└ 护航空战：我方损失 ' + myLoss + ' 架次，敌方编队损失 ' + theirLoss + ' 架次', key: true
+        });
+      }
+      if (surviving <= 0) {
+        f.state = 'lost';
+        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 全灭，护航反制未完成', key: true });
+      }
+      return;
+    }
+
+    // ---- 电子压制：瘫痪目标区敌方防空若干回合 + 投射电子战覆盖（《04》§16.17）----
+    if (mission === 'ew') {
+      let hit = 0;
+      for (const aa of aliveUnits(game, foe)) {
+        if (!aa.proto.aa) continue;
+        if (hdist(aa, target) > adCoverageOf(aa)) continue;
+        aa.suppressedTurns = K.AIR_EW_SUPPRESS_ROUNDS;
+        hit++;
+      }
+      events.push({
+        type: 'air_ew', side: base.side, unit: base.id, formation: f.id, targetHex: target, suppressed: hit,
+        text: '　└ 电子压制：' + hit + ' 个敌方防空单位瘫痪 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合', key: true
+      });
+      // 电子战飞机前推：在目标区展开电子战覆盖（战役级，可瘫痪无反制手段的敌军）
+      const ewF = K.EW_FORCE[factionOf(game, base.side).id];
+      if (ewF && ewF.power) {
+        if (!game.ewTemp) game.ewTemp = [];
+        game.ewTemp.push({
+          side: base.side, q: target.q, r: target.r, radius: ewF.radius, power: ewF.power,
+          kind: 'air', sourceId: base.id, name: '电子战飞机', turns: K.AIR_EW_SUPPRESS_ROUNDS
+        });
+        events.push({
+          type: 'ew', side: base.side, unit: base.id, formation: f.id, targetHex: target,
+          text: '　└ 电子战飞机在 (' + target.q + ',' + target.r + ') 展开电子战覆盖（强度 ' + ewF.power + '，半径 ' + ewF.radius + ' hex，持续 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合）', key: true
+        });
+      }
+      return;
+    }
+
+    // ---- 空战：目标区靠近敌方机场时，双方编队交战（《04》§16.11）----
+    const foeBase = aliveUnits(game, foe).find(u => u.role === 'airbase');
+    if (foeBase && hdist(foeBase, target) <= K.AIR_AIRCOMBAT_RANGE) {
+      const theirs = formationsOf(game, foe).filter(x => x.state !== 'lost');
+      const their = theirs[0];
+      const myLoss = Math.min(surviving, Math.ceil(sorties * K.AIR_AIRCOMBAT_RATIO));
+      surviving -= myLoss;
+      let theirLoss = 0;
+      if (their) {
+        theirLoss = Math.min(their.sorties, Math.ceil(their.sorties * K.AIR_AIRCOMBAT_RATIO));
+        their.sortiesLeft = Math.max(0, their.sortiesLeft - theirLoss);
+        if (their.sortiesLeft <= 0) {
+          their.state = 'lost';
+          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: '　└ ' + their.name + ' 在空战中损失殆尽', key: true });
+        }
+      }
+      events.push({
+        type: 'air_combat', side: base.side, unit: base.id, formation: f.id, targetHex: target,
+        myLoss: myLoss, theirLoss: theirLoss,
+        text: '　└ 空战：我方损失 ' + myLoss + ' 架次，敌方编队损失 ' + theirLoss + ' 架次', key: true
+      });
+      // 空战痕迹：地图上标注交战位置（供界面渲染，《04》§16.12）
+      if (!game.airMarks) game.airMarks = [];
+      game.airMarks.push({ q: target.q, r: target.r, turn: game.turn, myLoss: myLoss, theirLoss: theirLoss });
+      if (surviving <= 0) {
+        f.state = 'lost';
+        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 空战中被击落', key: true });
+        return;
+      }
+    }
+
+    // 伤害落地：对目标区域内的敌方单位各判 1 次（按剩余架次比例折减）
+    const shooter = formationAsUnit(game, f, target);
+    shooter.ignoreLOS = true;                 // 空袭为对地打击，不受地面视线限制
+    const scale = surviving / sorties;
+    // 轰炸模式（v1.32）：精确轰炸 = 小半径高命中高伤害；地毯式轰炸 = 大半径低命中低伤害、士气打击加倍
+    const isPrecision = mission === 'precision';
+    const isCarpet = mission === 'carpet';
+    const blast = isPrecision ? 1 : (f.blast || K.AIR.airBlast);
+    let hits = 0;
+    for (const v of aliveUnits(game, foe).filter(x => hdist(x, target) <= blast)) {
+      const calc = computeShot(game, shooter, v, 'direct');
+      let H = calc.H, dmgMult = 1, moraleMult = 1;
+      if (isPrecision) { H = Math.min(0.95, H + K.AIR_PRECISION_HIT_BONUS); dmgMult = K.AIR_PRECISION_DMG_MULT; }
+      else if (isCarpet) { H = H * K.AIR_CARPET_HIT_MULT; dmgMult = K.AIR_CARPET_DMG_MULT; moraleMult = K.AIR_CARPET_MORALE_MULT; }
+      const roll = game.rng.next();
+      const hit = roll < H;
+      const damage = hit ? calc.ED * scale * dmgMult * (0.85 + game.rng.next() * 0.30) : 0;
+      if (hit) {
+        hits++;
+          applyDamage(game, v, damage, shooter, events, 'interdiction');
+        v.morale = clamp(v.morale + K.MORALE_HIT * moraleMult, 0, 100);
+        setIntel(game, base.side, v.id, 3);
+      }
+      events.push({
+        type: 'air_hit', side: base.side, unit: base.id, formation: f.id, target: v.id,
+        to: { q: v.q, r: v.r },
+        hit: hit, damage: Math.round(damage * 10) / 10, H: Math.round(H * 100) / 100,
+        text: '　└ ' + v.name + (hit ? ' 命中，伤害 ' + Math.round(damage * 10) / 10 : ' 未命中（期望命中 ' + Math.round(H * 100) / 100 + '）')
+      });
+    }
+    if (f.strategic && hits > 0) {
+      events.push({
+        type: 'strategic_strike', side: base.side, unit: base.id, formation: f.id, targetHex: target, hits: hits, blast: blast,
+        mode: isCarpet ? 'carpet' : 'precision',
+        text: '　└ ' + f.name + ' 对 (' + target.q + ',' + target.r + ') 实施' + (isCarpet ? '地毯式轰炸' : '精确轰炸') +
+          '：作用半径 ' + blast + ' hex，命中 ' + hits + ' 个目标', key: true
+      });
+    }
+
+    // 部分损失 → 进入维护（占用维护槽，《03》§18.2.4）
+    if (lost > 0) {
+      f.state = 'maintenance';
+      f.maintTurnsLeft = K.AIR.maintenanceTurns;
+      events.push({ type: 'air_maint_start', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 受损，进入维护 ' + K.AIR.maintenanceTurns + ' 回合' });
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+   * O14 战场遮断（《04》§16.14）
+   * 划定条件三选一（v1.12 修订）：
+   *   ① 我方**实际控制区**：己方单位所在格、己方已控制的据点，及据点周围 1 hex
+   *   ② 该区域**我方有制空权**：我方空军覆盖半径内，且敌方空军无法抵近
+   *   ③ 本方有**隐身编队**且目标在其半径内
+   * 效果：由后方空军每回合对遮断区内所有敌方单位轰炸一次，**不额外消耗油料与行动力**
+   * ---------------------------------------------------------------------- */
+  /** 可用（待命）编队及其基地位置 */
+  function readyFormations(game, side) {
+    const out = [];
+    for (const f of formationsOf(game, side)) {
+      if (f.state !== 'ready') continue;
+      const base = unitById(game, f.baseUnitId);
+      if (!base || !base.alive || base.airBase.state !== 'active') continue;
+      out.push({ f: f, base: base, q: base.q, r: base.r, radius: f.radius, stealth: !!f.stealth });
+    }
+    return out;
+  }
+  /** 防空单位的**有效覆盖半径**（被护航反制削弱时减半，v1.29） */
+  function adCoverageOf(aa) {
+    return (aa.adDegradedTurns > 0) ? Math.round(aa.adCoverage * 0.5) : aa.adCoverage;
+  }
+  /** 该 hex 是否在我方「实际控制区」内（单位驻守 / 已控据点 / 据点周边 1 hex） */
+  function inOwnControlArea(game, side, hex) {
+    if (aliveUnits(game, side).some(u => u.q === hex.q && u.r === hex.r)) return { ok: true, reason: '我方实际控制区（我方单位驻守）' };
+    const vps = game.scenario.vps.filter(v => v.owner === side);
+    for (const v of vps) {
+      if (v.q === hex.q && v.r === hex.r) return { ok: true, reason: '我方实际控制区（已控据点）' };
+      if (hdist(v, hex) <= K.INTERDICTION_CONTROL_RING) return { ok: true, reason: '我方实际控制区（已控据点周边）' };
+    }
+    return { ok: false, reason: '' };
+  }
+  /** 该 hex 是否为我方有制空权的区域：我方空军够得到，且敌方空军抵近不了 */
+  function airSuperiorityAt(game, side, hex) {
+    const foe = side === 'A' ? 'B' : 'A';
+    const ours = readyFormations(game, side).filter(x => hdist(x, hex) <= x.radius);
+    if (!ours.length) return { ok: false, reason: '超出我方空军覆盖半径' };
+    const theirs = readyFormations(game, foe).filter(x => hdist(x, hex) <= x.radius);
+    if (!theirs.length) return { ok: true, reason: '该区域敌方空军抵近不了' };
+    return { ok: false, reason: '该区域敌方空军同样可抵近，我方无制空权' };
+  }
+  function interdictionAllowed(game, side, hex) {
+    // ① 我方实际控制区
+    const ctl = inOwnControlArea(game, side, hex);
+    if (ctl.ok) return { ok: true, reason: ctl.reason };
+    // ② 有制空权的区域
+    const air = airSuperiorityAt(game, side, hex);
+    if (air.ok) return { ok: true, reason: '我方有制空权（' + air.reason + '）' };
+    // ③ 隐身编队可抵近
+    const stealth = readyFormations(game, side).find(x => x.stealth && hdist(x, hex) <= x.radius);
+    if (stealth) return { ok: true, reason: '隐身编队可抵近该区域' };
+    return { ok: false, reason: '该处不在我方实际控制区，我方无制空权，也没有隐身编队可抵近' };
+  }
+  function doInterdiction(game, base, o, events) {
+    // 遮断区已在下达指令时建立（submitOrder），此处仅作确认与播报
+    const zone = (game.interdictions || []).find(z => z.side === base.side && z.q === o.targetHex.q && z.r === o.targetHex.r);
+    if (zone) zone.announced = true;
+  }
+  /** 取消战场遮断区（《04》§16.14）：撤销遮断区 + 同步撤销尚未结算的 O14 指令 */
+  function cancelInterdiction(game, side, zoneId) {
+    if (!game.interdictions || !game.interdictions.length) return { ok: false, errors: ['本方没有战场遮断区'] };
+    const i = game.interdictions.findIndex(z => z.id === zoneId);
+    if (i < 0) return { ok: false, errors: ['遮断区不存在'] };
+    const z = game.interdictions[i];
+    if (z.side !== side) return { ok: false, errors: ['只能取消本方的遮断区'] };
+    game.interdictions.splice(i, 1);
+    // 同步撤销该位置已下达但尚未结算的 O14 指令，避免结算时把遮断区「复活」
+    for (const u of aliveUnits(game, side)) {
+      if (u.role !== 'airbase') continue;
+      u.orders = u.orders.filter(o => !(o.order === 'O14' && o.targetHex && o.targetHex.q === z.q && o.targetHex.r === z.r));
+    }
+    return { ok: true, zone: z };
+  }
+  /** 遮断轰炸：每回合一次，对区内所有敌方单位各判 1 次命中（不消耗油料与行动力） */
+  function runInterdictions(game, events) {
+    if (!game.interdictions || !game.interdictions.length) return;
+    for (const zone of game.interdictions) {
+      if (!zone.announced) {
+        zone.announced = true;
+        events.push({
+          type: 'interdiction', side: zone.side, unit: zone.baseId, zone: zone.id,
+          text: '战场遮断区（' + zone.q + ',' + zone.r + '）已划定，后方空军每回合对区内敌军遮断轰炸（不耗油料）', key: true
+        });
+      }
+      const base = aliveUnits(game, zone.side).find(u => u.role === 'airbase');
+      if (!base || !base.airBase || base.airBase.state !== 'active') continue;
+      const f = formationsOf(game, zone.side, base.id).find(x => x.state === 'ready');
+      if (!f) continue;
+      const foe = zone.side === 'A' ? 'B' : 'A';
+      const cells = hrings({ q: zone.q, r: zone.r }, K.INTERDICTION_RADIUS);
+      let hits = 0;
+      for (const v of aliveUnits(game, foe)) {
+        if (!cells.some(c => c.q === v.q && c.r === v.r)) continue;
+        const shooter = formationAsUnit(game, f, { q: v.q, r: v.r });
+        shooter.ignoreLOS = true;
+        shooter.kills = 0;
+        const calc = computeShot(game, shooter, v, 'direct');
+        const roll = game.rng.next();
+        const hit = roll < calc.H;
+        const damage = hit ? calc.ED * K.INTERDICTION_STRIKE_SCALE * (0.85 + game.rng.next() * 0.30) : 0;
+        if (hit) {
+          hits++;
+        applyDamage(game, v, damage, shooter, events, 'air_sortie');
+          v.morale = clamp(v.morale + K.MORALE_HIT, 0, 100);
+        }
+        events.push({
+          type: 'interdiction_hit', side: zone.side, unit: base.id, zone: zone.id, target: v.id,
+          to: { q: v.q, r: v.r },
+          hit: hit, damage: Math.round(damage * 10) / 10, H: calc.H,
+          text: '　└ 遮断轰炸：' + v.name + (hit ? ' 命中，伤害 ' + Math.round(damage * 10) / 10 : ' 未命中')
+        });
+      }
+      if (hits) {
+        events.push({
+          type: 'interdiction_run', side: zone.side, unit: base.id, zone: zone.id, hits: hits,
+          text: '　└ 战场遮断区（' + zone.q + ',' + zone.r + '）：本回合遮断轰炸命中 ' + hits + ' 个目标', key: true
+        });
+      }
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+   * O15 区域防御（《04》§16.13）
+   * ---------------------------------------------------------------------- */
+  function doZoneDefend(game, u, o, events) {
+    u.stance = 'defend';
+    u.defendRadius = o.radius;
+    events.push({
+      type: 'zone_defend', side: u.side, unit: u.id, radius: o.radius,
+      text: u.name + ' 建立半径 ' + o.radius + ' hex 的区域防御：区内对敌命中 +' + K.ZONE_DEF_HIT_BONUS + '，被攻击时命中 −' + K.ZONE_DEF_PENALTY, key: true
+    });
+  }
+
+  /* -------------------------------------------------------------------------
+   * 集群（《04》§16.15）：多单位合成一个作战集群
+   * ---------------------------------------------------------------------- */
+  function clusterStats(game, c) {
+    const members = c.unitIds.map(id => unitById(game, id)).filter(u => u && u.alive && !u.withdrawn);
+    const ready = members.filter(u => u.ammo > 0 || u.form === 'C');
+    const atk = ready.reduce((s, u) => s + u.atk, 0);
+    const def = members.reduce((s, u) => s + u.def, 0);
+    const mob = members.length ? Math.max.apply(null, members.map(u => u.mob)) : 0;
+    const vis = members.length ? Math.max.apply(null, members.map(u => u.vis)) : 0;
+    const direct = members.length ? Math.max.apply(null, members.map(u => u.direct)) : 0;
+    const indirect = members.length ? Math.max.apply(null, members.map(u => u.indirect)) : 0;
+    return { members, ready, atk, def, mob, vis, direct, indirect, size: members.length };
+  }
+  function createCluster(game, side, unitIds) {
+    if (!game.clusters) game.clusters = [];
+    const ids = (unitIds || []).filter(Boolean);
+    if (ids.length < K.CLUSTER_MIN_UNITS) return { ok: false, errors: ['集群至少需要 ' + K.CLUSTER_MIN_UNITS + ' 个单位'] };
+    if (ids.length > K.CLUSTER_MAX_UNITS) return { ok: false, errors: ['集群规模上限 ' + K.CLUSTER_MAX_UNITS + ' 个单位'] };
+    const units = ids.map(id => unitById(game, id));
+    for (const u of units) {
+      if (!u || !u.alive || u.withdrawn) return { ok: false, errors: ['有单位不可用'] };
+      if (u.side !== side) return { ok: false, errors: ['不能把不同阵营的单位编入同一集群'] };
+      if (u.role === 'airbase') return { ok: false, errors: ['空中基地不能编入集群'] };
+      if (u.orders.length) return { ok: false, errors: [u.name + ' 本回合已下达指令'] };
+      if (game.clusters.some(c => c.unitIds.indexOf(u.id) >= 0)) return { ok: false, errors: [u.name + ' 已在其它集群中'] };
+    }
+    const c = { id: 'CL' + (game.nextClusterId++), side: side, unitIds: ids.slice(), q: units[0].q, r: units[0].r };
+    game.clusters.push(c);
+    return { ok: true, cluster: c };
+  }
+  function clusterById(game, id) { return (game.clusters || []).find(c => c.id === id); }
+  /** 集群机动：全体成员按各自机动值推进到目标（集群取最高行动值）
+   *  v1.24 修复：先全体试算再统一落地——原先任一成员够不到时会留下「半完成移动」，
+   *  且返回值没有 errors，界面取 res.errors[0] 会抛错。 */
+  function clusterMove(game, c, target) {
+    const st = clusterStats(game, c);
+    if (!st.size) return { ok: false, errors: ['集群已无有效单位'] };
+    const plans = [];
+    for (const u of st.members) {
+      const path = findPath(game.map, u, target, u.mob, moveIsFlat(u, false));
+      if (!path || !path.length) {
+        return { ok: false, errors: [u.name + ' 无法机动到 (' + target.q + ',' + target.r + ')：请先把成员集结到集群机动范围内'] };
+      }
+      plans.push({ u, path });
+    }
+    const moved = [];
+    for (const p of plans) {
+      const u = p.u;
+      u.q = target.q; u.r = target.r;
+      u.stance = 'moving';
+      u.exposed = false;
+      u.ammo = Math.max(0, u.ammo - pathCost(game.map, p.path, moveIsFlat(u, false)) * K.AMMO_MOVE_PER_MP);
+      u.orders = [{ unitId: u.id, side: u.side, order: 'O01', path: p.path }];
+      moved.push({ u, path: p.path });
+    }
+    c.q = target.q; c.r = target.r;
+    const events = [];
+    events.push({ type: 'cluster_move', side: c.side, cluster: c.id, text: '集群（' + st.size + ' 个单位，合力 ' + st.atk + '）机动至 (' + target.q + ',' + target.r + ')', key: true });
+    return { ok: true, events, moved };
+  }
+  /** 集群攻击：合力对单一目标判 1 次命中（成员各自消耗弹药） */
+  function clusterAttack(game, c, targetId) {
+    const st = clusterStats(game, c);
+    const t = unitById(game, targetId);
+    if (!st.size) return { ok: false, errors: ['集群已无有效单位'] };
+    if (!t || !t.alive) return { ok: false, errors: ['目标无效'] };
+    const shooter = {
+      id: 'CLS' + c.id, proto: { weapon: 'standard', air: false }, side: c.side, name: '集群',
+      q: c.q, r: c.r, atk: st.atk, def: st.def, mob: st.mob, vis: st.vis,
+      direct: st.direct, indirect: st.indirect, ammo: 100, ammoMax: 100,
+      tier: 4, morale: 70, dmgAcc: 0, stance: 'still', form: 'B', alive: true, kills: 0,
+      assault: st.members.some(u => u.proto.assault)
+    };
+    const kind = (st.direct > 0 && hdist(c, t) <= st.direct) ? 'direct' : (st.indirect > 0 && hdist(c, t) <= st.indirect ? 'indirect' : null);
+    if (!kind) return { ok: false, errors: ['集群超出射程（直瞄 ' + st.direct + ' / 曲射 ' + st.indirect + '）'] };
+    // 成员各自消耗弹药
+    const shooters = st.members.filter(u => u.ammo > 0);
+    if (!shooters.length) return { ok: false, errors: ['集群成员弹尽'] };
+    for (const u of shooters) {
+      u.ammo = Math.max(0, u.ammo - AMMO_COST[kind === 'direct' ? 'direct' : 'indirect']);
+      u.orders = [{ unitId: u.id, side: u.side, order: 'O03', targetId: t.id, mode: kind }];
+    }
+    shooter.atk = shooters.reduce((s, u) => s + u.atk, 0);
+    const events = [];
+    const calc = computeShot(game, shooter, t, kind);
+    const roll = game.rng.next();
+    const hit = roll < calc.H;
+    const damage = hit ? calc.ED * (0.85 + game.rng.next() * 0.30) : 0;
+    if (hit) applyDamage(game, t, damage, shooter, events, 'cluster');
+    events.push({ type: 'cluster_attack', side: c.side, cluster: c.id, target: t.id, hit: hit, damage: Math.round(damage * 10) / 10, H: calc.H, from: { q: c.q, r: c.r }, to: { q: t.q, r: t.r }, kind: kind, text: '集群（合力 ' + shooter.atk + '）对 ' + t.name + (hit ? ' 命中，伤害 ' + Math.round(damage * 10) / 10 : ' 未命中（期望 ' + calc.H + '）'), key: true });
+    return { ok: true, events, hit, damage, calc };
+  }
+  /** 集群区域防御：全体成员进入区域防御 */
+  function clusterDefend(game, c, radius) {
+    const st = clusterStats(game, c);
+    if (!st.size) return { ok: false, errors: ['集群已无有效单位'] };
+    if (!Number.isInteger(radius) || radius < 1 || radius > K.ZONE_DEF_MAX_RADIUS) {
+      return { ok: false, errors: ['区域防御半径须为 1~' + K.ZONE_DEF_MAX_RADIUS + ' 的整数'] };
+    }
+    const events = [];
+    for (const u of st.members) {
+      u.stance = 'defend';
+      u.defendRadius = radius;
+      u.orders = [{ unitId: u.id, side: u.side, order: 'O15', radius: radius }];
+    }
+    events.push({ type: 'cluster_defend', side: c.side, cluster: c.id, radius: radius, text: '集群（' + st.size + ' 个单位）建立半径 ' + radius + ' hex 的区域防御', key: true });
+    return { ok: true, events };
+  }
+
+  /** 补员阶段：空中维度计时（《03》§18.2.4 / §18.6） */
+  function airPhase(game, events) {
+    // ── 制空权（v1.32）：掌握制空权一方使对方地面单位暴露（情报不低于 L2，且当回合不衰减）──
+    const sup = airSuperiority(game);
+    for (const side of ['A', 'B']) {
+      const foe = side === 'A' ? 'B' : 'A';
+      const exposed = sup.holder !== 'none' && sup.holder !== side;   // 未掌握制空权的一方暴露
+      for (const u of aliveUnits(game, side)) {
+        if (u.role === 'airbase' || (u.proto && u.proto.air)) { u.airExposed = false; continue; }
+        u.airExposed = exposed;
+        if (!exposed) continue;
+        setIntel(game, foe, u.id, Math.max(intelOf(game, foe, u.id), K.AIR_SUPERIORITY_EXPOSURE_INTEL));
+        game.contactTurn.set(foe + ':' + u.id, game.turn);
+      }
+    }
+    // ── 预警机自动侦察（v1.32）：在位预警机持续维持探测范围内的接触，情报不衰减 ──
+    for (const side of ['A', 'B']) {
+      const foe = side === 'A' ? 'B' : 'A';
+      for (const s of awacsSources(game, side)) {
+        for (const e of aliveUnits(game, foe)) {
+          if (hdist(s, e) > s.radius) continue;
+          if (intelOf(game, side, e.id) > 0) game.contactTurn.set(side + ':' + e.id, game.turn);
+        }
+      }
+    }
+    if (sup.holder !== 'none' || sup.contested) {
+      const who = sup.holder === 'A' ? factionOf(game, 'A').name : sup.holder === 'B' ? factionOf(game, 'B').name : null;
+      events.push({
+        type: 'air_superiority_state', side: sup.holder === 'none' ? null : sup.holder, A: sup.A, B: sup.B, contested: sup.contested,
+        text: who ? (who + ' 掌握制空权（' + sup.A + ' : ' + sup.B + '），对方地面单位暴露')
+          : ('制空权争夺中（' + sup.A + ' : ' + sup.B + '）'), key: true
+      });
+    }
+    // 防空单位拦截弹每回合重置（AIR-INT-2）；电子压制计时同步递减
+    for (const u of aliveUnits(game)) {
+      if (!u.proto.aa) continue;
+      u.interceptAmmo = K.AIR.interceptAmmoCap;
+      if (u.suppressedTurns > 0) {
+        u.suppressedTurns--;
+        if (u.suppressedTurns === 0) {
+          events.push({ type: 'ad_unsuppressed', side: u.side, unit: u.id, text: '　└ ' + u.name + ' 结束电子压制，恢复拦截' });
+        }
+      }
+      if (u.adDegradedTurns > 0) {
+        u.adDegradedTurns--;
+        if (u.adDegradedTurns === 0) {
+          events.push({ type: 'ad_recovered', side: u.side, unit: u.id, text: '　└ ' + u.name + ' 防空覆盖恢复（护航反制效果结束）' });
+        }
+      }
+    }
+    // S14：基地被毁后的编队**延迟消失**（返航时序）——已升空的编队要飞回才损失
+    for (const base of game.units.filter(u => u.role === 'airbase' && u.airBase)) {
+      const b = base.airBase;
+      if (!b.pendingLoss || b.pendingLoss <= 0) continue;
+      b.pendingLoss--;
+      if (b.pendingLoss <= 0) {
+        for (const f of formationsOf(game, base.side, base.id)) {
+          if (f.state === 'lost') continue;
+          f.state = 'lost'; f.stranded = false;
+          events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, reason: 'base_lost', text: '　└ ' + f.name + ' 返航无门可归，因基地被毁而损失', key: true });
+        }
+      } else {
+        events.push({ type: 'air_formation_stranded', side: base.side, unit: base.id, left: b.pendingLoss, text: '　└ ' + base.name + ' 已毁，在外编队还剩 ' + b.pendingLoss + ' 回合返航', key: true });
+      }
+    }
+    for (const base of game.units.filter(u => u.role === 'airbase' && u.alive && u.airBase)) {
+      const b = base.airBase;
+      if (b.state === 'destroyed') continue;
+      if (b.prepTurnsLeft > 0) b.prepTurnsLeft--;
+      b.wavesReady = b.wavesPerTurn;
+      b.fuel = Math.min(b.fuelCap, b.fuel + K.AIR.refillRate);
+      if (b.fuel <= 0) b.state = 'fuel_empty';
+      else if (b.state === 'fuel_empty') b.state = 'active';
+      const mine = formationsOf(game, base.side, base.id);
+      // 预警机滞空计时（v1.29）：制空时间耗尽 → 返场补充，期间不提供探测/指挥
+      for (const f of mine) {
+        if (!f.awacs || !f.aew) continue;
+        if (f.state === 'ready') {
+          f.awacsTurnsLeft = (f.awacsTurnsLeft || 0) - 1;
+          if (f.awacsTurnsLeft <= 0) {
+            f.awacsTurnsLeft = 0;
+            f.state = 'exhausted';
+            f.maintTurnsLeft = K.AIR.maintenanceTurns;
+            events.push({ type: 'awacs_exhausted', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 滞空时间耗尽，返场补充（' + K.AIR.maintenanceTurns + ' 回合）', key: true });
+          }
+        } else if (f.state === 'exhausted') {
+          f.maintTurnsLeft--;
+          if (f.maintTurnsLeft <= 0) {
+            f.state = 'ready'; f.awacsTurnsLeft = f.aew.endurance; f.sortiesLeft = f.sorties; f.threatFlag = false; f.maintTurnsLeft = 0;
+            events.push({ type: 'awacs_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 补充完毕，重新进入警戒空域', key: true });
+          }
+        }
+      }
+      // 维护中的编队计时
+      for (const f of mine) {
+        if (f.state === 'maintenance') {
+          f.maintTurnsLeft--;
+          if (f.maintTurnsLeft <= 0) {
+            f.state = 'ready'; f.sortiesLeft = f.sorties; f.threatFlag = false; f.maintTurnsLeft = 0;
+            events.push({ type: 'air_formation_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 维护完成，恢复可用' });
+          }
+        }
+      }
+      const maint = mine.filter(x => x.state === 'maintenance');
+      b.maintenanceQueue = maint.map(x => x.id);
+      // 全失编队由基地补充（若容量与维护槽允许，《03》§18.4）
+      for (const f of mine) {
+        if (f.state !== 'lost') continue;
+        const alive = mine.filter(x => x.state !== 'lost').length;
+        if (alive < b.capacityFormations && maint.length < b.maintenanceSlots) {
+          f.state = 'ready'; f.sortiesLeft = f.sorties; f.threatFlag = false; f.maintTurnsLeft = 0;
+          events.push({ type: 'air_formation_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 补充新编队：' + f.name + ' 恢复可用' });
+        }
+      }
+    }
+  }
+
+  function doC2(game, u, o, events) {
+    // 电磁压制（《10》§5.3 / 《04》§16.17）
+    if (o.sub === 'EW') {
+      const fac = factionOf(game, u.side);
+      const ew = K.EW_FORCE[fac.id] || { power: 0, radius: 0 };
+      if (!ew.power) {
+        events.push({ type: 'noop', side: u.side, unit: u.id, reason: 'no_ew_capability', text: u.name + ' 无电子战能力，电磁压制无效' });
+        return;
+      }
+      const tag = tagsOf(game, u.side).ew;
+      const dur = K.EW_DURATION[tag] || 1;
+      // 压制区落点：优先取指定目标格（v1.27 区域电子压制），缺省为本单位位置
+      const at = o.targetHex || { q: u.q, r: u.r };
+      if (!game.ewTemp) game.ewTemp = [];
+      game.ewTemp.push({
+        side: u.side, q: at.q, r: at.r, radius: ew.radius, power: ew.power,
+        kind: 'temp', sourceId: u.id, name: u.name, turns: dur
+      });
+      events.push({
+        type: 'ew', side: u.side, unit: u.id, text: '在 (' + at.q + ',' + at.r + ') 展开电子压制区（强度 ' + ew.power + '，半径 ' + ew.radius + ' hex，持续 ' + dur + ' 回合）', key: true
+      });
+    } else if (o.sub === 'FOCUS') {
+      game.focus = { side: u.side, targetId: o.targetId, until: game.turn + 1 };
+      events.push({ type: 'c2', side: u.side, text: '下达集火指令', key: true });
+    }
+  }
+  function doFire(game, u, o, events) {
+    const t = unitById(game, o.targetId);
+    if (!t || !t.alive) return;
+    // 节点打后撤后，敌方的打击落在旧坐标 → NO_OP(target_moved)（《03》§19.2.4 ④）
+    if (t.form === 'C' && o.targetPos && (t.q !== o.targetPos.q || t.r !== o.targetPos.r)) {
+      events.push({ type: 'noop', side: u.side, unit: u.id, reason: 'target_moved', text: u.name + ' 的打击落空：目标已转移（target_moved）' });
+      return;
+    }
+    const kind = o.mode === 'indirect' ? 'indirect' : 'direct';
+    // 火力节点部署（《10》§6.1）
+    if (u.proto.deploy > 0 && u.deployLeft > 0) {
+      events.push({ type: 'fire_deploying', side: u.side, unit: u.id, text: u.name + ' 尚未完成部署，无法开火' });
+      return;
+    }
+    const cost = kind === 'direct' ? ((u.proto.weapon === 'atgm') ? AMMO_COST.ap : AMMO_COST.direct) : AMMO_COST.indirect;
+    // 空中突击 / 蛙跳单位自带弹药，不依赖补给车队（v1.20）
+    if (!isAirAssaultUnit(u)) {
+      if (u.ammo < cost) {
+        events.push({ type: 'fire_noammo', side: u.side, unit: u.id, text: u.name + ' 弹药不足' });
+        return;
+      }
+      u.ammo -= cost;
+    }
+    const shot = rollShot(game, u, t, kind);
+    events.push({ type: 'fire', side: u.side, unit: u.id, target: t.id, kind, hit: shot.hit, damage: shot.damage, H: shot.calc.H, ED: shot.calc.ED, intel: shot.calc.intelLv, from: { q: u.q, r: u.r }, to: { q: t.q, r: t.r }, weapon: u.proto.weapon || 'standard', airTarget: !!t.proto.air, text: u.name + ' 对 ' + t.name + ' ' + (kind === 'direct' ? '直瞄' : '曲射') + '：' + (shot.hit ? '命中，预期伤害 ' + shot.damage : '未命中（期望命中 ' + shot.calc.H + '）') });
+    if (shot.hit) {
+      applyDamage(game, t, shot.damage, u, events, kind === 'direct' ? 'direct' : 'indirect');
+      t.morale = clamp(t.morale + K.MORALE_HIT, 0, 100);
+      game.contactTurn.set(u.side + ':' + t.id, game.turn);
+      setIntel(game, u.side, t.id, 3);
+      // 压制：友军 1 hex 内受击
+      for (const f of aliveUnits(game, t.side)) {
+        if (f.id === t.id) continue;
+        if (hdist(f, t) <= 1) f.morale = clamp(f.morale + K.MORALE_SUPPRESSED, 0, 100);
+      }
+      // 敌方突入 3 hex 内
+      for (const f of aliveUnits(game, u.side)) {
+        if (f.id === u.id) continue;
+        if (hdist(f, t) <= 3) f.morale = clamp(f.morale + K.MORALE_ENEMY_NEAR, 0, 100);
+      }
+    }
+    // 火力节点：开火后暴露（《10》§6.1）
+    if (u.proto.art) { u.exposed = true; u.heat++; }
+    // 集火加成
+    if (game.focus && game.focus.side === u.side && game.focus.targetId === t.id && game.focus.until >= game.turn) {
+      events.push({ type: 'focus', side: u.side, text: '集火命中', key: true });
+    }
+  }
+  function doRecon(game, u, o, events) {
+    let found = 0;
+    for (const step of o.path) {
+      const radius = 2;
+      for (const h of hrings(step, radius)) {
+        const e = unitAt(game, h.q, h.r);
+        if (!e || e.side === u.side) continue;
+        const before = intelOf(game, u.side, e.id);
+        const after = Math.min(3, before + 1);
+        if (after > before) { setIntel(game, u.side, e.id, after); found++; }
+      }
+    }
+    u.stance = 'still';
+    events.push({ type: 'recon', side: u.side, unit: u.id, found, text: u.name + ' 执行侦察，' + (found ? '提升 ' + found + ' 个目标的情报等级' : '未发现新目标') });
+    if (found > 0) events[events.length - 1].key = true;
+  }
+  function doEngineer(game, u, o, events) {
+    const t = o.targetId ? unitById(game, o.targetId) : null;
+    if (!t) return;
+    // 筑垒：目标格遮蔽提升（《04》§7.3）
+    const cell = game.map.cells.get(hkey(t.q, t.r));
+    if (cell && !cell.fortified) {
+      cell.fortified = true;
+      cell.terrain = 'T06';
+      events.push({ type: 'engineer', side: u.side, unit: u.id, text: u.name + ' 在 ' + t.name + ' 所在格构筑掩体' });
+    }
+  }
+  function doResupply(game, u, o, events) {
+    const t = unitById(game, o.targetId);
+    if (!t || !t.alive) return;
+    const dist = hdist(u, t);
+    if (dist > UNITS.U15.supplyRadius) {
+      events.push({ type: 'resupply_fail', side: u.side, unit: u.id, text: '目标超出补给半径' });
+      return;
+    }
+    t.ammo = Math.min(t.ammoMax, t.ammo + 30);
+    events.push({ type: 'resupply', side: u.side, unit: u.id, target: t.id, text: u.name + ' 为 ' + t.name + ' 补充弹药' });
+  }
+  function doMove(game, u, o, events) {
+    if (!o.path || !o.path.length) return;
+    const forced = !!o.forced;
+    const from = { q: u.q, r: u.r };
+    const last = o.path[o.path.length - 1];
+    const jumper = isAirAssaultUnit(u);
+    u.q = last.q; u.r = last.r;
+    u.stance = 'moving';
+    u.exposed = false;
+    // 指挥所移动：本回合指挥链中断（下回合自动恢复，《04》§9，v1.27）
+    if (u.uid === 'U14') {
+      u.movedThisTurn = true;
+      events.push({ type: 'cmdchain_broken', side: u.side, unit: u.id, text: u.name + ' 移动，本回合指挥链中断（下回合自动恢复）', key: true });
+    }
+    // 蛙跳 / 空降：不吃机动值与弹药（自带弹药，脱离补给链）
+    const cost = jumper ? 0 : pathCost(game.map, o.path, moveIsFlat(u, forced));
+    u.ammo = Math.max(0, u.ammo - cost * K.AMMO_MOVE_PER_MP);
+    // 工兵开路（v1.20）：途经复杂地形自动开辟通路，此后该格对全员只算 1 点移动力
+    if (u.proto.clearing) {
+      const opened = [];
+      for (const step of o.path) {
+        const c = game.map.cells.get(hkey(step.q, step.r));
+        if (!c || c.road) continue;
+        if (TERRAIN[c.terrain].mp >= 3) { c.road = true; opened.push(step); }
+      }
+      if (opened.length) {
+        events.push({ type: 'road_open', side: u.side, unit: u.id, count: opened.length, text: u.name + ' 沿途开路 ' + opened.length + ' 处复杂地形（此后该处移动力按 1 计）', key: true });
+      }
+    }
+    if (jumper) {
+      events.push({
+        type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: o.path.slice(),
+        text: u.name + (u.proto.airdrop ? ' 空降' : ' 蛙跳') + '至 (' + last.q + ',' + last.r + ')'
+      });
+      return;
+    }
+    if (forced) {
+      // 强行军：无视地形推进，代价是下一回合进入整备、无法开火（《04》§16.9）
+      u.forcedRest = K.FORCE_MOVE_REST;
+      events.push({
+        type: 'force_move', side: u.side, unit: u.id, to: { q: last.q, r: last.r },
+        from: from, path: o.path.slice(),
+        text: u.name + ' 强行军至 (' + last.q + ',' + last.r + ')，' + K.FORCE_MOVE_REST + ' 回合整备（本回合不开火）', key: true
+      });
+      return;
+    }
+    events.push({ type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: o.path.slice(), text: u.name + ' 机动至 (' + last.q + ',' + last.r + ')' });
+  }
+  function doHold(game, u, o, events) {
+    u.stance = 'defend';
+    events.push({ type: 'hold', side: u.side, unit: u.id, text: u.name + ' 进入防御姿态' });
+  }
+  function doWithdraw(game, u, o, events) {
+    u.withdrawn = true;
+    u.alive = false;
+    events.push({ type: 'withdraw', side: u.side, unit: u.id, text: u.name + ' 撤离战场' });
+  }
+
+  function supplyPhase(game, events) {
+    for (const u of aliveUnits(game)) {
+      if (u.form === 'C') continue;         // 节点用发数制，不适用《04》§8（《03》§19.6）
+      // 补给链判定：《04》§8
+      const trucks = aliveUnits(game, u.side).filter(x => x.uid === 'U15');
+      let ok = false;
+      if (u.uid === 'U15') ok = true;
+      if (isAirAssaultUnit(u)) ok = true;              // 空中突击单位不依赖补给车队（v1.20）
+      for (const tk of trucks) if (hdist(tk, u) <= UNITS.U15.supplyRadius) { ok = true; break; }
+      u.supplyOk = ok;
+      if (ok) u.ammo = Math.min(u.ammoMax, u.ammo + K.SUPPLY_RATE);
+    }
+  }
+  function nodePhase(game, events) {
+    for (const u of aliveUnits(game)) {
+      if (u.form !== 'C') continue;
+      u.nodeMp = u.nodeMpMax;               // 节点机动预算每回合重置
+      if (u.nodeState === 'deploying') {
+        u.nodeDeployLeft--;
+        if (u.nodeDeployLeft <= 0) {
+          u.nodeDeployLeft = 0; u.nodeState = 'ready';
+          events.push({ type: 'node_ready', side: u.side, unit: u.id, text: u.name + ' 部署完成，进入战备（可开火）', key: true });
+        }
+      } else if (u.nodeState === 'empty' || u.nodeState === 'reloading') {
+        u.nodeReloadLeft--;
+        if (u.nodeReloadLeft <= 0) {
+          u.nodeReloadLeft = 0; u.nodeRounds = u.nodeRoundsMax; u.nodeState = 'ready';
+          events.push({ type: 'node_reload', side: u.side, unit: u.id, text: u.name + ' 装填完成（' + u.nodeRoundsMax + ' 发）' });
+        }
+      }
+    }
+  }
+  function moralePhase(game, events) {
+    for (const u of aliveUnits(game)) {
+      if (u.form === 'C') continue;         // 节点不挂载士气（《03》§19.6）
+      // 指挥链判定（《04》§9）：脱链每回合 −12 士气
+      const wasChain = u.chainOk;
+      u.chainOk = inCommandChain(game, u);
+      if (wasChain && !u.chainOk) {
+        events.push({ type: 'offchain', side: u.side, unit: u.id, text: u.name + ' 脱离指挥链', key: true });
+      }
+      if (!u.chainOk) {
+        // 指挥链加速（《03》§20.2.4）：通信卫星覆盖区内的脱链士气惩罚减半（实现口径，V0.5-D）
+        // 注意：K.MORALE_OFFCHAIN 本身是负值，这里取一半必须再取负，否则惩罚会翻成奖励
+        const comms = spaceCardsOf(game, u.side).find(c => c.capabilityId === 'COMMS' && cardCovers(c, u));
+        u.morale = clamp(u.morale + (comms ? K.MORALE_OFFCHAIN / 2 : K.MORALE_OFFCHAIN), 0, 100);
+      }
+      if (!u.supplyOk) { u.morale = clamp(u.morale + K.MORALE_NO_SUPPLY, 0, 100); }
+      if (u.ammo <= 0) { u.morale = clamp(u.morale + K.MORALE_NO_AMMO, 0, 100); }
+      else if (u.morale < 85) { u.morale = clamp(u.morale + K.MORALE_NATURAL, 0, 100); }
+      if (u.morale <= 0) {
+        u.alive = false;
+        events.push({ type: 'rout', side: u.side, unit: u.id, name: u.name, text: u.name + ' 士气崩溃，溃退', key: true });
+      }
+    }
+    if (game.ewEffect) {
+      game.ewEffect.duration -= 1;
+      if (game.ewEffect.duration <= 0) game.ewEffect = null;
+    }
+    // 临时电子压制区倒计时（《04》§16.17）
+    if (game.ewTemp && game.ewTemp.length) {
+      game.ewTemp = game.ewTemp.filter(z => {
+        z.turns -= 1;
+        return z.turns > 0;
+      });
+    }
+    // 指挥所移动标记复位：下回合自动恢复指挥链（《04》§9，v1.27）
+    for (const u of game.units) u.movedThisTurn = false;
+    for (const u of aliveUnits(game)) {
+      if (u.proto.deploy > 0 && u.deployLeft > 0) u.deployLeft--;
+      // 强行军整备计时（每回合递减；《04》§16.9）
+      if (u.forcedRest > 0) u.forcedRest--;
+    }
+  }
+  function cpPhase(game, events) { /* CP 每回合重置，不累积（《04》§9） */ }
+
+  function updateVP(game, events) {
+    for (const vp of game.scenario.vps) {
+      let occA = 0, occB = 0;
+      for (const u of aliveUnits(game)) {
+        if (u.q === vp.q && u.r === vp.r) { if (u.side === 'A') occA++; else occB++; }
+      }
+      const prev = vp.owner;
+      // 占领即锁定：离开控制点**不会**丢失控制点，只有被敌方以更多兵力占据才易手。
+      // （v1.7 修正：原实现每回合按占位重算，AI 一占领就走开 → 87% 的对局控制点 0:0）
+      if (occA > occB) vp.owner = 'A';
+      else if (occB > occA) vp.owner = 'B';
+      // 占位相等时：已有归属则保持，未占领则保持无主
+      if (prev !== vp.owner) {
+        events.push({ type: 'vp', vp: vp.id, owner: vp.owner, text: '控制点 ' + vp.id + ' 归属 ' + (vp.owner === 'A' ? '玩家' : vp.owner === 'B' ? '敌方' : '无') });
+      }
+    }
+  }
+
+  function score(game) {
+    const spec = game.scenario.spec;
+    let a = 0, b = 0;
+    for (const vp of game.scenario.vps) { if (vp.owner === 'A') a++; else if (vp.owner === 'B') b++; }
+    // 节点损毁不计入「全灭」判定（《03》§19.2.8）
+    const surviveA = aliveUnits(game, 'A').filter(u => u.form !== 'C').length;
+    const surviveB = aliveUnits(game, 'B').filter(u => u.form !== 'C').length;
+    // 剩余兵力（兵力档求和）：同分裁决的第二级比较项（v1.11）
+    const forceA = aliveUnits(game, 'A').filter(u => u.form !== 'C').reduce((s, u) => s + u.tier, 0);
+    const forceB = aliveUnits(game, 'B').filter(u => u.form !== 'C').reduce((s, u) => s + u.tier, 0);
+    return { A: a, B: b, surviveA, surviveB, forceA, forceB };
+  }
+
+  /** 某方初始有生力量（战斗单位，不含火力节点与空中基地） */
+  function initialCombat(game, side) {
+    const c = game.initialCombat || {};
+    return c[side] || 0;
+  }
+
+  function checkEnd(game) {
+    const s = score(game);
+    const vpTotal = game.scenario.vps.length;
+    const hqA = aliveUnits(game, 'A').some(u => u.uid === 'U14');
+    const hqB = aliveUnits(game, 'B').some(u => u.uid === 'U14');
+
+    // ── 胜利标准（v1.10）：三条中任一达成即结束 ──────────────────────
+    // ① 消灭敌方指挥部
+    if (!hqB && hqA) return { winner: 'A', reason: '摧毁敌方指挥部，战役目标达成', score: s };
+    if (!hqA && hqB) return { winner: 'B', reason: '我方指挥部被摧毁，战役目标失守', score: s };
+    if (!hqA && !hqB) return { winner: 'D', reason: '双方指挥部同时被摧毁，战役无果', score: s };
+
+    // ② 大部分消灭敌方有生力量（存活 ≤ 初始的 20%）
+    const killB = Math.floor(initialCombat(game, 'B') * K.WIN_ATTRITION_RATIO);
+    const killA = Math.floor(initialCombat(game, 'A') * K.WIN_ATTRITION_RATIO);
+    const bDead = s.surviveB <= killB, aDead = s.surviveA <= killA;
+    if (bDead && !aDead) return { winner: 'A', reason: '敌有生力量大部分被消灭', score: s };
+    if (aDead && !bDead) return { winner: 'B', reason: '我方有生力量大部分被消灭', score: s };
+    if (aDead && bDead) return { winner: 'D', reason: '双方有生力量均已大部损失，战役无果', score: s };
+
+    // ③ 全部占领据点
+    if (vpTotal > 0 && s.A === vpTotal) return { winner: 'A', reason: '全部控制点已占领，战役目标达成', score: s };
+    if (vpTotal > 0 && s.B === vpTotal) return { winner: 'B', reason: '敌方全部控制点已占领，战役目标失守', score: s };
+
+    // ③b 任务型胜利条件（v1.19）：场景可指定「歼灭 / 限时夺点」任务（《04》§10.5）
+    const obj = game.scenario.objective || 'T1';
+    if (obj === 'KILL') {
+      // 「战斗单位」= 一线作战单位：不含火力节点、空中基地与指挥部（指挥部归 W-1 斩首判定）
+      const aAlive = aliveUnits(game, 'A').filter(u => u.form !== 'C' && u.role !== 'airbase' && u.uid !== 'U14').length;
+      const bAlive = aliveUnits(game, 'B').filter(u => u.form !== 'C' && u.role !== 'airbase' && u.uid !== 'U14').length;
+      if (bAlive === 0 && aAlive > 0) return { winner: 'A', reason: '歼灭任务达成：敌方一线作战单位已被全歼', score: s };
+      if (aAlive === 0 && bAlive > 0) return { winner: 'B', reason: '歼灭任务达成：我方一线作战单位已被全歼', score: s };
+    }
+    if (obj === 'TIMED') {
+      const need = game.scenario.needVPs || 3;
+      if (s.A >= need) return { winner: 'A', reason: '限时夺点任务达成（占领 ' + s.A + '/' + need + ' 个据点）', score: s };
+      if (s.B >= need) return { winner: 'B', reason: '限时夺点任务达成（占领 ' + s.B + '/' + need + ' 个据点）', score: s };
+    }
+
+    // ④ 回合上限：按控制点比分判定；同分则按存活有生力量裁决（v1.11）
+    //    高机动使控制点争夺趋于对称，回合上限时的平局率大幅上升（>50%），
+    //    而 B10 胜率红线以「非平局」为分母，平局会使所有阵营胜率跌破 35%。
+    //    故补充对称的同分裁决：控制点相同 → 比存活战斗单位数；仍相同才判平局。
+    if (game.turn >= game.scenario.spec.maxTurns) {
+      if (obj === 'TIMED') {
+        const need = game.scenario.needVPs || 3;
+        const w = s.A === s.B ? 'D' : (s.A > s.B ? 'A' : 'B');
+        return { winner: w, reason: '限时夺点任务失败：时限内未占领 ' + need + ' 个据点（' + s.A + ' : ' + s.B + '）', score: s };
+      }
+      if (s.A !== s.B) return { winner: s.A > s.B ? 'A' : 'B', reason: '回合一到，按控制点比分判定', score: s };
+      if (s.surviveA !== s.surviveB) {
+        const w = s.surviveA > s.surviveB ? 'A' : 'B';
+        return {
+          winner: w, score: s,
+          reason: '回合一到，控制点同分（' + s.A + ' : ' + s.B + '），按存活有生力量裁决（' + s.surviveA + ' : ' + s.surviveB + '）'
+        };
+      }
+      if (s.forceA !== s.forceB) {
+        const w = s.forceA > s.forceB ? 'A' : 'B';
+        return {
+          winner: w, score: s,
+          reason: '回合一到，控制点与单位数均持平，按剩余兵力裁决（' + s.forceA + ' : ' + s.forceB + '）'
+        };
+      }
+      return { winner: 'D', reason: '回合一到，控制点与兵力均持平，战役平局', score: s };
+    }
+    return null;
+  }
+
+  /* =========================================================================
+   * 12. AI 指挥官（《03》§13）
+   * ====================================================================== */
+  /**
+   * AI 的多回合推进（v1.17 修正）：
+   *   原实现用**单回合机动**作为寻路预算，目标超出一步可达范围时 findPath 直接返回 null，
+   *   单位于是「想走却走不动」——双方永远接不上火，抽样口径退化为抢点竞速（B10 失真）。
+   *   现在按 **多回合预算** 规划整条路线，再截取本回合机动可达的前缀执行。
+   */
+  function pathTowardStep(game, u, goal, opts) {
+    if (!goal) return null;
+    const flat = moveIsFlat(u, false);
+    const turns = (opts && opts.turns) || K.AI_ADVANCE_TURNS;
+    const stopDist = (opts && opts.stopDist) || 0;   // 保持距离（电子战单位不贴脸，v1.27）
+    const budget = Math.max(u.mob, u.mob * turns);
+    const path = findPath(game.map, u, goal, budget, flat);
+    if (!path || !path.length) return null;
+    // 截断到本回合可达的前缀
+    const step = [];
+    let cost = 0;
+    for (const h of path) {
+      if (stopDist > 0 && hdist(h, goal) <= stopDist) break;
+      const c = flat ? K.FORCE_MOVE_MP : TERRAIN[cellTerrainId(game.map, h)].mp;
+      if (cost + c > u.mob) break;
+      cost += c; step.push(h);
+    }
+    if (!step.length) {
+      // 首格地形代价就超出机动 → 装甲可强行军强行推进
+      const canForce = u.forceMove && (u.forcedRest || 0) === 0;
+      if (canForce) {
+        const flatPath = findPath(game.map, u, goal, budget, true);
+        if (flatPath && flatPath.length) return { unitId: u.id, order: 'O01', path: flatPath, forced: true };
+      }
+      return null;
+    }
+    return { unitId: u.id, order: 'O01', path: step };
+  }
+  /** 最近的「双方都未占领」的控制点 */
+  function nearestFreeVP(game, from) {
+    let best = null, bd = 1e9;
+    for (const vp of game.scenario.vps) {
+      if (vp.owner) continue;
+      const d = hdist(vp, from);
+      if (d < bd) { bd = d; best = vp; }
+    }
+    return best;
+  }
+  /** 最近的敌方控制点（用于前压夺点） */
+  function nearestFoeVP(game, side, from) {
+    const foe = side === 'A' ? 'B' : 'A';
+    let best = null, bd = 1e9;
+    for (const vp of game.scenario.vps) {
+      if (vp.owner !== foe) continue;
+      const d = hdist(vp, from);
+      if (d < bd) { bd = d; best = vp; }
+    }
+    return best;
+  }
+  function aiOrders(game, sideArg) {
+    const side = sideArg || 'B';
+    const diff = game.aiDifficulty || 'standard';
+    const orders = [];
+    const enemies = aliveUnits(game, side === 'A' ? 'B' : 'A');   // v1.17 修正：原写死 'A'，导致 A 侧 AI 把己方单位当成敌人
+    const myUnits = aliveUnits(game, side);
+    const randW = K.AI_RANDOM_WEIGHT[diff];
+    const skill = K.AI_SKILL[diff] || K.AI_SKILL.standard;
+    // 指挥点预算：AI 自己记账，避免下达超量的 CP 类指令（《04》§9）
+    let cpLeft = Math.max(0, cpPool(game, side) - cpSpent(game, side));
+
+    for (const u of myUnits) {
+      if (u.role === 'airbase') { aiAirOrders(game, u, orders, skill); continue; }
+      if (u.form === 'C') { aiNodeOrders(game, u, orders, randW, skill); continue; }
+      // v1.27 电子战单位（电子对抗营/连）：把覆盖推到战线，并对敌群实施区域电子压制
+      if (u.proto.ewCarrier) {
+        aiEwUnitOrders(game, u, orders, skill, cpLeft);
+        const used = orders.filter(o => o.unitId === u.id && o.order === 'O06').length;
+        cpLeft = Math.max(0, cpLeft - used);
+        continue;
+      }
+      // 随机化（难度档控制随机权重）——已在控制点据守、或已与敌接触的单位不参与随机游走
+      const heldVp = game.scenario.vps.find(v => v.owner === side && v.q === u.q && v.r === u.r);
+      const knownAll = enemies.filter(e => intelOf(game, side, e.id) >= 1);
+      const contactR = K.AI_CONTACT_MODE === 'vision' ? Math.max(5, u.vis + 3) : Math.max(3, directRange(game, u) + 2);
+      const contact = knownAll.filter(e => hdist(u, e) <= contactR);
+      if (!heldVp && !contact.length && game.rng.next() < randW) {
+        const roll = game.rng.next();
+        if (roll < 0.35 && u.proto.mob > 0) {
+          const path = randomWalk(game, u);
+          if (path) orders.push({ unitId: u.id, order: 'O01', path });
+        }
+        continue;
+      }
+      // 撤退判断
+      const wm = K.AI_WITHDRAW_MORALE[diff];
+      if (wm !== null && u.morale < wm && u.uid !== 'U14' && u.uid !== 'U15') {
+        orders.push({ unitId: u.id, order: 'O10' });
+        continue;
+      }
+      // 可见敌人：情报门槛随难度变化（决策质量轴，《04》§12.2）
+      const known = enemies.filter(e => intelOf(game, side, e.id) >= skill.intelThreshold);
+      // 1) 有可见目标 → 判断能否开火
+      const shots = [];
+      for (const e of known) {
+        const d = hdist(u, e);
+        const kind = (u.proto.direct > 0 && d <= directRange(game, u) && hasLOS(game.map, u, e)) ? 'direct'
+          : (u.proto.indirect > 0 && d <= indirectRange(game, u) ? 'indirect' : null);
+        if (!kind) continue;
+        const calc = computeShot(game, u, e, kind);
+        shots.push({ e, kind, score: calc.ED * calc.H, calc });
+      }
+      shots.sort((a, b) => b.score - a.score);
+      let bestShot = null;
+      if (shots.length) {
+        if (skill.bestTargetRate >= 1 || shots.length === 1 || game.rng.next() < skill.bestTargetRate) {
+          bestShot = shots[0];
+        } else {
+          // 次优目标：从第 2 名之后随机取一个（低难度 AI 选得不准）
+          const pool = shots.slice(1);
+          bestShot = pool[Math.floor(game.rng.next() * pool.length)];
+        }
+      }
+      if (bestShot) {
+        if (u.proto.deploy > 0 && u.deployLeft > 0) {
+          // 未完成部署 → 机动找位或原地
+          orders.push({ unitId: u.id, order: 'O02' });
+        } else {
+          orders.push({ unitId: u.id, order: 'O03', targetId: bestShot.e.id, mode: bestShot.kind });
+          if (u.proto.art) {
+            const path = pathTowardStep(game, u, bestShot.e);
+            if (path) orders.push(path);
+          }
+          continue;
+        }
+      }
+      // 1.5) 据守 vs 推进（v1.17）：站在本方据点上的单位，**敌方逼近时迎敌**，否则据守
+      //     （控制点采用「占领即锁定」，不据守就会被敌方重新夺回，《04》§10.3）
+      if (heldVp && !contact.length) { orders.push({ unitId: u.id, order: 'O02' }); continue; }
+      // 2) 侦察单位 → 探索未知区域（主动侦察意愿随难度变化；已有敌情时让位给接敌）
+      //    察打一体无人机（role 'drone'）同样承担前沿侦察职能，否则拥有无人机的阵营会失去眼睛
+      if (!contact.length && (u.proto.role === 'recon' || u.proto.role === 'uav' || u.proto.role === 'drone') && game.rng.next() < skill.reconRate) {
+        const path = explore(game, u);
+        if (path) {
+          orders.push({ unitId: u.id, order: 'O04', path });
+          continue;
+        }
+      }
+      // 3) 向最近已知敌人机动
+      if (known.length) {
+        let nearest = known[0];
+        for (const e of known) if (hdist(u, e) < hdist(u, nearest)) nearest = e;
+        const mo = pathTowardStep(game, u, nearest);
+        if (mo) { orders.push(mo); continue; }
+      }
+      // 4) 向控制点推进（v1.17）：优先双方都未占领的点；没有空点则前压夺回敌方据点
+      const free = nearestFreeVP(game, u);
+      if (free) {
+        const mo = pathTowardStep(game, u, free);
+        if (mo) { orders.push(mo); continue; }
+      }
+      const foeVp = nearestFoeVP(game, side, u);
+      if (foeVp) {
+        const mo = pathTowardStep(game, u, foeVp);
+        if (mo) { orders.push(mo); continue; }
+      }
+      // 5) 原地防御
+      orders.push({ unitId: u.id, order: 'O02' });
+    }
+    return orders;
+  }
+
+  /** 电子战单位的 AI 行为（v1.27，《04》§16.17）
+   *  ① 视野内出现 ≥2 个敌方单位 → 用 O06 把**区域电子压制**投到敌群重心（1 CP）
+   *  ② 否则向最近的已知敌人推进，但**保持 5 hex 距离**（电子战单位不能开火，DEF 低，不贴脸）
+   *  ③ 无敌情 → 原地防御 */
+  function aiEwUnitOrders(game, u, orders, skill, cpLeft) {
+    const side = u.side;
+    const foe = side === 'A' ? 'B' : 'A';
+    const ewF = K.EW_FORCE[factionOf(game, side).id];
+    const thr = (skill && skill.intelThreshold) || 2;
+    const known = aliveUnits(game, foe).filter(e => intelOf(game, side, e.id) >= thr);
+    const vr = Math.ceil(effectiveVision(game, u));
+    if (ewF && ewF.power && cpLeft > 0) {
+      const inVis = known.filter(e => hdist(u, e) <= vr);
+      if (inVis.length >= 2) {
+        let cq = 0, cr = 0;
+        inVis.forEach(e => { cq += e.q; cr += e.r; });
+        const center = { q: Math.round(cq / inVis.length), r: Math.round(cr / inVis.length) };
+        const target = hdist(u, center) <= vr ? center : { q: inVis[0].q, r: inVis[0].r };
+        orders.push({ unitId: u.id, order: 'O06', sub: 'EW', targetHex: target });
+        return;
+      }
+    }
+    if (known.length) {
+      let nearest = known[0];
+      for (const e of known) if (hdist(u, e) < hdist(u, nearest)) nearest = e;
+      if (hdist(u, nearest) > 5) {
+        const mo = pathTowardStep(game, u, nearest, { stopDist: 5 });
+        if (mo) { orders.push(mo); return; }
+      }
+    }
+    orders.push({ unitId: u.id, order: 'O02' });
+  }
+
+  /** 空中基地的 AI 行为（v1.32）：与玩家共用同一套「任务 + 目标 + 突防方式」推荐 */
+  function aiAirOrders(game, base, orders, skill) {
+    const b = base.airBase;
+    if (!b || b.state !== 'active' || b.prepTurnsLeft > 0) return;
+    const pri = { airsuperiority: 0, ew: 1, precision: 2, carpet: 2, strike: 3, recon: 4, sead: 5 };
+    const plans = airPlan(game, base.side).filter(p => p.baseId === base.id && !p.auto && p.state === 'ready' && p.order && p.ok);
+    plans.sort((x, y) => (pri[x.mission] === undefined ? 9 : pri[x.mission]) - (pri[y.mission] === undefined ? 9 : pri[y.mission]));
+    let used = base.orders.filter(o => o.order === 'O11').length;
+    for (const p of plans) {
+      if (used >= (b.wavesReady || 0)) break;
+      // 低难度 AI 可能犹豫，放弃部分推荐（电子压制 / 制空巡逻属条令动作，不随机放弃）
+      if (skill && skill.bestTargetRate < 1 && p.mission !== 'ew' && p.mission !== 'airsuperiority' &&
+          game.rng.next() >= skill.bestTargetRate) continue;
+      orders.push(Object.assign({ unitId: base.id }, p.order));
+      used++;
+    }
+  }
+  /** 敌群最密集处（AI 区域电子压制选点，v1.27）：以某敌单位为中心统计 3 hex 内的敌人数 */
+  function densestEnemyCluster(game, side, base, f, minIntel) {
+    const foe = side === 'A' ? 'B' : 'A';
+    const list = aliveUnits(game, foe).filter(e => intelOf(game, side, e.id) >= minIntel && hdist(base, e) <= f.radius);
+    if (list.length < 3) return null;
+    let best = null, bestN = 0;
+    for (const e of list) {
+      const grp = list.filter(x => hdist(e, x) <= 3);
+      if (grp.length > bestN) {
+        bestN = grp.length;
+        let cq = 0, cr = 0;
+        grp.forEach(x => { cq += x.q; cr += x.r; });
+        best = { q: Math.round(cq / grp.length), r: Math.round(cr / grp.length) };
+      }
+    }
+    return bestN >= 3 ? best : null;
+  }
+
+  /** 火力节点的 AI 行为（《03》§19.3 指挥阶段 → §19.2.5 打后撤） */
+  function aiNodeOrders(game, u, orders, randW, skill) {
+    if (u.nodeState !== 'ready') { orders.push({ unitId: u.id, order: 'O02' }); return; }
+    const foe = u.side === 'A' ? 'B' : 'A';
+    const minChain = K.CHAIN_RANK[(skill && skill.nodeMinChain) || 'no_recon'] || 0;
+    let best = null, bestScore = -1;
+    for (const e of aliveUnits(game, foe)) {
+      if (intelOf(game, u.side, e.id) < K.NODE_RECON_INTEL) continue;
+      if (hdist(u, e) > u.nodeRange) continue;
+      const chain = nodeChainState(game, u.side, { q: e.q, r: e.r });
+      // 纪律性：难度越低，越愿意在没有完整精度链时把火箭打出去
+      if ((K.CHAIN_RANK[chain] || 0) < minChain) continue;
+      const score = (chain === 'confirmed' ? 1000 : chain === 'unconfirmed_coord' ? 400 : 100) - hdist(u, e);
+      if (score > bestScore) { bestScore = score; best = { e, chain }; }
+    }
+    if (!best) { orders.push({ unitId: u.id, order: 'O02' }); return; }
+    const targetHex = { q: best.e.q, r: best.e.r };
+    const order = { unitId: u.id, order: 'O12', targetHex: targetHex };
+    const path = nodeDisengagePath(game, u, targetHex);
+    if (path) order.disengage = { path: path };
+    orders.push(order);
+  }
+  /** 打后撤路径：在节点机动值内找一个远离目标、最好能遮蔽视线的空位 */
+  function nodeDisengagePath(game, u, targetHex) {
+    const cands = [];
+    for (const h of hrings(u, u.nodeMp)) {
+      if (unitAt(game, h.q, h.r)) continue;
+      const path = findPath(game.map, u, h, u.nodeMp);
+      if (!path || !path.length) continue;
+      const cost = pathCost(game.map, path);
+      if (cost > u.nodeMp) continue;
+      const safe = hasLOS(game.map, h, targetHex) ? 0 : 2;
+      cands.push({ path, score: hdist(h, targetHex) * 2 + safe - cost });
+    }
+    if (!cands.length) return null;
+    cands.sort((a, b) => b.score - a.score);
+    return cands[0].path;
+  }
+  /** 最近的、**尚未被本方控制**的控制点（距离必须相对单位自身计算，v1.7 修正） */
+  function nearestUnownedVP(game, from) {
+    let best = null, bd = 1e9;
+    const origin = from || { q: 0, r: 0 };
+    for (const vp of game.scenario.vps) {
+      if (vp.owner === 'B') continue;
+      const d = hdist(vp, origin);
+      if (d < bd) { bd = d; best = vp; }
+    }
+    return best;
+  }
+  function pathToward(game, u, goal, budget) {
+    const path = findPath(game.map, u, goal, budget, moveIsFlat(u, false));
+    return path && path.length ? path : null;
+  }
+  /**
+   * AI 的机动决策（v1.7）：装甲单位在**地形阻力过大**或**常规路径走不到**时改用「强行军」。
+   * 强行军代价是下一回合无法开火，因此只在推进价值明显高于火力准备时才用。
+   */
+  function aiMoveOrder(game, u, goal) {
+    const normal = pathToward(game, u, goal, u.mob);
+    const canForce = u.forceMove && (u.forcedRest || 0) === 0;
+    if (canForce) {
+      const flat = findPath(game.map, u, goal, u.mob, true);
+      if (flat && flat.length) {
+        if (!normal || !normal.length) {
+          return { unitId: u.id, order: 'O01', path: flat, forced: true };
+        }
+        const normalCost = pathCost(game.map, normal);
+        const flatCost = pathCost(game.map, flat, true);
+        // 地形阻力显著（常规代价 ≥ 强行军的 1.6 倍）且强行军能推进更远 → 强行军
+        if (normalCost >= flatCost * 1.6 && flat.length > normal.length + 1) {
+          return { unitId: u.id, order: 'O01', path: flat, forced: true };
+        }
+      }
+    }
+    if (normal && normal.length) return { unitId: u.id, order: 'O01', path: normal };
+    return null;
+  }
+  function randomWalk(game, u) {
+    for (let i = 0; i < 6; i++) {
+      const nb = hneighbors(u)[Math.floor(game.rng.next() * 6)];
+      if (!game.map.cells.has(hkey(nb.q, nb.r))) continue;
+      if (TERRAIN[cellTerrainId(game.map, nb)].mp <= u.mob) return [nb];
+    }
+    return null;
+  }
+  function explore(game, u) {
+    // 朝地图中未探明区域移动
+    const candidates = [];
+    for (const c of game.map.cells.values()) {
+      const d = hdist(u, c);
+      if (d > 0 && d <= u.mob + 2) candidates.push(c);
+    }
+    if (!candidates.length) return null;
+    const target = candidates[Math.floor(game.rng.next() * candidates.length)];
+    return findPath(game.map, u, target, u.mob);
+  }
+
+  /* =========================================================================
+   * 13. 游戏生命周期
+   * ====================================================================== */
+  function createGame(opts) {
+    const o = opts || {};
+    const scenarioId = o.scenario || 'S1';
+    const template = SCENARIOS[scenarioId];
+    if (!template) throw new Error('未知战场：' + scenarioId);
+    // 每个对局持有一份独立的场景规格副本：全局场景表是只读的，
+    // 否则任何一处对 spec 的改写（如调回合上限）都会污染此后所有对局。
+    const scenario = Object.assign({}, template, {
+      terrainWeights: Object.assign({}, template.terrainWeights)
+    });
+    const seed = (o.seed === undefined ? 20261129 : o.seed) >>> 0;
+    const rng = makeRng(seed);
+    const map = createMap(scenario, rng);
+    const game = {
+      seed, rng,
+      scenario: {
+        id: scenario.id, name: scenario.name, spec: scenario, vps: map.vps,
+        // 任务目标（v1.19）：KILL 歼灭 / TIMED 限时夺点 / T1 标准推演
+        objective: scenario.objective || 'T1',
+        needVPs: scenario.needVPs || 0,
+        objectiveText: scenario.objectiveText || ''
+      },
+      map,
+      units: [],
+      intel: new Map(),
+      intelPos: new Map(),
+      explored: new Set(),
+      contactTurn: new Map(),
+      turn: 1,
+      roundsPlayed: 0,          // 已打完的回合数（终局那回合也计入）
+      phase: 'brief',          // brief | deploy | command | resolve | debrief
+      playerFaction: o.playerFaction || 'CN',
+      aiFaction: o.aiFaction || 'RF',
+      aiDifficulty: o.aiDifficulty || 'standard',
+      nextUnitId: 1,
+      formations: [],
+      nextFormationId: 1,
+      spaceCards: [],
+      nextSpaceCardId: 1,
+      spaceProgramIntel: { A: 0, B: 0 },   // 对敌方天基计划的探测等级
+      asatCharges: { A: K.SPACE.asatCharges, B: K.SPACE.asatCharges },
+      log: [],
+      result: null,
+      ewEffect: null,
+    ewTemp: [],                  // 临时电子压制区（O06 展开，v1.27）
+      focus: null,
+      clusters: [],            // 集群（《04》§16.15）
+            nextClusterId: 1,
+      interdictions: [],        // 战场遮断区（《04》§16.14）
+      nextInterdictionId: 1
+    };
+    game.units = game.units.concat(spawnUnits(game, game.playerFaction, 'A', 'A'));    game.units = game.units.concat(spawnUnits(game, game.aiFaction, 'B', 'B'));
+    // 初始有生力量（胜利判定②「大部分消灭」的基准，《04》§10.4）
+    game.initialCombat = { A: countCombatUnits(game.playerFaction), B: countCombatUnits(game.aiFaction) };
+    // 空中基地：各方一个前沿机场（形态 B 的来源，《03》§18.2.1）
+    spawnAirBase(game, 'A', 1, 2);
+    spawnAirBase(game, 'B', scenario.width - 2, scenario.height - 3);
+    // 天基能力卡：按阵营「天基覆盖」标签配置常驻卡（形态 D，《03》§20.2.1）
+    spawnSpaceCards(game, 'A');
+    spawnSpaceCards(game, 'B');
+    // 部署区包围盒：只暴露"敌方集结区"这一层情报，不暴露具体位置（《02》§3.4 敌情估计）
+    game.deployZone = {};
+    for (const side of ['A', 'B']) {
+      const us = game.units.filter(u => u.side === side);
+      if (!us.length) continue;
+      game.deployZone[side] = {
+        minQ: Math.min(...us.map(u => u.q)), maxQ: Math.max(...us.map(u => u.q)),
+        minR: Math.min(...us.map(u => u.r)), maxR: Math.max(...us.map(u => u.r))
+      };
+    }
+    game.phase = 'deploy';
+    return game;
+  }
+
+  function startBattle(game) {
+    game.phase = 'command';
+    clearOrders(game, 'A');
+    clearOrders(game, 'B');
+  }
+
+  function endCommandPhase(game) {
+    // AI 下令（隐藏）：统一走 submitOrder，保证资源扣减与合法性判定与玩家一致
+    const orders = aiOrders(game);
+    for (const o of orders) {
+      const u = unitById(game, o.unitId);
+      if (!u) continue;
+      submitOrder(game, o.unitId, o);
+    }
+    game.phase = 'resolve';
+    const turnNo = game.turn;          // 结算前回合号：resolveTurn 内部会自增 game.turn
+    const res = resolveTurn(game);
+    game.log.push({ turn: turnNo, events: res.events });
+    game.phase = game.result ? 'debrief' : 'command';
+    return res;
+  }
+
+  /* =========================================================================
+   * 14. 战报
+   * ====================================================================== */
+  function buildReport(game) {
+    const turns = game.log.map(entry => ({
+      turn: entry.turn,
+      lines: entry.events.map(e => ({
+        type: e.type, side: e.side, text: e.text,
+        key: !!e.key,
+        hit: e.hit, damage: e.damage, H: e.H
+      }))
+    }));
+    const keyNodes = [];
+    game.log.forEach(entry => {
+      entry.events.forEach(e => { if (e.key) keyNodes.push({ turn: entry.turn, side: e.side, text: e.text }); });
+    });
+    // 若关键节点不足 5 条，用高损耗回合补足
+    if (keyNodes.length < 5) {
+      for (const entry of game.log) {
+        const fires = entry.events.filter(e => e.type === 'fire' && e.hit && e.damage >= 40);
+        for (const f of fires) {
+          if (keyNodes.length >= 5) break;
+          keyNodes.push({ turn: entry.turn, side: f.side, text: f.text + '（高损耗）' });
+        }
+      }
+    }
+    const s = score(game);
+    const playerUnits = game.units.filter(u => u.side === 'A');
+    const aiUnits = game.units.filter(u => u.side === 'B');
+    const ratio = (list) => {
+      const lost = list.filter(u => !u.alive).length;
+      return lost + '/' + list.length;
+    };
+    return {
+      scenario: game.scenario.name,
+      factions: { player: FACTIONS[game.playerFaction].name, ai: FACTIONS[game.aiFaction].name },
+      difficulty: game.aiDifficulty,
+      turns: game.roundsPlayed,
+      winner: game.result ? game.result.winner : null,
+      reason: game.result ? game.result.reason : '进行中',
+      score: s,
+      lossRatio: { player: ratio(playerUnits), ai: ratio(aiUnits) },
+      keyNodes: keyNodes.slice(0, 5),
+      timeline: turns
+    };
+  }
+
+  /* =========================================================================
+   * 15. 测试与工具辅助
+   * ====================================================================== */
+  function spawnUnit(game, uid, side, q, r) {
+    const fac = FACTIONS[side === 'A' ? game.playerFaction : game.aiFaction];
+    const u = makeUnit(game, uid, fac, side, { q, r }, game.nextUnitId);
+    game.units.push(u);
+    return u;
+  }
+  function setTerrain(game, q, r, terrainId) {
+    const c = game.map.cells.get(hkey(q, r));
+    if (c) c.terrain = terrainId;
+    return c;
+  }
+  function clearUnits(game) { game.units = []; }
+
+  /* =========================================================================
+   * 形态 D：天基能力卡（《03》§20）
+   * ====================================================================== */
+
+  /** 能力卡不是单位：无 ATK/DEF/MP/士气/弹药，不能被常规火力打击 */
+  function makeSpaceCard(game, side, capabilityId, orbitBand, anchor) {
+    return {
+      id: 'SC' + (game.nextSpaceCardId++),
+      side, capabilityId, orbitBand,
+      anchor: { q: anchor.q, r: anchor.r },
+      coverageRadius: K.SPACE.coverageRadius,
+      revisitTurns: K.SPACE.revisitTurns[orbitBand],
+      lastPassRound: 0,
+      state: 'active',            // active | idle | jammed
+      jamTurnsLeft: 0,
+      interceptCharges: capabilityId === 'SPACE_INTERCEPT' ? K.SPACE.interceptCharges : 0,
+      jammerId: null
+    };
+  }
+  /** 按阵营「天基覆盖」标签配置常驻能力卡（强 5 / 中 3 / 弱 1） */
+  function spawnSpaceCards(game, side) {
+    const fac = FACTIONS[side === 'A' ? game.playerFaction : game.aiFaction];
+    const lvl = fac.tags.space;
+    const spec = game.scenario.spec;
+    const anchor = side === 'A'
+      ? { q: Math.round(spec.width * 0.32), r: Math.round(spec.height * 0.5) }
+      : { q: Math.round(spec.width * 0.68), r: Math.round(spec.height * 0.5) };
+    const sets = {
+      strong: [['IMAGING', 'LEO'], ['SAR', 'LEO'], ['COMMS', 'MEO'], ['MDA', 'GEO'], ['SPACE_INTERCEPT', 'LEO']],
+      mid: [['IMAGING', 'LEO'], ['COMMS', 'MEO'], ['MDA', 'GEO']],
+      weak: [['IMAGING', 'LEO']]
+    };
+    for (const [cid, band] of sets[lvl]) game.spaceCards.push(makeSpaceCard(game, side, cid, band, anchor));
+  }
+  function spaceCardsOf(game, side) { return game.spaceCards.filter(c => c.side === side); }
+  function spaceCardById(game, id) { return game.spaceCards.find(c => c.id === id); }
+  function cardActive(c) { return c && c.state !== 'jammed'; }
+  function cardCovers(c, hex) { return cardActive(c) && hdist(c.anchor, hex) <= c.coverageRadius; }
+  /** 某区域内己方是否存在生效的某类能力卡 */
+  function hasCardCovering(game, side, capabilityId, hex) {
+    return spaceCardsOf(game, side).some(c => c.capabilityId === capabilityId && cardCovers(c, hex));
+  }
+
+  /** 天基过顶（《03》§20.2.2 / §20.2.3）：到达重访回合则过顶并结算效果 */
+  function spacePassPhase(game, events) {
+    for (const c of game.spaceCards) {
+      if (!cardActive(c)) continue;
+      if (c.lastPassRound + c.revisitTurns <= game.turn) {
+        c.lastPassRound = game.turn;
+        const foe = c.side === 'A' ? 'B' : 'A';
+        let boosted = 0;
+        if (c.capabilityId === 'IMAGING' || c.capabilityId === 'SAR') {
+          for (const e of aliveUnits(game, foe)) {
+            if (hdist(c.anchor, e) > c.coverageRadius) continue;
+            const before = intelOf(game, c.side, e.id);
+            // SAR 无视隐蔽上限；IMAGING 受地形隐蔽上限约束
+            const cap = c.capabilityId === 'SAR' ? 3 : (isConcealedTerrain(game, e) ? 2 : 3);
+            const after = Math.min(cap, before + K.SPACE.intelGain);
+            if (after > before) { setIntel(game, c.side, e.id, after); boosted++; }
+          }
+        }
+        if (c.capabilityId === 'SPACE_INTERCEPT' && c.interceptCharges < K.SPACE.interceptCharges) {
+          c.interceptCharges = Math.min(K.SPACE.interceptCharges, c.interceptCharges + 1);
+        }
+        events.push({
+          type: 'space_pass', side: c.side, card: c.id, capabilityId: c.capabilityId,
+          intelBoosted: boosted,
+          text: c.capabilityId + ' 过顶' + (boosted ? '，' + boosted + ' 个目标情报 +1' : '（无新增确认）')
+        });
+      }
+    }
+  }
+
+  /** 补员阶段：瘫痪倒计时递减与恢复（《03》§20.2.7） */
+  function spaceJamPhase(game, events) {
+    for (const c of game.spaceCards) {
+      if (c.state !== 'jammed') continue;
+      c.jamTurnsLeft--;
+      if (c.jamTurnsLeft <= 0) {
+        c.state = 'active'; c.jamTurnsLeft = 0; c.jammerId = null;
+        events.push({ type: 'space_restore', side: c.side, card: c.id, capabilityId: c.capabilityId, text: c.capabilityId + ' 恢复，重新计时重访', key: true });
+      }
+    }
+  }
+
+  /** O13 天基调度（《03》§20.3）：迁移覆盖锚点 / 发起反卫星 */
+  function doSpaceCommand(game, node, o, events) {
+    if (o.sub === 'ASAT') { doASAT(game, node, o, events); return; }
+    if (o.sub === 'SET_ANCHOR') {
+      const c = spaceCardById(game, o.cardId);
+      if (!c) return;
+      const from = { q: c.anchor.q, r: c.anchor.r };
+      c.anchor = { q: o.anchorHex.q, r: o.anchorHex.r };
+      events.push({ type: 'space_reanchor', side: c.side, card: c.id, from: from, to: c.anchor, text: '　└ ' + c.capabilityId + ' 覆盖锚点迁移至 (' + c.anchor.q + ',' + c.anchor.r + ')', key: true });
+    }
+  }
+
+  /** 反卫星瘫痪（《03》§20.2.7） */
+  function doASAT(game, node, o, events) {
+    const target = spaceCardById(game, o.targetCardId);
+    if (!target) { events.push({ type: 'asat_fail', side: node.side, text: '反卫目标不存在' }); return; }
+    target.state = 'jammed';
+    target.jamTurnsLeft = K.SPACE.jamDurationTurns;
+    target.jammerId = node.id;
+    node.nodeExposure = 'located';          // 使用反卫武器后自身暴露（《10》§4.2 第 2 条）
+    game.asatCharges[node.side] = Math.max(0, (game.asatCharges[node.side] || 0) - 1);
+    events.push({
+      type: 'space_jam', side: node.side, card: target.id, capabilityId: target.capabilityId, by: node.id,
+      text: '　└ ' + node.name + ' 对 ' + target.capabilityId + ' 实施反卫打击，该能力瘫痪 ' + K.SPACE.jamDurationTurns + ' 回合', key: true
+    });
+  }
+
+  /* =========================================================================
+   * 15. 导出
+   * ====================================================================== */
+  return {
+    TERRAIN, UNITS, FACTIONS, ORDERS, SCENARIOS, K, TAG_POWER, WEAPON_WMULT, wMultFor,
+    // hex
+    hkey, hdist, hneighbors, hline, hrings, hexToPixel, pixelToHex,
+    // map
+    createMap, cellAt, terrainAt, cellTerrainId,
+    // game
+    createGame, startBattle, endCommandPhase, submitOrder, clearOrders, legalOrders, validateOrder,
+    cpPool, cpSpent, inCommandChain, supplyPhase, score, checkEnd, buildReport,
+    // 电子战模式与指挥链（《04》§16.17 / §9，v1.27）
+    ewZones, ewStatus, ewMoveBudget, commandChainState, EW_TIER_LABEL,
+    // 预警机（《04》§16.18，v1.29）
+    awacsSources, awacsOnStation, awacsCovers, awacsJamAt, adCoverageOf,
+    // info
+    aliveUnits, unitById, unitAt, intelOf, intelPos, computeShot, rollShot, applyDamage,
+    findPath, hasLOS, pathCost, factionOf, tagsOf, effectiveVision, directRange, indirectRange,
+    jumpPath, jumpReachOk, isAirAssaultUnit,
+    spawnUnit, setTerrain, clearUnits, setIntel, aiOrders, refreshVisionIntel,
+    resolveTurn, nodeChainState, nodeDegradeMult, nodeBlastRadius,
+    strikeChainBonus, nodeEffectiveRange,
+    formationsOf, formationById, spawnAirBase, threatMap, airPhase, formationAsUnit,
+    airProfile, airRadius, airZoneName, isDroneUnit, moveIsFlat,
+    // 五机型空军与半自动指挥（v1.32）
+    airKindOf, airKindInfo, formationMissions, airSuperiority, awacsEscortOf, airPlan, autoAirOrders,
+    // 集群与战场遮断（《04》§16.14~§16.15）
+    createCluster, clusterById, clusterStats, clusterMove, clusterAttack, clusterDefend,
+    interdictionAllowed, runInterdictions, readyFormations, airSuperiorityAt, inOwnControlArea, cancelInterdiction,
+    spaceCardsOf, spaceCardById, makeSpaceCard, spawnSpaceCards, cardCovers, hasCardCovering,
+    spacePassPhase, spaceJamPhase, doASAT,
+    CAUSE_LABEL,
+    constants: { AMMO_COST }
+  };
+});
