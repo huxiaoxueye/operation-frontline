@@ -1,0 +1,7 @@
+# 测试截图产物（itest.js 运行时自动生成）
+shots/
+
+# 临时与调试文件
+.tmp-*
+*.log
+node_modules/
