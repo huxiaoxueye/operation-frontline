@@ -172,18 +172,20 @@
   // 《04》§4 指令表（cat = 结算类别序号）
   const ORDERS = {
     O01: { id: 'O01', name: '机动', cat: 5, catName: '机动', cp: 0, active: true, passive: false },
-    O02: { id: 'O02', name: '防御', cat: 6, catName: '防御', cp: 0, active: false, passive: true },
+    // v1.33 操作简化：O02/O05/O06/O09 不再出现在玩家指令坞，改为「自动托管」内部指令；
+    // O04 侦察改为全自动情报扫描；O10 撤退整条移除。
+    O02: { id: 'O02', name: '自动防御', cat: 6, catName: '防御', cp: 0, active: false, passive: true, autoOnly: true },
     O03: { id: 'O03', name: '火力打击', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false },
-    O04: { id: 'O04', name: '侦察', cat: 3, catName: '侦察', cp: 1, active: true, passive: false },
-    O05: { id: 'O05', name: '工程', cat: 4, catName: '工程', cp: 1, active: true, passive: false },
-    O06: { id: 'O06', name: '指挥控制', cat: 1, catName: '指挥控制', cp: 1, active: true, passive: false },
-    O09: { id: 'O09', name: '补给', cat: 4, catName: '补给', cp: 1, active: true, passive: false },
-    O10: { id: 'O10', name: '撤退', cat: 6, catName: '撤退', cp: 0, active: true, passive: false },
+    O05: { id: 'O05', name: '自动筑垒', cat: 4, catName: '工程', cp: 0, active: true, passive: false, autoOnly: true },
+    O06: { id: 'O06', name: '自动电子压制', cat: 1, catName: '指挥控制', cp: 1, active: true, passive: false, autoOnly: true },
+    O09: { id: 'O09', name: '自动补给', cat: 4, catName: '补给', cp: 1, active: true, passive: false, autoOnly: true },
     O12: { id: 'O12', name: '火力节点打击', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false, nodeOnly: true },
     O11: { id: 'O11', name: '空袭', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false, airOnly: true },
     O13: { id: 'O13', name: '天基调度', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, spaceOnly: true },
     O14: { id: 'O14', name: '战场遮断', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, airOnly: true },
-    O15: { id: 'O15', name: '区域防御', cat: 6, catName: '防御', cp: 1, active: true, passive: false }
+    O15: { id: 'O15', name: '防御', cat: 6, catName: '防御', cp: 1, active: true, passive: false },
+    // v1.35 战略火箭军支援：中国专属、指挥所呼叫的可呼叫战略导弹齐射（2 CP · 每局 3 次 · 冷却 2 回合）
+    O16: { id: 'O16', name: '火箭军支援', cat: 2, catName: '火力打击', cp: 2, active: true, passive: false, hqOnly: true }
   };
 
   // 《04》§4.1 弹药消耗
@@ -218,18 +220,17 @@
     DEF_BONUS_HIT_PENALTY: true,   // 《03》T-2 待 P3 签字口径：地形防御加成折算为防御姿态命中惩罚
     AI_RANDOM_WEIGHT: { easy: 0.40, standard: 0.15, expert: 0.05 },
     AI_SUPPORT_RATE: { easy: 0.0, standard: 0.60, expert: 0.90 },
-    AI_WITHDRAW_MORALE: { easy: null, standard: 30, expert: 40 },
     // ── AI 决策质量轴（《04》§12.2，v1.6 新增）────────────────────────
     // N4 铁律：难度只改「决策质量」，绝不改单位属性（《04》§18 B10）。
     // intelThreshold  : AI 需要多高的情报才把敌方当目标（看得清 = 决策质量高）
     // bestTargetRate   : 命中「最优目标」的概率，其余取次优（选得准 = 决策质量高）
-    // reconRate        : 侦察单位主动外探的概率（勤不勤侦察）
     // nodeMinChain     : 火力节点开火所需的最低精度链（省不省弹药）
     // airMinIntel      : 空袭目标所需的最低情报等级
+    // 注：侦察（原 reconRate）自 v1.33 起改为全自动情报扫描，不再作为难度旋钮。
     AI_SKILL: {
-      easy: { intelThreshold: 3, bestTargetRate: 0.45, reconRate: 0.15, nodeMinChain: 'no_recon', airMinIntel: 1 },
-      standard: { intelThreshold: 2, bestTargetRate: 0.80, reconRate: 0.40, nodeMinChain: 'unconfirmed_coord', airMinIntel: 1 },
-      expert: { intelThreshold: 1, bestTargetRate: 1.00, reconRate: 0.70, nodeMinChain: 'confirmed', airMinIntel: 2 }
+      easy: { intelThreshold: 3, bestTargetRate: 0.45, nodeMinChain: 'no_recon', airMinIntel: 1 },
+      standard: { intelThreshold: 2, bestTargetRate: 0.80, nodeMinChain: 'unconfirmed_coord', airMinIntel: 1 },
+      expert: { intelThreshold: 1, bestTargetRate: 1.00, nodeMinChain: 'confirmed', airMinIntel: 2 }
     },
     // AI 多回合推进：规划路线的回合数（v1.17）——原实现只按单回合机动寻路，
     // 目标超出一步可达范围时 findPath 返回 null，单位「想走却走不动」→ 双方永不接敌。
@@ -242,6 +243,12 @@
     ZONE_DEF_PENALTY: 0.05,        // 区域防御：区内敌人对防御方命中惩罚
     ASSAULT_BONUS: 0.10,            // 攻坚：对处于区域防御中的目标命中加成
     ZONE_DEF_MAX_RADIUS: 3,         // 区域防御半径上限（hex）
+    ZONE_DEF_DEFAULT_RADIUS: 2,     // 一键「防御」的默认半径（v1.33 合并 O02/O15 后的快捷值）
+    // ── 自动托管（v1.33 操作简化）──────────────────────────────────
+    AUTO_RECON_MP: 4,               // 自动侦察前探的最大机动预算（实际还受单位可用机动限制）
+    AUTO_RECON_STEPS: 3,            // 自动侦察最多沿路径前探的格数
+    AUTO_RECON_RADIUS: 2,           // 自动侦察沿路径每步扫描半径（hex）
+    AUTO_SUPPLY_THRESHOLD: 70,      // 补给车待机时，只为弹药低于该值的友军触发紧急补给
     // ── 战场遮断（v1.11 新增，《04》§16.14）──────────────────────
     INTERDICTION_RADIUS: 2,         // 遮断区半径（目标格 + 周围 18 格，共 19 格）
     INTERDICTION_MAX: 3,            // 每方最多同时划定的遮断区数
@@ -288,6 +295,23 @@
     NODE_STUCK_HIT_MULT: 1.5,         // 暴露且未打后撤 → 敌方对其命中倍率
     NODE_STUCK_HIT_MULT_EU: 2.0,      // 欧阵营专属强化（《04》§17.3）
     NODE_FORCED_DISENGAGE: ['EU'],    // 强制打后撤的阵营
+    // ── 战略火箭军支援（v1.35）：中国专属可呼叫战略导弹齐射 ──────────────
+    //   由指挥所（U14）下令：消耗指挥点、每局限次、带冷却；可打击任意已侦察目标区。
+    //   精度链与火力节点同口径：坐标已确认 → 全额；仅有侦察 → 散布（×0.40，半径 ×1.5）。
+    ROCKET_SUPPORT: {
+      factions: ['CN'],         // 仅中国编设战略火箭军支援
+      callerUid: 'U14',         // 由指挥所呼叫
+      cpCost: 2,                // 每次呼叫消耗指挥点（与 ORDERS.O16.cp 一致）
+      charges: 3,               // 每局可呼叫次数
+      cooldownTurns: 2,         // 间隔冷却：T 回合呼叫 → T+3 回合恢复可用
+      rounds: 3,                // 每次齐射发数（逐发分配至目标区内已侦察敌方地面单位）
+      atk: 280,                 // 单发当量（与 战役导弹营 同档）
+      blast: 2,                 // 目标区半径（hex）
+      minIntel: 2,              // 坐标确认所需情报等级
+      reconIntel: 1,            // 目标分配所需的最低侦察情报等级
+      degradedMult: 0.40,       // 仅有侦察记录、坐标未确认时的伤害倍率
+      exposeIntel: 3            // 呼叫后指挥所被敌方测定的情报等级
+    },
     VP_WIN_MARGIN: 2,                  // 控制点「战役目标达成」的领先门槛（v1.7；v1.10 起不再用于早胜）
     WIN_ATTRITION_RATIO: 0.2,          // 「大部分消灭有生力量」的判定：存活 ≤ 初始 × 20%（v1.10）
     ARC_HIT_PENALTY: -0.10,           // 《04》§3.3 第 2 条：曲射额外命中惩罚
@@ -384,15 +408,18 @@
       IR: { U03: { mob: 11, vis: 7 } },                        // 无人机侦察班：大幅提高机动性
       JP: { U03: { mob: 11, vis: 7 } }                         // 无人机侦察班：大幅提高机动性
     },
-    // ── 预警机档位（《04》§16.18，v1.29 新增）──────────────────────    //   detect   探测半径（hex）
-    //   area     活动范围：global 全域（可在对方防空火力外巡逻）/ ownControl 仅己方控制区
-    //   endurance 制空（滞空）回合数
-    //   jam      抗干扰：覆盖区内单位受电子压制的影响折减比例
-    //   escort   护航机型：stealth 隐身护航机 / normal 普通护航机
-    //   sead     反制防空导弹：full 完全压制 / partial 部分压制
+    // ── 预警机档位（《04》§16.18，v1.29 新增；v1.34 中美扩程 + 轮换）──
+    //   detect    探测半径（hex）
+    //   area      活动范围：global 全域（可在对方防空火力外巡逻）/ ownControl 仅己方控制区
+    //   endurance 单班制空（滞空）回合数
+    //   jam       抗干扰：覆盖区内单位受电子压制的影响折减比例
+    //   escort    护航机型：stealth 隐身护航机 / normal 普通护航机
+    //   sead      反制防空导弹：full 完全压制 / partial 部分压制
+    //   crews     机组数（v1.34）：>1 时当班机组滞空耗尽后由休整完毕的备份机组无缝接替（全天候全时段滞空）
+    //   shiftRest 机组换班后的休整回合数（备用机组休整完毕才可接替；少于 endurance 即无空窗）
     AEW: {
-      CN: { name: '大型预警机（先进）', detect: 18, area: 'global', endurance: 3, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90 },
-      US: { name: '大型预警机（先进）', detect: 18, area: 'global', endurance: 3, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90 },
+      CN: { name: '大型预警机（先进）', detect: 32, area: 'global', endurance: 6, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90, crews: 2, shiftRest: 2 },
+      US: { name: '大型预警机（先进）', detect: 32, area: 'global', endurance: 6, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90, crews: 2, shiftRest: 2 },
       RF: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
       IN: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
       EU: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
@@ -459,7 +486,10 @@
       jamDurationTurns: 2,
       asatCharges: 1,            // 每方反卫星次数
       asatNodeUid: 'U25',        // 反卫星由该 C 类节点执行
-      programIntelForDetection: 1 // 探测到敌方天基计划所需的 spaceProgramIntel 等级
+      programIntelForDetection: 1, // 探测到敌方天基计划所需的 spaceProgramIntel 等级
+      // 全域天基体系（v1.34）：卫星数量多、体系完整的大国，能力卡全域覆盖且抗电子干扰
+      globalPowers: ['CN', 'US'],  // 享全域覆盖 + 强抗干扰的阵营（按阵营 ID）
+      jamResist: 0.5               // 强抗干扰：反卫星/干扰瘫痪时长折减比例（2 回合 → 至少 1 回合）
     }
   };
 
@@ -589,7 +619,7 @@
       id: 'S8', name: '双桥要点', brief: '一条贯穿南北的宽河把战区切成东西两块，只有两座桥能过。桥头就是战场——夺桥、守桥、还是绕过去抢要点，全看你怎么下决心。',
       layout: 'bridges', width: 40, height: 24, maxTurns: 24, vpCount: 5,
       terrainWeights: { T01: 26, T02: 8, T03: 20, T04: 16, T05: 8, T06: 4, T07: 12, T08: 6, T10: 4 },
-      objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：14 回合内占领 3 个据点'
+      objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：24 回合内占领 3 个据点'
     },
     S9: {
       id: 'S9', name: '环城攻坚', brief: '中央要塞被一圈开阔地包住，四个城区入口各成一路。开阔地利于机动，城区利于固守——是围点打援，还是四面强攻？',
@@ -1323,7 +1353,7 @@
   const CAUSE_LABEL = {
     direct: '直瞄命中', indirect: '曲射命中', combat: '交战命中',
     air_sortie: '空袭', interdiction: '遮断轰炸', cluster: '集群打击',
-    node: '火力节点打击', unknown: '不明原因'
+    node: '火力节点打击', rocket: '战略火箭军打击', unknown: '不明原因'
   };
   function causeOf(shooter, hint) {
     if (hint) return hint;
@@ -1342,6 +1372,22 @@
     return target.name + ' 在 (' + target.q + ',' + target.r + ') 被 ' + sideTxt + who + ' 摧毁（' + c + '）';
   }
 
+  /** 火力节点状态中文名（v1.36）：通报中不再出现英文状态码 */
+  const NODE_STATE_LABEL = { deploying: '部署未完成', ready: '战备状态', empty: '弹药耗尽', reloading: '装填中', destroyed: '已损毁' };
+  /** 战果分级（v1.36）：统一命中 / 毁伤判定，供事件文案与战情通报复用 */
+  function hitGrade(target, hit, tier0) {
+    const name = target ? (target.name || '目标') : '目标';
+    if (!hit) return { hit: false, killed: false, tierLoss: 0, grade: '未命中', label: name + ' 未遭命中，弹着偏离目标' };
+    const killed = !!(target && !target.alive);
+    const before = Number.isFinite(tier0) ? tier0 : (target ? target.tier : 0);
+    const after = target ? target.tier : 0;
+    const isNode = !!(target && target.form === 'C');
+    const tierLoss = isNode ? 0 : (killed ? Math.max(0, before) : Math.max(0, before - after));
+    if (killed) return { hit: true, killed: true, tierLoss: tierLoss, grade: '击毁', label: name + ' 被击毁' };
+    if (tierLoss >= 2) return { hit: true, killed: false, tierLoss: tierLoss, grade: '重创', label: name + ' 遭重创（战力下降 ' + tierLoss + ' 级）' };
+    if (tierLoss === 1) return { hit: true, killed: false, tierLoss: 1, grade: '受创', label: name + ' 受创（战力下降 1 级）' };
+    return { hit: true, killed: false, tierLoss: 0, grade: '受损', label: name + ' 轻微受损' };
+  }
   function applyDamage(game, target, damage, shooter, events, cause) {
     if (!target.alive || damage <= 0) return;
     target.dmgAcc += damage;
@@ -1387,7 +1433,7 @@
           target.airBase.state = 'destroyed';
           target.airBase.wavesReady = 0;
           target.airBase.pendingLoss = K.AIR_BASE_LOSS_DELAY;
-          events.push({ type: 'air_base_lost', side: target.side, unit: target.id, delay: K.AIR_BASE_LOSS_DELAY, text: target.name + '（空中基地）被摧毁，在外编队将于 ' + K.AIR_BASE_LOSS_DELAY + ' 回合内陆续损失', key: true });
+          events.push({ type: 'air_base_lost', side: target.side, unit: target.id, delay: K.AIR_BASE_LOSS_DELAY, text: target.name + '（空中基地）遭摧毁，在外航空兵编队将于 ' + K.AIR_BASE_LOSS_DELAY + ' 回合内陆续损失', key: true });
           for (const f of formationsOf(game, target.side, target.id)) {
             if (f.state === 'lost') continue;
             f.stranded = true;               // 滞留：无法再出动，但仍在空战中可被消耗
@@ -1397,7 +1443,7 @@
             const lost = game.interdictions.filter(z => z.baseId === target.id);
             if (lost.length) {
               game.interdictions = game.interdictions.filter(z => z.baseId !== target.id);
-              events.push({ type: 'interdiction_lost', side: target.side, unit: target.id, count: lost.length, text: '　└ ' + lost.length + ' 块战场遮断区随基地损毁而失效', key: true });
+              events.push({ type: 'interdiction_lost', side: target.side, unit: target.id, count: lost.length, text: '随基地损毁，' + lost.length + ' 处战场遮断区失效', key: true });
             }
           }
         }
@@ -1416,7 +1462,11 @@
   }
   function cpSpent(game, side) {
     let cp = 0;
-    for (const u of aliveUnits(game, side)) for (const o of u.orders) cp += (ORDERS[o.order] ? ORDERS[o.order].cp : 0);
+    for (const u of aliveUnits(game, side)) for (const o of u.orders) {
+      // v1.33：集群「防御」一次只收 1 CP（首名成员记 clusterLead=true，其余成员不重复计费）
+      if (o.order === 'O15' && o.clusterId && o.clusterLead === false) continue;
+      cp += (ORDERS[o.order] ? ORDERS[o.order].cp : 0);
+    }
     return cp;
   }
   /* -------------------------------------------------------------------------
@@ -1512,6 +1562,12 @@
   }
   /** 电子战影响分级说明（《09》术语表） */
   const EW_TIER_LABEL = { heavy: '重度压制', moderate: '中度压制', light: '轻度压制', none: '未受压制' };
+  /** 天基通信抗干扰（v1.34）：全域通信卫星（中美）覆盖下，指挥所即使被重度电子压制，
+   *  仍可借天基抗干扰链路维持指挥（不中断，但通信劣化）。非全域通信卫星不提供此效果。 */
+  function spaceCommsShield(game, side, hex) {
+    if (!K.SPACE.commImmunity) return null;
+    return spaceCardsOf(game, side).find(c => c.capabilityId === 'COMMS' && c.global && cardCovers(c, hex)) || null;
+  }
   /** 指挥链状态：自动全域建链（《04》§9，v1.27）
    *   指挥所存在 + 本回合未移动 + 未被重度电子压制 → 全域指挥链畅通 */
   function commandChainState(game, side) {
@@ -1520,6 +1576,11 @@
     if (hq.movedThisTurn) return { up: false, reason: '指挥所本回合移动，指挥链中断（下回合自动恢复）', hq: hq, degraded: false };
     const ew = ewStatus(game, hq);
     if (ew.tier === 'heavy') {
+      // 天基通信抗干扰（v1.34）：全域通信卫星链路维持指挥（通信劣化）
+      const sat = spaceCommsShield(game, side, hq);
+      if (sat) {
+        return { up: true, reason: '指挥所被电子压制，由天基通信卫星抗干扰链路维持指挥（通信劣化）', hq: hq, degraded: true, ew: ew, card: sat.id };
+      }
       // 预警机接管指挥（v1.29）：在位预警机覆盖指挥所时，指挥链不中断，但通信劣化
       if (awacsCovers(game, side, hq)) {
         return { up: true, reason: '指挥所被电子压制，由在位预警机接管指挥（通信劣化）', hq: hq, degraded: true, ew: ew };
@@ -1678,9 +1739,14 @@
         strategic: !!fp.strategic,
         ewPlane: !!fp.ewPlane,                 // 电子战飞机：以基地为中心投射电子战覆盖（v1.27）
         // 预警机（v1.29）：持续性空中平台——探测、指挥、抗干扰、护航反制
+        // 机组轮换（v1.34）：中美双机组，当班滞空耗尽后由备份机组无缝接替（全天候全时段）
         awacs: !!fp.awacs,
         aew: fp.awacs ? aew : null,
         awacsTurnsLeft: fp.awacs ? aew.endurance : 0,
+        awacsCrews: fp.awacs ? (aew.crews || 1) : 0,
+        awacsCrew: 0,
+        awacsRest: fp.awacs ? new Array(aew.crews || 1).fill(0) : [],
+        awacsRotations: 0,
         threatFlag: false, state: 'ready', maintTurnsLeft: 0, waveCount: 0
       });
     }
@@ -1903,6 +1969,9 @@
     return cells;
   }
 
+  /** 玩家可手动下达的指令（v1.33 操作简化后只保留真正需要取舍的指令）。
+   *  自动托管指令（O02/O05/O06/O09）不在此列，由 autoFallbackOrders() 在回合结束时补齐；
+   *  O04 侦察与 O10 撤退已分别改为自动扫描 / 整条移除。 */
   function legalOrders(game, unit) {
     const out = [];
     if (!unit.alive || unit.withdrawn) return out;
@@ -1914,27 +1983,23 @@
       if (b && b.state === 'active') out.push('O14');   // 战场遮断（《04》§16.14）
       return out;
     }
-    // 形态 C 火力节点：一条主动指令（O12 打击 或 O13 天基调度）+ 被动防御；不可机动（《03》§19.4）
+    // 形态 C 火力节点：一条主动指令（O12 打击 或 O13 天基调度）；不可机动（《03》§19.4）
     if (unit.form === 'C') {
       if (!hasOrderOf(unit, 'O12') && !hasOrderOf(unit, 'O13')) {
         out.push('O12');
         out.push('O13');
       }
-      if (!hasOrderOf(unit, 'O02')) out.push('O02');
       return out;
     }
-    // 主动指令：每单位每回合 1 条
-    if (!hasOrderOf(unit, 'O01') && !hasOrderOf(unit, 'O03') && !hasOrderOf(unit, 'O04') && !hasOrderOf(unit, 'O05') && !hasOrderOf(unit, 'O09') && !hasOrderOf(unit, 'O06') && !hasOrderOf(unit, 'O10') && !hasOrderOf(unit, 'O15')) {
+    // 主动指令：每单位每回合 1 条 —— 只列「火力 / 机动 / 防御」三选一
+    const hasActive = unit.orders.some(o => ORDERS[o.order] && ORDERS[o.order].active);
+    if (!hasActive) {
       if (def.direct > 0 || def.indirect > 0) out.push('O03');
       out.push('O01');
-      out.push('O04');
-      if (unit.uid === 'U13') out.push('O05');
-      out.push('O06');
-      if (unit.uid === 'U15') out.push('O09');
-      out.push('O10');
-      out.push('O15');   // 区域防御（《04》§16.13）
+      out.push('O15');   // 防御（已合并旧 O02 防御与旧 O15 区域防御，默认半径 2）
+      // 战略火箭军支援（v1.35）：中国阵营的指挥所可呼叫（每单位每回合仍只限 1 条主动指令）
+      if (unit.uid === K.ROCKET_SUPPORT.callerUid && rocketHasSupport(game, unit.side)) out.push('O16');
     }
-    if (!hasOrderOf(unit, 'O02')) out.push('O02');
     return out;
   }
 
@@ -1975,21 +2040,142 @@
     return Math.ceil(base * K.NODE_DEGRADE_RADIUS_MULT);
   }
 
+  /* -------------------------------------------------------------------------
+   * 战略火箭军支援（v1.35）：中国专属可呼叫战略导弹齐射
+   *   状态挂在 game.rocketSupport[side]：{ left, max, readyTurn, used, lastTarget }
+   * ---------------------------------------------------------------------- */
+  function rocketFactionOf(game, side) {
+    return FACTIONS[side === 'A' ? game.playerFaction : game.aiFaction] || null;
+  }
+  function rocketHasSupport(game, side) {
+    const f = rocketFactionOf(game, side);
+    return !!(f && K.ROCKET_SUPPORT.factions.indexOf(f.id) >= 0);
+  }
+  function rocketState(game, side) {
+    if (!game.rocketSupport) game.rocketSupport = {};
+    if (!game.rocketSupport[side]) {
+      game.rocketSupport[side] = { left: K.ROCKET_SUPPORT.charges, max: K.ROCKET_SUPPORT.charges, readyTurn: 0, used: 0, lastTarget: null };
+    }
+    return game.rocketSupport[side];
+  }
+  function rocketCaller(game, side) {
+    return aliveUnits(game, side).find(x => x.uid === K.ROCKET_SUPPORT.callerUid && x.alive && !x.withdrawn) || null;
+  }
+  /** 火箭军支援可用性（不含目标区检查）：界面 / AI / 校验共用 */
+  function rocketSupportStatus(game, side) {
+    const rs = K.ROCKET_SUPPORT;
+    const st = rocketState(game, side);
+    const caller = rocketCaller(game, side);
+    const chain = commandChainState(game, side);
+    const cpLeft = cpPool(game, side) - cpSpent(game, side);
+    const rawCd = Math.max(0, (st.readyTurn || 0) - game.turn);
+    // 呼叫当回合不计入剩余冷却：T 回合呼叫 → 当回合即显示「冷却 2 回合」，T+1 显示 2、T+2 显示 1、T+3 就绪
+    const cooldownLeft = Math.max(0, rawCd - (st.lastCallTurn === game.turn && rawCd > 0 ? 1 : 0));
+    const reasons = [];
+    if (!rocketHasSupport(game, side)) reasons.push('该阵营未编设战略火箭军支援');
+    if (!caller) reasons.push('指挥所已被摧毁，无法呼叫战略火箭军支援');
+    if (st.left <= 0) reasons.push('战略火箭军支援次数已用尽');
+    else if (cooldownLeft > 0) reasons.push('战略火箭军支援冷却中（剩余 ' + cooldownLeft + ' 回合）');
+    if (!chain.up) reasons.push('指挥链中断，无法呼叫战略火箭军支援');
+    if (cpLeft < rs.cpCost) reasons.push('指挥点不足（需 ' + rs.cpCost + ' CP）');
+    return {
+      enabled: rocketHasSupport(game, side), left: st.left, max: st.max || rs.charges,
+      cooldownLeft: cooldownLeft, ready: st.left > 0 && cooldownLeft === 0,
+      cpCost: rs.cpCost, cpLeft: cpLeft, caller: caller, callerId: caller ? caller.id : null,
+      chainUp: chain.up, chainDegraded: !!chain.degraded, ok: reasons.length === 0, reasons: reasons
+    };
+  }
+  /** 火箭军支援精度链：按目标区半径内敌方地面单位的最高情报等级判定 */
+  function rocketChainState(game, side, targetHex) {
+    const rs = K.ROCKET_SUPPORT;
+    let best = 0;
+    for (const e of aliveUnits(game, side === 'A' ? 'B' : 'A')) {
+      if (e.proto.air) continue;                     // 弹道导弹打击地面目标
+      if (hdist(e, targetHex) > rs.blast) continue;
+      const lv = intelOf(game, side, e.id);
+      if (lv > best) best = lv;
+    }
+    if (!commandChainState(game, side).up) return 'no_recon';
+    if (best >= rs.minIntel) return 'confirmed';
+    if (best >= rs.reconIntel) return 'unconfirmed_coord';
+    return 'no_recon';
+  }
+  function rocketRadius(chain) {
+    return chain === 'confirmed' ? K.ROCKET_SUPPORT.blast : Math.ceil(K.ROCKET_SUPPORT.blast * K.NODE_DEGRADE_RADIUS_MULT);
+  }
+  function rocketMult(chain) { return chain === 'confirmed' ? 1 : K.ROCKET_SUPPORT.degradedMult; }
+  /** 火箭军支援瞄准预览：精度链、半径与区内已侦察地面目标的命中期望 / 期望伤害（供确认条展示） */
+  function rocketPreview(game, side, targetHex) {
+    const rs = K.ROCKET_SUPPORT;
+    const chain = rocketChainState(game, side, targetHex);
+    const radius = rocketRadius(chain);
+    const mult = rocketMult(chain);
+    const shooter = makeRocketShooter(game, side, targetHex);
+    const targets = [];
+    for (const e of aliveUnits(game, side === 'A' ? 'B' : 'A')) {
+      if (e.proto.air) continue;
+      if (hdist(e, targetHex) > radius) continue;
+      if (intelOf(game, side, e.id) < rs.reconIntel) continue;
+      const calc = computeShot(game, shooter, e, 'indirect');
+      targets.push({ id: e.id, name: e.name, q: e.q, r: e.r, H: calc.H, ED: Math.round(calc.ED * mult * 10) / 10 });
+    }
+    return { chain: chain, mult: mult, radius: radius, targets: targets };
+  }
+  /** 导弹来袭方向：从本方后方的地图边缘射向目标（仅用于表现） */
+  function rocketLaunchOrigin(game, side, targetHex) {
+    const spec = game.scenario.spec;
+    const r = clamp(targetHex.r, 0, spec.height - 1);
+    return side === 'A' ? { q: 0, r: r } : { q: spec.width - 1, r: r };
+  }
+  /** 虚拟射手：战略火箭军齐射（与 战役导弹 ap 同口径） */
+  function makeRocketShooter(game, side, targetHex) {
+    const rs = K.ROCKET_SUPPORT;
+    const origin = rocketLaunchOrigin(game, side, targetHex);
+    const fac = rocketFactionOf(game, side);
+    return {
+      id: 'RS-' + side, name: '战略火箭军', side: side, alive: true, kills: 0,
+      uid: 'RS', faction: fac ? fac.id : '',
+      q: origin.q, r: origin.r, atk: rs.atk, tier: 4, morale: 70, stance: 'still', form: 'A', ammo: 100,
+      defendRadius: 0, indirect: 999, direct: 0,
+      proto: { weapon: 'cmissile', art: true, ap: true, role: 'rocket_support', air: false, ewCarrier: false }
+    };
+  }
+  /** 扣减一次火箭军支援：次数 -1、写入冷却、记录最近目标 */
+  function rocketConsumeCharge(game, side, targetHex) {
+    const st = rocketState(game, side);
+    st.left = Math.max(0, st.left - 1);
+    st.used = (st.used || 0) + 1;
+    st.lastCallTurn = game.turn;
+    st.readyTurn = game.turn + 1 + K.ROCKET_SUPPORT.cooldownTurns;
+    if (targetHex) st.lastTarget = { q: targetHex.q, r: targetHex.r };
+  }
+
   function validateOrder(game, unit, order) {
     const errs = [];
     const def = UNITS[unit.uid];
     if (!unit.alive || unit.withdrawn) { errs.push('单位已不可用'); return errs; }
     const legal = legalOrders(game, unit);
-    if (!legal.includes(order.order)) errs.push('该单位本回合不能再下达此指令');
     const od = ORDERS[order.order];
     if (!od) { errs.push('未知指令'); return errs; }
+    // 自动托管指令（auto:true）只能由系统在回合结束时补齐，不接受玩家手动下达
+    if (order.auto) {
+      if (!od.autoOnly) errs.push('该指令不属于自动托管指令');
+    } else if (!legal.includes(order.order)) {
+      // O16 火箭军支援：具体原因由下方 O16 分支给出（阵营 / 指挥所 / 次数 / 冷却 / 已有指令）
+      if (order.order !== 'O16') errs.push('该单位本回合不能再下达此指令');
+    }
     if (od.cp > 0) {
       if (cpPool(game, unit.side) - cpSpent(game, unit.side) < od.cp) errs.push('指挥点不足');
     }
     // 电子重度压制：完全丧失行动、侦察与作战能力（《04》§16.17）
     const ewSt = ewStatus(game, unit);
     if (ewSt.tier === 'heavy' && od.active) {
-      errs.push(unit.name + ' 遭受电子重度压制，已丧失行动/侦察/作战能力（仅可防御或撤退）');
+      errs.push(unit.name + ' 遭受电子重度压制，已丧失行动/侦察/作战能力（仅可自动待机防御）');
+    }
+    // 集群已在本回合行动时，成员不得再单独下达主动指令（v1.33 状态同步）
+    const myCl = (game.clusters || []).find(c => c.unitIds.indexOf(unit.id) >= 0);
+    if (myCl && od.active && clusterActedThisTurn(game, myCl)) {
+      errs.push(unit.name + ' 本回合已随集群行动，不能再单独下令');
     }
     if (order.order === 'O01') {
       if (!order.path || !order.path.length) errs.push('未指定机动路径');
@@ -2032,13 +2218,19 @@
         }
       }
     }
-    if (order.order === 'O04') {
-      if (!order.path || !order.path.length) errs.push('未指定侦察路径');
+    if (order.order === 'O05') {
+      // 自动筑垒（v1.33）：工兵原地待机时自动为自身构筑工事
+      if (unit.uid !== 'U13') errs.push('仅工兵排可执行工程作业');
+      const t = order.targetId ? unitById(game, order.targetId) : null;
+      if (!t || !t.alive || t.withdrawn) errs.push('未指定有效的筑垒位置');
+      else if (t.side !== unit.side) errs.push('只能为自身或友军构筑工事');
+      else if (hdist(unit, t) > 1) errs.push('只能在自身或相邻格构筑工事');
     }
     if (order.order === 'O06' && order.sub === 'EW') {
-      // 区域电子压制（v1.27）：必须指定目标格，且落在**本方单位视野内**
+      // 区域电子压制（v1.27）：必须由电子战载体下达；目标格须落在下达单位视野内
       const ewF = K.EW_FORCE[factionOf(game, unit.side).id];
       if (!ewF || !ewF.power) errs.push('本方无电子战能力，无法实施电磁压制');
+      else if (!(unit.proto && unit.proto.ewCarrier)) errs.push(unit.name + ' 不是电子战载体，无法实施电磁压制');
       else if (!order.targetHex) errs.push('未指定电磁压制目标区');
       else {
         const vr = effectiveVision(game, unit);
@@ -2048,7 +2240,12 @@
       }
     }
     if (order.order === 'O09') {
-      if (!order.targetId) errs.push('未指定补给对象');
+      const t = order.targetId ? unitById(game, order.targetId) : null;
+      if (!t || !t.alive || t.withdrawn) errs.push('未指定补给对象');
+      else if (t.side !== unit.side) errs.push('只能为友军补给');
+      else if (t.id === unit.id) errs.push('补给车队无需为自身补给');
+      else if (hdist(unit, t) > UNITS.U15.supplyRadius) errs.push('目标超出补给半径');
+      else if (t.ammo >= t.ammoMax) errs.push(t.name + ' 弹药已满，无需补给');
     }
     // ── O15 区域防御（《04》§16.13）──
     if (order.order === 'O15') {
@@ -2150,6 +2347,25 @@
         errs.push('未指定天基调度子动作');
       }
     }
+    if (order.order === 'O16') {
+      const rs = K.ROCKET_SUPPORT;
+      if (!rocketHasSupport(game, unit.side)) errs.push('该阵营未编设战略火箭军支援');
+      if (unit.uid !== rs.callerUid) errs.push('仅指挥所可呼叫战略火箭军支援');
+      if (rocketHasSupport(game, unit.side) && unit.uid === rs.callerUid) {
+        const st = rocketState(game, unit.side);
+        if (unit.orders.some(o => o.order === 'O16')) errs.push('本回合已呼叫战略火箭军支援');
+        else if (unit.orders.some(o => ORDERS[o.order] && ORDERS[o.order].active)) errs.push('本回合已下达主动指令，不能再呼叫战略火箭军支援');
+        if (st.left <= 0) errs.push('战略火箭军支援次数已用尽');
+        else if (game.turn < (st.readyTurn || 0)) errs.push('战略火箭军支援冷却中（剩余 ' + (st.readyTurn - game.turn) + ' 回合）');
+        if (!commandChainState(game, unit.side).up) errs.push('指挥链中断，无法呼叫战略火箭军支援');
+      }
+      if (!order.targetHex) errs.push('未指定打击目标区域');
+      else if (!game.map.cells.has(order.targetHex.q + ',' + order.targetHex.r)) errs.push('打击目标区域不在地图内');
+      else if (rocketHasSupport(game, unit.side) && unit.uid === rs.callerUid) {
+        const tchain = rocketChainState(game, unit.side, order.targetHex);
+        if (tchain === 'no_recon') errs.push('目标区域未完成侦察：需目标区半径 ' + rs.blast + ' 内存在已侦察的敌方地面单位');
+      }
+    }
     if (order.order === 'O12') {
       if (unit.form !== 'C') { errs.push('火力节点打击仅限形态 C 节点'); return errs; }
       if (unit.nodeState === 'deploying') errs.push(unit.name + '仍在部署中（剩余 ' + unit.nodeDeployLeft + ' 回合）');
@@ -2218,6 +2434,11 @@
       u.nodeRounds = Math.max(0, u.nodeRounds - 1);
       if (u.nodeRounds === 0) { u.nodeState = 'empty'; u.nodeReloadLeft = K.NODE_RELOAD_BY_UID[u.uid] || K.NODE_RELOAD_TURNS; }
     }
+    if (order.order === 'O16' && u.uid === K.ROCKET_SUPPORT.callerUid) {
+      // 次数与冷却在提交时扣除（与 O12 同口径：提交即扣，撤销不返还）；标记已扣，结算时不再重复扣减
+      rocketConsumeCharge(game, u.side, order.targetHex);
+      rec.rocketCharged = true;
+    }
     if (order.order === 'O14') {
       // 战场遮断区在下达指令时即建立，结算阶段起每回合轰炸（《04》§16.14）
       if (!game.interdictions) game.interdictions = [];
@@ -2242,14 +2463,137 @@
   /* =========================================================================
    * 11. 回合结算
    * ====================================================================== */
+  /* -------------------------------------------------------------------------
+   * 自动托管（v1.33 操作简化）
+   *   ① 自动侦察：侦察 / 无人机 / 空中突击单位每回合自动向最近的未控据点方向前探，
+   *      沿路径每步扫描半径 2 格（免费、无需下令）；情报 +1 且当回合不衰减。
+   *   ② 自动兜底指令：回合结束时，本回合没有任何指令的单位按兵种自动补齐：
+   *      - 补给车队：半径 4 内弹药 ≤70 的最缺弹药友军 → 紧急补给 +30（1 CP）
+   *      - 电子战载体：视野内 ≥2 个已知敌群 → 区域电子压制（1 CP）
+   *      - 工兵排：当前格未筑垒 → 自动构筑工事（免费）
+   *      - 其余单位 → 自动防御姿态（免费）
+   *   所有这些行为对玩家与 AI 完全对称，并在界面右侧显示「待机自动」提示。
+   * ---------------------------------------------------------------------- */
+  function isAutoReconUnit(u) {
+    if (!u || !u.proto || u.form === 'C' || u.role === 'airbase') return false;
+    return ['recon', 'uav', 'drone', 'air_assault'].indexOf(u.role) >= 0;
+  }
+  /** 自动侦察路径：优先最近的「未占领 / 敌方控制」据点，返回本回合前探前缀（最多 3 格、预算 4 MP） */
+  function autoReconPath(game, u) {
+    const budget = Math.min(ewMoveBudget(game, u), K.AUTO_RECON_MP);
+    if (budget <= 0) return [];
+    const vps = (game.scenario.vps || []).slice().sort((a, b) => {
+      const ao = a.owner === u.side ? 1 : 0, bo = b.owner === u.side ? 1 : 0;
+      if (ao !== bo) return ao - bo;
+      return hdist(u, a) - hdist(u, b);
+    });
+    const flat = moveIsFlat(u, false);
+    for (const vp of vps) {
+      if (hdist(u, vp) < 1) continue;
+      const route = findPath(game.map, u, vp, Math.max(u.mob * 8, budget * 3), flat);
+      if (!route || !route.length) continue;
+      const step = [];
+      let cost = 0;
+      for (const h of route) {
+        if (step.length >= K.AUTO_RECON_STEPS) break;
+        const c = flat ? K.FORCE_MOVE_MP : TERRAIN[cellTerrainId(game.map, h)].mp;
+        if (cost + c > budget) break;
+        cost += c; step.push(h);
+      }
+      if (step.length) return step;
+    }
+    return [];
+  }
+  function autoReconPhase(game, events) {
+    for (const side of ['A', 'B']) {
+      const foe = side === 'A' ? 'B' : 'A';
+      for (const u of aliveUnits(game, side)) {
+        if (!isAutoReconUnit(u) || ewStatus(game, u).tier === 'heavy') continue;
+        const path = autoReconPath(game, u);
+        if (!path.length) continue;
+        const foundIds = new Set();
+        for (const step of path) {
+          for (const h of hrings(step, K.AUTO_RECON_RADIUS)) game.explored.add(hkey(h.q, h.r));
+          for (const e of aliveUnits(game, foe)) {
+            if (hdist(e, step) > K.AUTO_RECON_RADIUS) continue;
+            const before = intelOf(game, side, e.id);
+            const after = Math.min(K.INTEL_MAX, before + 1);
+            if (after > before) {
+              setIntel(game, side, e.id, after);
+              game.contactTurn.set(side + ':' + e.id, game.turn);
+              foundIds.add(e.id);
+            }
+          }
+        }
+        if (foundIds.size) {
+          const dest = path[path.length - 1];
+          events.push({
+            type: 'recon', side: side, unit: u.id, auto: true, found: foundIds.size, path: path,
+            text: u.name + ' 前出侦察至 (' + dest.q + ',' + dest.r + ') 地域，更新 ' + foundIds.size + ' 个对方目标情报', key: true
+          });
+        }
+      }
+    }
+  }
+  /** 自动兜底指令：为指定方所有本回合尚未下令的单位生成 auto:true 的内部指令 */
+  function autoFallbackOrders(game, side) {
+    const out = [];
+    const cpAvail = () => cpPool(game, side) - cpSpent(game, side) - out.reduce((s, o) => s + (ORDERS[o.order] ? ORDERS[o.order].cp : 0), 0);
+    const foe = side === 'A' ? 'B' : 'A';
+    for (const u of aliveUnits(game, side)) {
+      if (u.role === 'airbase' || u.form === 'C') continue;
+      if (u.orders.length) continue;
+      const heavy = ewStatus(game, u).tier === 'heavy';
+      if (u.uid === 'U15' && !heavy && cpAvail() >= ORDERS.O09.cp) {
+        const cands = aliveUnits(game, side)
+          .filter(x => x.id !== u.id && x.form !== 'C' && x.ammo < x.ammoMax && x.ammo <= K.AUTO_SUPPLY_THRESHOLD && hdist(u, x) <= UNITS.U15.supplyRadius)
+          .sort((a, b) => a.ammo - b.ammo);
+        if (cands.length) { out.push({ unitId: u.id, order: 'O09', targetId: cands[0].id, auto: true }); continue; }
+      }
+      if (u.proto && u.proto.ewCarrier && !heavy && cpAvail() >= ORDERS.O06.cp) {
+        const ewF = K.EW_FORCE[factionOf(game, side).id];
+        const vr = Math.ceil(effectiveVision(game, u));
+        const inVis = aliveUnits(game, foe).filter(e => intelOf(game, side, e.id) >= 2 && hdist(u, e) <= vr);
+        if (ewF && ewF.power && inVis.length >= 2) {
+          let cq = 0, cr = 0;
+          inVis.forEach(e => { cq += e.q; cr += e.r; });
+          const center = { q: Math.round(cq / inVis.length), r: Math.round(cr / inVis.length) };
+          const target = hdist(u, center) <= vr ? center : { q: inVis[0].q, r: inVis[0].r };
+          out.push({ unitId: u.id, order: 'O06', sub: 'EW', targetHex: target, auto: true });
+          continue;
+        }
+      }
+      if (u.uid === 'U13' && !heavy) {
+        const cell = game.map.cells.get(hkey(u.q, u.r));
+        if (cell && !cell.fortified) { out.push({ unitId: u.id, order: 'O05', targetId: u.id, auto: true }); continue; }
+      }
+      out.push({ unitId: u.id, order: 'O02', auto: true });
+    }
+    return out;
+  }
+  /** 给界面/测试用的自动行为说明（按兵种返回一行可读文案） */
+  function autoDutyLabel(game, u) {
+    if (!u) return '';
+    if (u.role === 'airbase') return '空军半自动推荐';
+    if (u.form === 'C') return '待机自动防御';
+    const parts = [];
+    if (isAutoReconUnit(u)) parts.push('自动侦察（沿前探路线扫描半径 ' + K.AUTO_RECON_RADIUS + '）');
+    if (u.uid === 'U15') parts.push('待机自动紧急补给（1 CP）');
+    else if (u.proto && u.proto.ewCarrier) parts.push('待机自动电子压制（1 CP）');
+    else if (u.uid === 'U13') parts.push('待机自动筑垒（免费）');
+    parts.push('待机自动防御（免费）');
+    return parts.join(' · ');
+  }
+
   function resolveTurn(game) {
     const events = [];
     const turn = game.turn;
 
     // --- ① 情报阶段 ---
     const vision = refreshVisionIntel(game);
+    autoReconPhase(game, events);      // v1.33：侦察单位自动前探扫描（无需手动 O04）
     spacePassPhase(game, events);
-    for (const v of vision) events.push({ type: 'intel', side: v.side, unit: v.unit, level: v.level, text: '视野内确认敌方单位' });
+    for (const v of vision) events.push({ type: 'intel', side: v.side, unit: v.unit, level: v.level, text: '目视接触，确认对方目标' });
 
     // --- ①b 战场遮断轰炸：先于本回合指令结算，区内敌军无法靠机动脱离（《04》§16.14）---
     runInterdictions(game, events);
@@ -2268,6 +2612,8 @@
     });
 
     // --- ③ 结算阶段 ---
+    const clusterMoveAnnounced = new Set();
+    const clusterFireResolved = new Set();
     for (const o of allOrders) {
       const u = unitById(game, o.unitId);
       if (!u || !u.alive || u.withdrawn) continue;
@@ -2275,16 +2621,32 @@
       else if (o.order === 'O13') { doSpaceCommand(game, u, o, events); }
       else if (o.order === 'O11') { doAirSortie(game, u, o, events); }
       else if (o.order === 'O12') { doNodeFire(game, u, o, events); }
-      else if (o.order === 'O03') { doFire(game, u, o, events); }
-      else if (o.order === 'O04') { doRecon(game, u, o, events); }
+      else if (o.order === 'O16') { doRocketSupport(game, u, o, events); }
+      else if (o.order === 'O03') {
+        if (o.clusterAttack && o.clusterId) {
+          // 集群打击：无论多少成员携带 O03，整队只结算一次合力射击（v1.33）
+          if (clusterFireResolved.has(o.clusterId)) continue;
+          clusterFireResolved.add(o.clusterId);
+          const c = clusterById(game, o.clusterId);
+          if (c) resolveClusterAttack(game, c, o, events);
+        } else doFire(game, u, o, events);
+      }
       else if (o.order === 'O05') { doEngineer(game, u, o, events); }
       else if (o.order === 'O09') { doResupply(game, u, o, events); }
-      else if (o.order === 'O01') { doMove(game, u, o, events); }
+      else if (o.order === 'O01') {
+        if (o.clusterMove && o.clusterId && !clusterMoveAnnounced.has(o.clusterId)) {
+          clusterMoveAnnounced.add(o.clusterId);
+          const c = clusterById(game, o.clusterId);
+          const last = o.path && o.path.length ? o.path[o.path.length - 1] : null;
+          if (c && last) events.push({ type: 'cluster_move', side: c.side, cluster: c.id, to: { q: last.q, r: last.r }, text: '集群 ' + c.id + '（' + clusterStats(game, c).size + ' 个单位）机动至 (' + last.q + ',' + last.r + ')', key: true });
+        }
+        doMove(game, u, o, events);
+      }
       else if (o.order === 'O02') { doHold(game, u, o, events); }
-      else if (o.order === 'O10') { doWithdraw(game, u, o, events); }
       else if (o.order === 'O14') { doInterdiction(game, u, o, events); }
       else if (o.order === 'O15') { doZoneDefend(game, u, o, events); }
     }
+    pruneClusters(game, events);       // 阵亡后成员不足 2 人的集群自动解散
 
     // --- ④ 补员阶段 ---
     supplyPhase(game, events);
@@ -2318,7 +2680,7 @@
    */
   function doNodeFire(game, node, o, events) {
     if (node.nodeState !== 'ready') {
-      events.push({ type: 'node_fire_blocked', side: node.side, unit: node.id, text: node.name + ' 状态为「' + node.nodeState + '」，无法开火' });
+      events.push({ type: 'node_fire_blocked', side: node.side, unit: node.id, text: node.name + ' 当前' + (NODE_STATE_LABEL[node.nodeState] || '状态异常') + '，无法实施火力打击' });
       return;
     }
     const target = o.targetHex;
@@ -2336,8 +2698,8 @@
       from: { q: node.q, r: node.r },
       nodeUid: node.uid, weapon: node.proto.weapon || 'he',
       chain: chain, degraded: degraded, radius: radius, roundsLeft: node.nodeRounds,
-      text: node.name + ' 对 (' + target.q + ',' + target.r + ') 实施火力节点打击' +
-        (degraded ? '（散布射击，伤害 ×' + mult + '，半径 ' + radius + '）' : '（坐标已确认）')
+      text: node.name + ' 对 (' + target.q + ',' + target.r + ') 地域实施火力突击' +
+        (degraded ? '（目标坐标未确认，按散布射击实施，毁伤效能 ' + Math.round(mult * 100) + '%，覆盖半径 ' + radius + ' 格）' : '（目标坐标已确认，全效射击）')
     });
 
     let hits = 0;
@@ -2353,7 +2715,7 @@
         events.push({
           type: 'space_mda_warning', side: defender, card: mda.id, unit: node.id,
           windowRounds: K.SPACE.mdaWarningRounds,
-          text: '　└ 导弹预警：侦测到 (' + node.q + ',' + node.r + ') 的弹道导弹发射，预警窗口 ' + K.SPACE.mdaWarningRounds + ' 回合', key: true
+          text: '天基导弹预警：侦测到 (' + node.q + ',' + node.r + ') 方向弹道导弹发射，预警窗口 ' + K.SPACE.mdaWarningRounds + ' 回合', key: true
         });
         // 依托天基预警（《04》§16.4）：预警让防御方远程防空提前展开 → 突防概率减半
         const sam = aliveUnits(game, defender).find(aa =>
@@ -2362,7 +2724,7 @@
           adWarned = true;
           events.push({
             type: 'ad_mda_warn', side: defender, unit: sam.id, card: mda.id,
-            text: '　└ 依托天基预警：' + sam.name + ' 展开拦截，弹道导弹命中期望减半', key: true
+            text: '依托天基预警：' + sam.name + ' 前出展开拦截，来袭弹道导弹命中概率减半', key: true
           });
         }
       }
@@ -2372,7 +2734,7 @@
         sic.interceptCharges = Math.max(0, sic.interceptCharges - 1);
         events.push({
           type: 'space_intercept', side: defender, card: sic.id, success: success, chargesLeft: sic.interceptCharges,
-          text: '　└ 天基拦截判定：' + (success ? '拦截成功，弹道导弹伤害不落地' : '拦截失败，弹道导弹继续命中'), key: success
+          text: '天基拦截：' + (success ? '拦截成功，来袭弹道导弹于大气层外被击毁' : '拦截失败，来袭弹道导弹继续突防'), key: success
         });
         intercepted = success;
       }
@@ -2385,6 +2747,7 @@
       const roll = game.rng.next();
       const hit = roll < H;
       const damage = hit ? calc.ED * mult * (0.85 + game.rng.next() * 0.30) : 0;
+      const tier0 = v.tier;
       if (hit) {
         hits++;
         applyDamage(game, v, damage, node, events, 'node');
@@ -2392,21 +2755,23 @@
         game.contactTurn.set(node.side + ':' + v.id, game.turn);
         setIntel(game, node.side, v.id, 3);
       }
+      const g = hitGrade(v, hit, tier0);
       events.push({
-        type: 'node_hit', side: node.side, unit: node.id, target: v.id,
+        type: 'node_hit', side: node.side, unit: node.id, target: v.id, targetName: v.name,
         to: { q: v.q, r: v.r },
         hit: hit, damage: Math.round(damage * 10) / 10, H: Math.round(H * 100) / 100,
-        text: '　└ ' + v.name + (hit ? ' 命中，伤害 ' + Math.round(damage * 10) / 10 : ' 未命中（期望命中 ' + Math.round(H * 100) / 100 + '）')
+        tierLoss: g.tierLoss, killed: g.killed, grade: g.grade,
+        text: g.label
       });
     }
     }
     if (airSkipped > 0) {
-      events.push({ type: 'node_noop', side: node.side, unit: node.id, reason: 'arc_vs_air', text: '　└ ' + airSkipped + ' 个空中目标不受曲射影响（arc_vs_air）' });
+      events.push({ type: 'node_noop', side: node.side, unit: node.id, reason: 'arc_vs_air', text: airSkipped + ' 个空中目标不受曲射火力打击，未纳入射击' });
     }
     if (degraded) {
       events.push({
         type: 'node_degraded', side: node.side, unit: node.id, reason: chain,
-        text: '　└ 精度链缺环（' + (chain === 'no_recon' ? '无侦察记录' : '坐标未确认') + '），伤害 ×' + mult
+        text: '射击精度链缺环：' + (chain === 'no_recon' ? '无目标区侦察记录' : '目标坐标未确认') + '，按散布射击实施，毁伤效能 ' + Math.round(mult * 100) + '%'
       });
     }
 
@@ -2414,7 +2779,7 @@
     node.nodeExposure = 'located';
     node.nodeFiredTurn = game.turn;
     setIntel(game, foe, node.id, Math.max(1, intelOf(game, foe, node.id)));
-    events.push({ type: 'node_exposed', side: node.side, unit: node.id, text: '　└ ' + node.name + '阵地暴露，敌方已获得其坐标', key: true });
+    events.push({ type: 'node_exposed', side: node.side, unit: node.id, text: node.name + ' 发射阵地暴露，对方已测定其坐标', key: true });
 
     // 打后撤：开火后立即机动（与开火同属一条主动指令）
     // 《03》§19.4：路径在结算时被敌方封锁 → 开火效果不受影响，节点留在原地并承受暴露惩罚
@@ -2426,7 +2791,7 @@
       });
       if (blocked) {
         node.nodeStuck = true;
-        events.push({ type: 'node_disengage_failed', side: node.side, unit: node.id, text: '　└ ' + node.name + ' 打后撤路径被敌方封锁，节点留在原地（开火效果不受影响）', key: true });
+        events.push({ type: 'node_disengage_failed', side: node.side, unit: node.id, text: node.name + ' 撤收转移路线遭对方封锁，被迫留在原阵地，火力突击效果不受影响', key: true });
       } else {
         const last = o.disengage.path[o.disengage.path.length - 1];
         const cost = pathCost(game.map, o.disengage.path);
@@ -2436,11 +2801,140 @@
         node.nodeStuck = false;
         // 敌方对节点的坐标情报作废（旧坐标已失效）
         game.intel.set(foe + ':' + node.id, 0);
-        events.push({ type: 'node_disengage', side: node.side, unit: node.id, from: from, to: { q: last.q, r: last.r }, text: '　└ ' + node.name + ' 打后撤机动至 (' + last.q + ',' + last.r + ')', key: true });
+        events.push({ type: 'node_disengage', side: node.side, unit: node.id, from: from, to: { q: last.q, r: last.r }, text: node.name + ' 完成打后撤，转移至 (' + last.q + ',' + last.r + ')，原阵地坐标失效', key: true });
       }
     } else {
       node.nodeStuck = true;
-      events.push({ type: 'node_stuck', side: node.side, unit: node.id, text: '　└ ' + node.name + ' 未转移，阵地暴露将持续' });
+      events.push({ type: 'node_stuck', side: node.side, unit: node.id, text: node.name + ' 未组织转移，阵地暴露状态将持续' });
+    }
+  }
+
+  /**
+   * O16 战略火箭军支援（v1.35）：中国专属可呼叫战略导弹齐射
+   *   指挥所下单（2 CP · 每局 3 次 · 冷却 2 回合）→ 3 发常规导弹逐发分配至目标区内
+   *   已侦察（情报 ≥1）的敌方地面单位；精度链「坐标已确认」全额，「坐标未确认」散布 ×0.40。
+   *   防守方可用 MDA 导弹预警 + U29 远程防空（命中期望减半）+ 天基拦截器（击落 1 发）反制。
+   */
+  function doRocketSupport(game, hq, o, events) {
+    const rs = K.ROCKET_SUPPORT;
+    const side = hq.side, foe = side === 'A' ? 'B' : 'A';
+    const target = o.targetHex;
+    if (!target) return;
+    const st = rocketState(game, side);
+    // 次数 / 冷却：正常路径（submitOrder）已在提交时扣除；直接写入 u.orders 的路径（测试钩子 / autoPlay）在此补扣
+    if (!o.rocketCharged) {
+      if (st.left <= 0 || game.turn < (st.readyTurn || 0)) {
+        events.push({ type: 'rocket_support_blocked', side: side, unit: hq.id, text: hq.name + ' 呼叫战略火箭军支援未果：' + (st.left <= 0 ? '齐射次数已用尽' : '发射准备尚未完成，冷却中') });
+        return;
+      }
+      rocketConsumeCharge(game, side, target);
+    }
+    const chain = rocketChainState(game, side, target);
+    const degraded = chain !== 'confirmed';
+    const mult = rocketMult(chain);
+    const radius = rocketRadius(chain);
+    const origin = rocketLaunchOrigin(game, side, target);
+    const salvo = rs.rounds;
+    // 目标区内的敌方单位：弹道导弹只打击地面目标；仅情报 ≥ reconIntel 的目标会被分配导弹
+    const inArea = aliveUnits(game, foe).filter(e => hdist(e, target) <= radius);
+    const airSkipped = inArea.filter(e => e.proto.air).length;
+    const targets = inArea
+      .filter(v => !v.proto.air && intelOf(game, side, v.id) >= rs.reconIntel)
+      .sort((a, b) => (intelOf(game, side, b.id) - intelOf(game, side, a.id)) || (b.def - a.def) || (a.id - b.id));
+
+    events.push({
+      type: 'rocket_support', side: side, unit: hq.id, targetHex: target, from: origin,
+      chain: chain, degraded: degraded, radius: radius, salvo: salvo, roundsLeft: st.left, weapon: 'cmissile',
+      text: hq.name + ' 呼叫战略火箭军实施火力突击：' + salvo + ' 发常规弹道导弹齐射，目标区 (' + target.q + ',' + target.r + ')' +
+        (degraded ? '（目标区坐标未确认，按散布射击实施，毁伤效能 ' + Math.round(mult * 100) + '%，覆盖半径 ' + radius + ' 格）' : '（目标坐标已确认，全效打击）'),
+      key: true
+    });
+
+    // 呼叫暴露：指挥所无线电 / 数据链辐射被敌方测定
+    setIntel(game, foe, hq.id, Math.max(rs.exposeIntel, intelOf(game, foe, hq.id)));
+    events.push({ type: 'rocket_exposed', side: side, unit: hq.id, text: '呼叫辐射暴露：' + hq.name + ' 指挥位置遭对方测定', key: true });
+
+    // 导弹防御：MDA 预警 → U29 依托预警提前展开（命中期望减半）→ 天基拦截器击落 1 发
+    let adWarned = false, interceptedRounds = 0;
+    const mda = spaceCardsOf(game, foe).find(c => c.capabilityId === 'MDA' && cardCovers(c, target));
+    if (mda) {
+      game.spaceProgramIntel[foe] = Math.min(3, game.spaceProgramIntel[foe] + 1);
+      events.push({
+        type: 'space_mda_warning', side: foe, card: mda.id, unit: hq.id, windowRounds: K.SPACE.mdaWarningRounds,
+        text: '天基导弹预警：侦测到战略导弹齐射（目标 (' + target.q + ',' + target.r + ')），预警窗口 ' + K.SPACE.mdaWarningRounds + ' 回合', key: true
+      });
+      const sam = aliveUnits(game, foe).find(aa =>
+        aa.uid === 'U29' && aa.proto.aa && aa.interceptAmmo > 0 && hdist(aa, target) <= adCoverageOf(aa));
+      if (sam) {
+        adWarned = true;
+        events.push({
+          type: 'ad_mda_warn', side: foe, unit: sam.id, card: mda.id,
+          text: '依托天基预警：' + sam.name + ' 前出展开拦截，来袭战略导弹命中概率减半', key: true
+        });
+      }
+    }
+    const sic = spaceCardsOf(game, foe).find(c => c.capabilityId === 'SPACE_INTERCEPT' && cardCovers(c, target) && c.interceptCharges > 0);
+    if (sic) {
+      const success = game.rng.next() < K.SPACE.interceptH;
+      sic.interceptCharges = Math.max(0, sic.interceptCharges - 1);
+      if (success) interceptedRounds = 1;
+      events.push({
+        type: 'space_intercept', side: foe, card: sic.id, success: success, chargesLeft: sic.interceptCharges,
+        text: '天基拦截：' + (success ? '拦截成功，击落 1 发来袭导弹' : '拦截失败，来袭导弹全部突防'), key: success
+      });
+    }
+
+    const effectiveRounds = Math.max(0, salvo - interceptedRounds);
+    const shooter = makeRocketShooter(game, side, target);
+    if (!targets.length) {
+      events.push({ type: 'rocket_noop', side: side, unit: hq.id, reason: 'no_target', text: '目标区内已无对方地面目标，齐射导弹全部落空' });
+    } else {
+      const assigned = new Map();
+      let hits = 0, totalDamage = 0, fired = 0;
+      for (let rd = 0; rd < effectiveRounds; rd++) {
+        // 逐发分配：优先分配至已分配次数最少的存活目标（目标少于发数时叠加打击）
+        let pick = null;
+        for (const v of targets) {
+          if (!v.alive) continue;
+          const c = assigned.get(v.id) || 0;
+          if (!pick || c < (assigned.get(pick.id) || 0)) pick = v;
+        }
+        if (!pick) break;
+        assigned.set(pick.id, (assigned.get(pick.id) || 0) + 1);
+        fired++;
+        const calc = computeShot(game, shooter, pick, 'indirect');
+        const H = adWarned ? calc.H * K.AD_MDA_HIT_MULT : calc.H;
+        const hit = game.rng.next() < H;
+        const damage = hit ? calc.ED * mult * (0.85 + game.rng.next() * 0.30) : 0;
+        const tier0 = pick.tier;
+        if (hit) {
+          hits++; totalDamage += damage;
+          applyDamage(game, pick, damage, shooter, events, 'rocket');
+          pick.morale = clamp(pick.morale + K.MORALE_HIT, 0, 100);
+          game.contactTurn.set(side + ':' + pick.id, game.turn);
+          setIntel(game, side, pick.id, 3);
+        }
+        const g = hitGrade(pick, hit, tier0);
+        events.push({
+          type: 'rocket_hit', side: side, unit: hq.id, target: pick.id, targetName: pick.name, to: { q: pick.q, r: pick.r },
+          round: rd + 1, hit: hit, damage: Math.round(damage * 10) / 10, H: Math.round(H * 100) / 100,
+          tierLoss: g.tierLoss, killed: g.killed, grade: g.grade,
+          text: '第 ' + (rd + 1) + ' 发：' + g.label
+        });
+      }
+      events.push({
+        type: 'rocket_summary', side: side, unit: hq.id, fired: fired, hits: hits, damage: Math.round(totalDamage * 10) / 10,
+        text: '战略火箭军齐射结束：共 ' + fired + ' 发导弹落地，' + hits + ' 发命中目标'
+      });
+    }
+    if (airSkipped > 0) {
+      events.push({ type: 'rocket_noop', side: side, unit: hq.id, reason: 'arc_vs_air', text: airSkipped + ' 个空中目标不受弹道导弹打击，未纳入射击' });
+    }
+    if (degraded) {
+      events.push({
+        type: 'rocket_degraded', side: side, unit: hq.id, reason: chain,
+        text: '目标区坐标未确认（' + (chain === 'no_recon' ? '无侦察记录' : '坐标未确认') + '），按散布射击实施，毁伤效能 ' + Math.round(mult * 100) + '%，覆盖半径 ' + radius + ' 格'
+      });
     }
   }
 
@@ -2452,7 +2946,7 @@
     const b = base.airBase;
     const f = formationById(game, o.formationId);
     if (!b || !f || f.state === 'lost') {
-      events.push({ type: 'air_noop', side: base.side, unit: base.id, text: base.name + ' 无可用编队，空袭未执行' });
+      events.push({ type: 'air_noop', side: base.side, unit: base.id, text: base.name + ' 无可用航空兵编队，空袭任务取消' });
       return;
     }
     const target = o.targetHex;
@@ -2487,16 +2981,16 @@
     let supNote = '';
     if (!standOff && sup.holder === foe) {
       const extra = Math.ceil(sorties * K.AIR_SUPERIORITY_LOSS);
-      if (extra > 0) { lost = Math.min(sorties, lost + extra); supNote = '敌方掌握制空权，额外损失 ' + extra + ' 架次'; }
+      if (extra > 0) { lost = Math.min(sorties, lost + extra); supNote = '对方掌握制空权，编队额外损失 ' + extra + ' 架次'; }
     } else if (!standOff && sup.holder === base.side && lost > 0) {
       const cut = Math.min(lost, Math.ceil(sorties * K.AIR_SUPERIORITY_LOSS));
-      lost -= cut; lostAd -= cut; supNote = '本方掌握制空权，损失减少 ' + cut + ' 架次';
+      lost -= cut; lostAd -= cut; supNote = '本方掌握制空权，编队损失减少 ' + cut + ' 架次';
     }
     // 预警机护航伴随（v1.32）：目标空域被敌方在位预警机覆盖且有护航机 → 护航机拦截
     let escortNote = '';
     if (!standOff && awacsCovers(game, foe, target) && awacsEscortOf(game, foe)) {
       const extra = Math.min(Math.max(0, sorties - lost), K.AIR_ESCORT_EXTRA_LOSS);
-      if (extra > 0) { lost += extra; escortNote = '敌方预警机护航机拦截，损失 ' + extra + ' 架次'; }
+      if (extra > 0) { lost += extra; escortNote = '对方预警机引导护航战斗机实施拦截，编队损失 ' + extra + ' 架次'; }
     }
     let surviving = Math.max(0, sorties - lost);
 
@@ -2506,23 +3000,23 @@
       from: { q: base.q, r: base.r },
       path: detour && detour.length ? detour.slice() : null,
       sorties: sorties, lost: lost, detour: !!detour, detourValid: detourValid, mission: mission, standOff: standOff,
-      text: base.name + ' 派出 ' + f.name + ' 对 (' + target.q + ',' + target.r + ') 执行' + missionName + '（' + sorties + ' 架次' +
-        (standOff ? '，防区外投弹' : (detour ? '，绕飞' : '，直线突入')) + (f.stealth ? '，隐身突防' : '') + '）'
+      text: base.name + ' 出动 ' + f.name + ' ' + sorties + ' 架次，对 (' + target.q + ',' + target.r + ') 地域执行' + missionName + '任务' +
+        '（' + (standOff ? '防区外投弹' : (detour ? '绕飞突防' : '直线突入')) + (f.stealth ? '，隐身突防' : '') + '）'
     });
-    if (supNote) events.push({ type: 'air_superiority', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + supNote, key: true });
-    if (escortNote) events.push({ type: 'air_escort', side: foe, unit: base.id, formation: f.id, text: '　└ ' + escortNote, key: true });
+    if (supNote) events.push({ type: 'air_superiority', side: base.side, unit: base.id, formation: f.id, text: supNote, key: true });
+    if (escortNote) events.push({ type: 'air_escort', side: foe, unit: base.id, formation: f.id, text: escortNote, key: true });
     if (lostAd > 0) {
       f.threatFlag = true;
       events.push({
         type: 'air_intercepted', side: base.side, unit: base.id, formation: f.id, lost: lostAd,
-        text: '　└ ' + f.name + ' 被拦截，损失 ' + lostAd + ' 架次（敌方有效拦截弹池 ' + Math.round(ammoAvailable * 10) / 10 + ' 发）', key: true
+        text: f.name + ' 遭对方防空火力拦截，损失 ' + lostAd + ' 架次', key: true
       });
     } else if (lost > 0) {
       f.threatFlag = true;
     }
     if (surviving <= 0) {
       f.state = 'lost';
-      events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 全灭，本次打击不落地', key: true });
+      events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: f.name + ' 全数损失，本次打击任务中止', key: true });
       return;
     }
 
@@ -2541,7 +3035,7 @@
         their.sortiesLeft = Math.max(0, their.sortiesLeft - theirLoss);
         if (their.sortiesLeft <= 0) {
           their.state = 'lost';
-          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: '　└ ' + their.name + ' 在制空权争夺中损失殆尽', key: true });
+          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: their.name + ' 在制空权争夺中全数损失', key: true });
         }
         surviving -= myLoss;
       }
@@ -2550,17 +3044,17 @@
       events.push({
         type: 'air_combat', side: base.side, unit: base.id, formation: f.id, targetHex: target,
         myLoss: myLoss, theirLoss: theirLoss,
-        text: '　└ 制空巡逻：' + (theirs.length
-          ? ('与 ' + theirName + ' 空战，我方损失 ' + myLoss + ' 架次，敌方损失 ' + theirLoss + ' 架次')
-          : '目标空域无敌方编队，制空权巩固'), key: true
+        text: '制空巡逻：' + (theirs.length
+          ? ('与对方 ' + theirName + ' 发生空战，己方损失 ' + myLoss + ' 架次，对方损失 ' + theirLoss + ' 架次')
+          : '目标空域无敌方航空兵活动，制空权得到巩固'), key: true
       });
       if (surviving <= 0) {
         f.state = 'lost';
-        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 空战中被击落', key: true });
+        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: f.name + ' 在空战中被击落，全数损失', key: true });
       } else if (lost > 0) {
         f.state = 'maintenance';
         f.maintTurnsLeft = K.AIR.maintenanceTurns;
-        events.push({ type: 'air_maint_start', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 受损，进入维护 ' + K.AIR.maintenanceTurns + ' 回合' });
+        events.push({ type: 'air_maint_start', side: base.side, unit: base.id, formation: f.id, text: f.name + ' 战损，转入维护整备 ' + K.AIR.maintenanceTurns + ' 回合' });
       }
       return;
     }
@@ -2581,7 +3075,7 @@
       }
       events.push({
         type: 'air_recon', side: base.side, unit: base.id, formation: f.id, targetHex: target, boosted: boosted, radius: recR,
-        text: '　└ 空中侦察：半径 ' + recR + ' hex 内 ' + boosted + ' 个敌方单位情报 +' + K.AIR_RECON_INTEL, key: true
+        text: '空中侦察：在半径 ' + recR + ' 格范围内更新 ' + boosted + ' 个对方目标情报', key: true
       });
       return;
     }
@@ -2603,7 +3097,7 @@
       }
       events.push({
         type: 'air_sead', side: base.side, unit: base.id, formation: f.id, targetHex: target, hits: hits, paralyzed: paralyzed,
-        text: '　└ 护航反制：' + hits + ' 个敌方防空单位遭到打击' + (full ? ('，其中 ' + paralyzed + ' 个瘫痪 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合') : '（覆盖减半，持续 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合）'), key: true
+        text: '护航反制：打击对方防空单位 ' + hits + ' 个' + (full ? ('，其中 ' + paralyzed + ' 个瘫痪 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合') : '，其防空覆盖范围减半，持续 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合'), key: true
       });
       // 护航机与敌方编队交战（预警机可在目标区直接反制敌方战机）
       const theirs = formationsOf(game, foe).filter(x => x.state !== 'lost' && hdist(x, target) <= 4);
@@ -2615,16 +3109,16 @@
         their.sortiesLeft = Math.max(0, their.sortiesLeft - theirLoss);
         if (their.sortiesLeft <= 0) {
           their.state = 'lost';
-          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: '　└ ' + their.name + ' 被预警机护航机击落', key: true });
+          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: their.name + ' 遭预警机引导的护航战斗机击落', key: true });
         }
         events.push({
           type: 'air_combat', side: base.side, unit: base.id, formation: f.id, targetHex: target, myLoss: myLoss, theirLoss: theirLoss,
-          text: '　└ 护航空战：我方损失 ' + myLoss + ' 架次，敌方编队损失 ' + theirLoss + ' 架次', key: true
+          text: '护航空战：己方损失 ' + myLoss + ' 架次，对方编队损失 ' + theirLoss + ' 架次', key: true
         });
       }
       if (surviving <= 0) {
         f.state = 'lost';
-        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 全灭，护航反制未完成', key: true });
+        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: f.name + ' 全数损失，护航反制任务中止', key: true });
       }
       return;
     }
@@ -2640,7 +3134,7 @@
       }
       events.push({
         type: 'air_ew', side: base.side, unit: base.id, formation: f.id, targetHex: target, suppressed: hit,
-        text: '　└ 电子压制：' + hit + ' 个敌方防空单位瘫痪 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合', key: true
+        text: '电子压制：瘫痪对方防空单位 ' + hit + ' 个，持续 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合', key: true
       });
       // 电子战飞机前推：在目标区展开电子战覆盖（战役级，可瘫痪无反制手段的敌军）
       const ewF = K.EW_FORCE[factionOf(game, base.side).id];
@@ -2652,7 +3146,7 @@
         });
         events.push({
           type: 'ew', side: base.side, unit: base.id, formation: f.id, targetHex: target,
-          text: '　└ 电子战飞机在 (' + target.q + ',' + target.r + ') 展开电子战覆盖（强度 ' + ewF.power + '，半径 ' + ewF.radius + ' hex，持续 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合）', key: true
+          text: '电子战飞机在 (' + target.q + ',' + target.r + ') 地域展开电子压制，覆盖半径 ' + ewF.radius + ' 格，持续 ' + K.AIR_EW_SUPPRESS_ROUNDS + ' 回合', key: true
         });
       }
       return;
@@ -2671,20 +3165,20 @@
         their.sortiesLeft = Math.max(0, their.sortiesLeft - theirLoss);
         if (their.sortiesLeft <= 0) {
           their.state = 'lost';
-          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: '　└ ' + their.name + ' 在空战中损失殆尽', key: true });
+          events.push({ type: 'air_formation_lost', side: foe, unit: their.baseUnitId, formation: their.id, text: their.name + ' 在空战中全数损失', key: true });
         }
       }
       events.push({
         type: 'air_combat', side: base.side, unit: base.id, formation: f.id, targetHex: target,
         myLoss: myLoss, theirLoss: theirLoss,
-        text: '　└ 空战：我方损失 ' + myLoss + ' 架次，敌方编队损失 ' + theirLoss + ' 架次', key: true
+        text: '空战：己方损失 ' + myLoss + ' 架次，对方编队损失 ' + theirLoss + ' 架次', key: true
       });
       // 空战痕迹：地图上标注交战位置（供界面渲染，《04》§16.12）
       if (!game.airMarks) game.airMarks = [];
       game.airMarks.push({ q: target.q, r: target.r, turn: game.turn, myLoss: myLoss, theirLoss: theirLoss });
       if (surviving <= 0) {
         f.state = 'lost';
-        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 空战中被击落', key: true });
+        events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, text: f.name + ' 在空战中被击落，全数损失', key: true });
         return;
       }
     }
@@ -2706,25 +3200,28 @@
       const roll = game.rng.next();
       const hit = roll < H;
       const damage = hit ? calc.ED * scale * dmgMult * (0.85 + game.rng.next() * 0.30) : 0;
+      const tier0 = v.tier;
       if (hit) {
         hits++;
           applyDamage(game, v, damage, shooter, events, 'interdiction');
         v.morale = clamp(v.morale + K.MORALE_HIT * moraleMult, 0, 100);
         setIntel(game, base.side, v.id, 3);
       }
+      const g = hitGrade(v, hit, tier0);
       events.push({
-        type: 'air_hit', side: base.side, unit: base.id, formation: f.id, target: v.id,
+        type: 'air_hit', side: base.side, unit: base.id, formation: f.id, target: v.id, targetName: v.name,
         to: { q: v.q, r: v.r },
         hit: hit, damage: Math.round(damage * 10) / 10, H: Math.round(H * 100) / 100,
-        text: '　└ ' + v.name + (hit ? ' 命中，伤害 ' + Math.round(damage * 10) / 10 : ' 未命中（期望命中 ' + Math.round(H * 100) / 100 + '）')
+        tierLoss: g.tierLoss, killed: g.killed, grade: g.grade,
+        text: g.label
       });
     }
     if (f.strategic && hits > 0) {
       events.push({
         type: 'strategic_strike', side: base.side, unit: base.id, formation: f.id, targetHex: target, hits: hits, blast: blast,
         mode: isCarpet ? 'carpet' : 'precision',
-        text: '　└ ' + f.name + ' 对 (' + target.q + ',' + target.r + ') 实施' + (isCarpet ? '地毯式轰炸' : '精确轰炸') +
-          '：作用半径 ' + blast + ' hex，命中 ' + hits + ' 个目标', key: true
+        text: f.name + ' 对 (' + target.q + ',' + target.r + ') 地域实施' + (isCarpet ? '地毯式轰炸' : '精确轰炸') +
+          '，覆盖半径 ' + blast + ' 格，命中目标 ' + hits + ' 个', key: true
       });
     }
 
@@ -2732,7 +3229,7 @@
     if (lost > 0) {
       f.state = 'maintenance';
       f.maintTurnsLeft = K.AIR.maintenanceTurns;
-      events.push({ type: 'air_maint_start', side: base.side, unit: base.id, formation: f.id, text: '　└ ' + f.name + ' 受损，进入维护 ' + K.AIR.maintenanceTurns + ' 回合' });
+      events.push({ type: 'air_maint_start', side: base.side, unit: base.id, formation: f.id, text: f.name + ' 战损，转入维护整备 ' + K.AIR.maintenanceTurns + ' 回合' });
     }
   }
 
@@ -2818,7 +3315,7 @@
         zone.announced = true;
         events.push({
           type: 'interdiction', side: zone.side, unit: zone.baseId, zone: zone.id,
-          text: '战场遮断区（' + zone.q + ',' + zone.r + '）已划定，后方空军每回合对区内敌军遮断轰炸（不耗油料）', key: true
+          text: '在 (' + zone.q + ',' + zone.r + ') 地域划定战场遮断区，航空兵每回合自动对区内对方目标实施遮断轰炸，不消耗油料', key: true
         });
       }
       const base = aliveUnits(game, zone.side).find(u => u.role === 'airbase');
@@ -2837,22 +3334,25 @@
         const roll = game.rng.next();
         const hit = roll < calc.H;
         const damage = hit ? calc.ED * K.INTERDICTION_STRIKE_SCALE * (0.85 + game.rng.next() * 0.30) : 0;
+        const tier0 = v.tier;
         if (hit) {
           hits++;
         applyDamage(game, v, damage, shooter, events, 'air_sortie');
           v.morale = clamp(v.morale + K.MORALE_HIT, 0, 100);
         }
+        const g = hitGrade(v, hit, tier0);
         events.push({
-          type: 'interdiction_hit', side: zone.side, unit: base.id, zone: zone.id, target: v.id,
+          type: 'interdiction_hit', side: zone.side, unit: base.id, zone: zone.id, target: v.id, targetName: v.name,
           to: { q: v.q, r: v.r },
           hit: hit, damage: Math.round(damage * 10) / 10, H: calc.H,
-          text: '　└ 遮断轰炸：' + v.name + (hit ? ' 命中，伤害 ' + Math.round(damage * 10) / 10 : ' 未命中')
+          tierLoss: g.tierLoss, killed: g.killed, grade: g.grade,
+          text: '遮断轰炸：' + g.label
         });
       }
       if (hits) {
         events.push({
           type: 'interdiction_run', side: zone.side, unit: base.id, zone: zone.id, hits: hits,
-          text: '　└ 战场遮断区（' + zone.q + ',' + zone.r + '）：本回合遮断轰炸命中 ' + hits + ' 个目标', key: true
+          text: '战场遮断区 (' + zone.q + ',' + zone.r + ')：本回合遮断轰炸命中 ' + hits + ' 个目标', key: true
         });
       }
     }
@@ -2866,15 +3366,32 @@
     u.defendRadius = o.radius;
     events.push({
       type: 'zone_defend', side: u.side, unit: u.id, radius: o.radius,
-      text: u.name + ' 建立半径 ' + o.radius + ' hex 的区域防御：区内对敌命中 +' + K.ZONE_DEF_HIT_BONUS + '，被攻击时命中 −' + K.ZONE_DEF_PENALTY, key: true
+      text: u.name + ' 建立半径 ' + o.radius + ' 格的区域防御：对区内目标命中率提升 ' + Math.round(K.ZONE_DEF_HIT_BONUS * 100) + '%，遭攻击时来袭火力命中率下降 ' + Math.round(K.ZONE_DEF_PENALTY * 100) + '%', key: true
     });
   }
 
   /* -------------------------------------------------------------------------
-   * 集群（《04》§16.15）：多单位合成一个作战集群
+   * 集群（《04》§16.15；v1.33 修复：成员管理、状态同步、指令延迟结算）
+   *   设计要点：
+   *   - 集群位置/是否集结由成员实时位置派生（clusterStats.anchor/coLocated），不再依赖过期缓存；
+   *   - 集群机动 / 打击 / 防御只写入成员指令，统一在回合结算阶段执行一次；
+   *   - 打击需全员同格且目标情报 ≥2；防御整队只收 1 CP；
+   *   - 支持加入 / 退出 / 解散；成员少于 2 人自动解散。
    * ---------------------------------------------------------------------- */
+  function clusterMembers(game, c) {
+    if (!c || !c.unitIds) return [];
+    return c.unitIds.map(id => unitById(game, id)).filter(u => u && u.alive && !u.withdrawn);
+  }
+  function clusterOrders(game, c) {
+    const out = [];
+    for (const u of clusterMembers(game, c)) for (const o of u.orders) out.push(o);
+    return out;
+  }
+  function clusterActedThisTurn(game, c) {
+    return clusterOrders(game, c).some(o => o.clusterId === c.id);
+  }
   function clusterStats(game, c) {
-    const members = c.unitIds.map(id => unitById(game, id)).filter(u => u && u.alive && !u.withdrawn);
+    const members = clusterMembers(game, c);
     const ready = members.filter(u => u.ammo > 0 || u.form === 'C');
     const atk = ready.reduce((s, u) => s + u.atk, 0);
     const def = members.reduce((s, u) => s + u.def, 0);
@@ -2882,102 +3399,229 @@
     const vis = members.length ? Math.max.apply(null, members.map(u => u.vis)) : 0;
     const direct = members.length ? Math.max.apply(null, members.map(u => u.direct)) : 0;
     const indirect = members.length ? Math.max.apply(null, members.map(u => u.indirect)) : 0;
-    return { members, ready, atk, def, mob, vis, direct, indirect, size: members.length };
+    const posKeys = new Set(members.map(u => hkey(u.q, u.r)));
+    const anchor = members.length ? { q: members[0].q, r: members[0].r } : { q: c.q, r: c.r };
+    let acted = false, individual = null;
+    for (const u of members) {
+      for (const o of u.orders) {
+        if (o.clusterId === c.id) acted = true;
+        else if (!individual) individual = u.name;
+      }
+    }
+    return {
+      members, ready, atk, def, mob, vis, direct, indirect, size: members.length,
+      anchor, coLocated: members.length > 0 && posKeys.size === 1, dispersed: posKeys.size,
+      acted, individual
+    };
+  }
+  function clusterSync(game, c) {
+    if (!c) return null;
+    const st = clusterStats(game, c);
+    if (st.size) { c.q = st.anchor.q; c.r = st.anchor.r; }
+    return st;
+  }
+  /** 集群指令的统一阻断原因（无阻断返回 null）；kind: move | fire | defend */
+  function clusterBlockReason(game, c, kind) {
+    if (!c) return '集群不存在';
+    const st = clusterStats(game, c);
+    if (st.size < K.CLUSTER_MIN_UNITS) return '集群有效成员不足 ' + K.CLUSTER_MIN_UNITS + ' 个，已失效';
+    if (st.acted) return '本回合已执行过集群指令';
+    if (st.individual) return st.individual + ' 本回合已单独下令，下回合再协同';
+    const heavy = st.members.find(u => ewStatus(game, u).tier === 'heavy');
+    if (heavy && kind !== 'check') return heavy.name + ' 遭受电子重度压制，无法随集群行动';
+    if (kind === 'fire' && !st.coLocated) return '成员尚未集结到同一格：请先用「集群机动」集结';
+    return null;
+  }
+  function clusterCanAct(game, c, kind) {
+    const st = clusterStats(game, c);
+    const reason = clusterBlockReason(game, c, kind);
+    return reason ? { ok: false, reason: reason, errors: [reason], st: st } : { ok: true, reason: null, errors: [], st: st };
   }
   function createCluster(game, side, unitIds) {
     if (!game.clusters) game.clusters = [];
-    const ids = (unitIds || []).filter(Boolean);
-    if (ids.length < K.CLUSTER_MIN_UNITS) return { ok: false, errors: ['集群至少需要 ' + K.CLUSTER_MIN_UNITS + ' 个单位'] };
-    if (ids.length > K.CLUSTER_MAX_UNITS) return { ok: false, errors: ['集群规模上限 ' + K.CLUSTER_MAX_UNITS + ' 个单位'] };
-    const units = ids.map(id => unitById(game, id));
+    const raw = (unitIds || []).filter(x => x !== undefined && x !== null);
+    if (raw.length !== new Set(raw).size) return { ok: false, errors: ['不能重复编入同一单位'] };
+    if (raw.length < K.CLUSTER_MIN_UNITS) return { ok: false, errors: ['集群至少需要 ' + K.CLUSTER_MIN_UNITS + ' 个单位'] };
+    if (raw.length > K.CLUSTER_MAX_UNITS) return { ok: false, errors: ['集群规模上限 ' + K.CLUSTER_MAX_UNITS + ' 个单位'] };
+    const units = raw.map(id => unitById(game, id));
     for (const u of units) {
       if (!u || !u.alive || u.withdrawn) return { ok: false, errors: ['有单位不可用'] };
       if (u.side !== side) return { ok: false, errors: ['不能把不同阵营的单位编入同一集群'] };
-      if (u.role === 'airbase') return { ok: false, errors: ['空中基地不能编入集群'] };
+      if (u.role === 'airbase' || u.form === 'C') return { ok: false, errors: ['空中基地与火力节点不能编入集群'] };
       if (u.orders.length) return { ok: false, errors: [u.name + ' 本回合已下达指令'] };
       if (game.clusters.some(c => c.unitIds.indexOf(u.id) >= 0)) return { ok: false, errors: [u.name + ' 已在其它集群中'] };
     }
-    const c = { id: 'CL' + (game.nextClusterId++), side: side, unitIds: ids.slice(), q: units[0].q, r: units[0].r };
+    const c = { id: 'CL' + (game.nextClusterId++), side: side, unitIds: raw.slice(), q: units[0].q, r: units[0].r };
     game.clusters.push(c);
+    clusterSync(game, c);
     return { ok: true, cluster: c };
   }
   function clusterById(game, id) { return (game.clusters || []).find(c => c.id === id); }
-  /** 集群机动：全体成员按各自机动值推进到目标（集群取最高行动值）
-   *  v1.24 修复：先全体试算再统一落地——原先任一成员够不到时会留下「半完成移动」，
-   *  且返回值没有 errors，界面取 res.errors[0] 会抛错。 */
-  function clusterMove(game, c, target) {
+  /** 加入集群：单位本回合尚未下令、集群本回合尚未行动且未满员 */
+  function addToCluster(game, clusterId, unitId) {
+    const c = clusterById(game, clusterId);
+    if (!c) return { ok: false, errors: ['集群不存在'] };
     const st = clusterStats(game, c);
-    if (!st.size) return { ok: false, errors: ['集群已无有效单位'] };
+    if (st.size < K.CLUSTER_MIN_UNITS) return { ok: false, errors: ['集群已失效'] };
+    if (st.size >= K.CLUSTER_MAX_UNITS) return { ok: false, errors: ['集群规模上限 ' + K.CLUSTER_MAX_UNITS + ' 个单位'] };
+    if (st.acted) return { ok: false, errors: ['本回合已执行过集群指令，下回合再整编'] };
+    if (st.individual) return { ok: false, errors: [st.individual + ' 本回合已单独下令，下回合再整编'] };
+    const u = unitById(game, unitId);
+    if (!u || !u.alive || u.withdrawn) return { ok: false, errors: ['单位不可用'] };
+    if (u.side !== c.side) return { ok: false, errors: ['不能把不同阵营的单位编入同一集群'] };
+    if (u.role === 'airbase' || u.form === 'C') return { ok: false, errors: ['空中基地与火力节点不能编入集群'] };
+    if (u.orders.length) return { ok: false, errors: [u.name + ' 本回合已下达指令，下回合可加入集群'] };
+    if ((game.clusters || []).some(x => x.unitIds.indexOf(u.id) >= 0)) return { ok: false, errors: [u.name + ' 已在其它集群中'] };
+    c.unitIds.push(u.id);
+    clusterSync(game, c);
+    return { ok: true, cluster: c };
+  }
+  /** 退出集群：本回合未行动时可退出；剩余不足 2 人则集群自动解散 */
+  function leaveCluster(game, clusterId, unitId) {
+    const c = clusterById(game, clusterId);
+    if (!c) return { ok: false, errors: ['集群不存在'] };
+    if (c.unitIds.indexOf(unitId) < 0) return { ok: false, errors: ['该单位不在此集群中'] };
+    const st = clusterStats(game, c);
+    if (st.acted || st.individual) return { ok: false, errors: ['本回合已下令，无法整编（下回合可退出或解散）'] };
+    c.unitIds = c.unitIds.filter(id => id !== unitId);
+    const remaining = clusterStats(game, c).size;
+    if (remaining < K.CLUSTER_MIN_UNITS) {
+      game.clusters = (game.clusters || []).filter(x => x.id !== c.id);
+      return { ok: true, cluster: c, dissolved: true, remaining: remaining };
+    }
+    clusterSync(game, c);
+    return { ok: true, cluster: c, dissolved: false, remaining: remaining };
+  }
+  function disbandCluster(game, clusterId) {
+    const c = clusterById(game, clusterId);
+    if (!c) return { ok: false, errors: ['集群不存在'] };
+    const st = clusterStats(game, c);
+    if (st.acted || st.individual) return { ok: false, errors: ['本回合已下令，无法整编（下回合可解散）'] };
+    game.clusters = (game.clusters || []).filter(x => x.id !== clusterId);
+    return { ok: true, cluster: c };
+  }
+  /** 回合结束清理：移除阵亡成员；有效成员 <2 的集群自动解散（《04》C-4） */
+  function pruneClusters(game, events) {
+    if (!game.clusters || !game.clusters.length) return;
+    const removed = [];
+    for (const c of game.clusters.slice()) {
+      c.unitIds = c.unitIds.filter(id => { const u = unitById(game, id); return !!(u && u.alive && !u.withdrawn); });
+      if (c.unitIds.length < K.CLUSTER_MIN_UNITS) {
+        removed.push(c);
+        if (events) events.push({ type: 'cluster_disbanded', side: c.side, cluster: c.id, text: '集群 ' + c.id + ' 在编单位不足 ' + K.CLUSTER_MIN_UNITS + ' 个，建制撤销' });
+      } else clusterSync(game, c);
+    }
+    if (removed.length) game.clusters = game.clusters.filter(c => removed.indexOf(c) < 0);
+  }
+  /** 集群机动：先为全体成员试算本回合可达路径，全部可行才统一写入 O01 指令（原子性，v1.24/v1.33）。
+   *  不在此处直接移动或扣弹药——统一由回合结算的 doMove 执行一次。 */
+  function clusterMove(game, c, target) {
+    const chk = clusterCanAct(game, c, 'move');
+    if (!chk.ok) return chk;
+    const st = chk.st;
+    if (!target || !game.map.cells.has(hkey(target.q, target.r))) return { ok: false, errors: ['目标格不在地图内'] };
     const plans = [];
     for (const u of st.members) {
-      const path = findPath(game.map, u, target, u.mob, moveIsFlat(u, false));
+      const budget = ewMoveBudget(game, u);
+      const path = findPath(game.map, u, target, budget, moveIsFlat(u, false));
       if (!path || !path.length) {
-        return { ok: false, errors: [u.name + ' 无法机动到 (' + target.q + ',' + target.r + ')：请先把成员集结到集群机动范围内'] };
+        return { ok: false, errors: [u.name + ' 无法机动到 (' + target.q + ',' + target.r + ')：剩余 ' + budget + ' MP，请分步集结或先靠近目标'] };
       }
-      plans.push({ u, path });
+      plans.push({ u: u, path: path });
     }
-    const moved = [];
     for (const p of plans) {
-      const u = p.u;
-      u.q = target.q; u.r = target.r;
-      u.stance = 'moving';
-      u.exposed = false;
-      u.ammo = Math.max(0, u.ammo - pathCost(game.map, p.path, moveIsFlat(u, false)) * K.AMMO_MOVE_PER_MP);
-      u.orders = [{ unitId: u.id, side: u.side, order: 'O01', path: p.path }];
-      moved.push({ u, path: p.path });
+      p.u.orders = [{ unitId: p.u.id, side: p.u.side, order: 'O01', path: p.path, clusterId: c.id, clusterMove: true }];
     }
-    c.q = target.q; c.r = target.r;
-    const events = [];
-    events.push({ type: 'cluster_move', side: c.side, cluster: c.id, text: '集群（' + st.size + ' 个单位，合力 ' + st.atk + '）机动至 (' + target.q + ',' + target.r + ')', key: true });
-    return { ok: true, events, moved };
+    return {
+      ok: true, queued: true, moved: plans,
+      events: [{ type: 'cluster_move_ordered', side: c.side, cluster: c.id, to: { q: target.q, r: target.r }, text: '集群 ' + c.id + '（' + st.size + ' 个单位）受领机动任务，目标 (' + target.q + ',' + target.r + ')' }]
+    };
   }
-  /** 集群攻击：合力对单一目标判 1 次命中（成员各自消耗弹药） */
+  /** 集群打击：校验视野/射程/情报后，仅写入成员的 O03 集群指令；
+   *  真正合力判 1 次命中在 resolveClusterAttack() 中执行一次（修复重复结算与可无限连点）。 */
   function clusterAttack(game, c, targetId) {
-    const st = clusterStats(game, c);
+    const chk = clusterCanAct(game, c, 'fire');
+    if (!chk.ok) return chk;
+    const st = chk.st;
     const t = unitById(game, targetId);
-    if (!st.size) return { ok: false, errors: ['集群已无有效单位'] };
-    if (!t || !t.alive) return { ok: false, errors: ['目标无效'] };
+    if (!t || !t.alive || t.withdrawn) return { ok: false, errors: ['目标无效'] };
+    if (t.side === c.side) return { ok: false, errors: ['不能攻击友军'] };
+    if (intelOf(game, c.side, t.id) < 2) return { ok: false, errors: ['目标情报不足（需 ≥2 才能锁定）'] };
+    const dist = hdist(st.anchor, t);
+    const canDirect = st.direct > 0 && dist <= st.direct && hasLOS(game.map, st.anchor, t);
+    const canIndirect = st.indirect > 0 && dist <= st.indirect;
+    const kind = canDirect ? 'direct' : (canIndirect ? 'indirect' : null);
+    if (!kind) {
+      const why = (st.direct > 0 && dist <= st.direct && !canDirect) ? '无视线，无法直瞄' : '超出射程';
+      return { ok: false, errors: ['集群' + why + '（直瞄 ' + st.direct + ' / 曲射 ' + st.indirect + '）'] };
+    }
+    const shooters = st.members.filter(u => u.ammo > 0);
+    if (!shooters.length) return { ok: false, errors: ['集群成员弹尽'] };
+    for (const u of st.members) {
+      u.orders = [{ unitId: u.id, side: u.side, order: 'O03', targetId: t.id, mode: kind, clusterId: c.id, clusterAttack: true }];
+    }
+    return {
+      ok: true, queued: true, mode: kind,
+      events: [{ type: 'cluster_attack_ordered', side: c.side, cluster: c.id, target: t.id, mode: kind, text: '集群 ' + c.id + ' 锁定目标 ' + t.name + '，准备' + (kind === 'direct' ? '直瞄射击' : '曲射打击') }]
+    };
+  }
+  /** 集群打击结算：整队合力只判 1 次命中，成员各自扣除弹药（只在 resolveTurn 中调用一次） */
+  function resolveClusterAttack(game, c, o, events) {
+    const st = clusterStats(game, c);
+    const t = unitById(game, o.targetId);
+    if (!st.size || !st.coLocated) {
+      events.push({ type: 'noop', side: c.side, cluster: c.id, reason: 'cluster_not_ready', text: '集群 ' + c.id + ' 尚未完成集结，打击任务取消' });
+      return;
+    }
+    if (!t || !t.alive || t.withdrawn) {
+      events.push({ type: 'noop', side: c.side, cluster: c.id, reason: 'target_gone', text: '集群 ' + c.id + ' 预定目标已被消灭，打击任务取消' });
+      return;
+    }
+    const kind = o.mode === 'indirect' ? 'indirect' : 'direct';
+    const shooters = st.members.filter(u => u.ammo > 0);
+    if (!shooters.length) {
+      events.push({ type: 'noop', side: c.side, cluster: c.id, reason: 'no_ammo', text: '集群 ' + c.id + ' 弹药耗尽，无法实施打击' });
+      return;
+    }
+    for (const u of shooters) u.ammo = Math.max(0, u.ammo - AMMO_COST[kind === 'direct' ? 'direct' : 'indirect']);
     const shooter = {
       id: 'CLS' + c.id, proto: { weapon: 'standard', air: false }, side: c.side, name: '集群',
-      q: c.q, r: c.r, atk: st.atk, def: st.def, mob: st.mob, vis: st.vis,
+      q: st.anchor.q, r: st.anchor.r, atk: shooters.reduce((s, u) => s + u.atk, 0), def: st.def, mob: st.mob, vis: st.vis,
       direct: st.direct, indirect: st.indirect, ammo: 100, ammoMax: 100,
       tier: 4, morale: 70, dmgAcc: 0, stance: 'still', form: 'B', alive: true, kills: 0,
       assault: st.members.some(u => u.proto.assault)
     };
-    const kind = (st.direct > 0 && hdist(c, t) <= st.direct) ? 'direct' : (st.indirect > 0 && hdist(c, t) <= st.indirect ? 'indirect' : null);
-    if (!kind) return { ok: false, errors: ['集群超出射程（直瞄 ' + st.direct + ' / 曲射 ' + st.indirect + '）'] };
-    // 成员各自消耗弹药
-    const shooters = st.members.filter(u => u.ammo > 0);
-    if (!shooters.length) return { ok: false, errors: ['集群成员弹尽'] };
-    for (const u of shooters) {
-      u.ammo = Math.max(0, u.ammo - AMMO_COST[kind === 'direct' ? 'direct' : 'indirect']);
-      u.orders = [{ unitId: u.id, side: u.side, order: 'O03', targetId: t.id, mode: kind }];
-    }
-    shooter.atk = shooters.reduce((s, u) => s + u.atk, 0);
-    const events = [];
     const calc = computeShot(game, shooter, t, kind);
     const roll = game.rng.next();
     const hit = roll < calc.H;
     const damage = hit ? calc.ED * (0.85 + game.rng.next() * 0.30) : 0;
+    const tier0 = t.tier;
     if (hit) applyDamage(game, t, damage, shooter, events, 'cluster');
-    events.push({ type: 'cluster_attack', side: c.side, cluster: c.id, target: t.id, hit: hit, damage: Math.round(damage * 10) / 10, H: calc.H, from: { q: c.q, r: c.r }, to: { q: t.q, r: t.r }, kind: kind, text: '集群（合力 ' + shooter.atk + '）对 ' + t.name + (hit ? ' 命中，伤害 ' + Math.round(damage * 10) / 10 : ' 未命中（期望 ' + calc.H + '）'), key: true });
-    return { ok: true, events, hit, damage, calc };
+    const g = hitGrade(t, hit, tier0);
+    events.push({
+      type: 'cluster_attack', side: c.side, cluster: c.id, target: t.id, targetName: t.name, hit: hit, damage: Math.round(damage * 10) / 10, H: calc.H,
+      from: { q: st.anchor.q, r: st.anchor.r }, to: { q: t.q, r: t.r }, kind: kind,
+      tierLoss: g.tierLoss, killed: g.killed, grade: g.grade,
+      text: '集群对 ' + t.name + ' 实施合力打击：' + g.label, key: true
+    });
   }
-  /** 集群区域防御：全体成员进入区域防御 */
+  /** 集群防御：全体成员写入 O15 指令（由回合结算统一生效）；整队只收 1 CP */
   function clusterDefend(game, c, radius) {
-    const st = clusterStats(game, c);
-    if (!st.size) return { ok: false, errors: ['集群已无有效单位'] };
+    const chk = clusterCanAct(game, c, 'defend');
+    if (!chk.ok) return chk;
     if (!Number.isInteger(radius) || radius < 1 || radius > K.ZONE_DEF_MAX_RADIUS) {
-      return { ok: false, errors: ['区域防御半径须为 1~' + K.ZONE_DEF_MAX_RADIUS + ' 的整数'] };
+      return { ok: false, errors: ['防御半径须为 1~' + K.ZONE_DEF_MAX_RADIUS + ' 的整数'] };
     }
-    const events = [];
-    for (const u of st.members) {
-      u.stance = 'defend';
-      u.defendRadius = radius;
-      u.orders = [{ unitId: u.id, side: u.side, order: 'O15', radius: radius }];
-    }
-    events.push({ type: 'cluster_defend', side: c.side, cluster: c.id, radius: radius, text: '集群（' + st.size + ' 个单位）建立半径 ' + radius + ' hex 的区域防御', key: true });
-    return { ok: true, events };
+    const cpNeed = ORDERS.O15.cp;
+    if (cpPool(game, c.side) - cpSpent(game, c.side) < cpNeed) return { ok: false, errors: ['指挥点不足（集群防御需 ' + cpNeed + ' CP）'] };
+    const st = chk.st;
+    st.members.forEach((u, i) => {
+      u.orders = [{ unitId: u.id, side: u.side, order: 'O15', radius: radius, clusterId: c.id, clusterLead: i === 0 }];
+    });
+    return {
+      ok: true, queued: true, radius: radius,
+      events: [{ type: 'cluster_defend_ordered', side: c.side, cluster: c.id, radius: radius, text: '集群 ' + c.id + '（' + st.size + ' 个单位）受领防御任务，拟在半径 ' + radius + ' 格地域构筑防御' }]
+    };
   }
 
   /** 补员阶段：空中维度计时（《03》§18.2.4 / §18.6） */
@@ -3009,7 +3653,7 @@
       const who = sup.holder === 'A' ? factionOf(game, 'A').name : sup.holder === 'B' ? factionOf(game, 'B').name : null;
       events.push({
         type: 'air_superiority_state', side: sup.holder === 'none' ? null : sup.holder, A: sup.A, B: sup.B, contested: sup.contested,
-        text: who ? (who + ' 掌握制空权（' + sup.A + ' : ' + sup.B + '），对方地面单位暴露')
+        text: who ? (who + ' 掌握制空权（' + sup.A + ' : ' + sup.B + '），对方地面部队位置持续暴露')
           : ('制空权争夺中（' + sup.A + ' : ' + sup.B + '）'), key: true
       });
     }
@@ -3020,13 +3664,13 @@
       if (u.suppressedTurns > 0) {
         u.suppressedTurns--;
         if (u.suppressedTurns === 0) {
-          events.push({ type: 'ad_unsuppressed', side: u.side, unit: u.id, text: '　└ ' + u.name + ' 结束电子压制，恢复拦截' });
+          events.push({ type: 'ad_unsuppressed', side: u.side, unit: u.id, text: u.name + ' 解除电子压制，恢复防空拦截能力' });
         }
       }
       if (u.adDegradedTurns > 0) {
         u.adDegradedTurns--;
         if (u.adDegradedTurns === 0) {
-          events.push({ type: 'ad_recovered', side: u.side, unit: u.id, text: '　└ ' + u.name + ' 防空覆盖恢复（护航反制效果结束）' });
+          events.push({ type: 'ad_recovered', side: u.side, unit: u.id, text: u.name + ' 防空覆盖范围恢复，护航反制效果结束' });
         }
       }
     }
@@ -3039,10 +3683,10 @@
         for (const f of formationsOf(game, base.side, base.id)) {
           if (f.state === 'lost') continue;
           f.state = 'lost'; f.stranded = false;
-          events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, reason: 'base_lost', text: '　└ ' + f.name + ' 返航无门可归，因基地被毁而损失', key: true });
+          events.push({ type: 'air_formation_lost', side: base.side, unit: base.id, formation: f.id, reason: 'base_lost', text: f.name + ' 因基地被毁无法返航，全数损失', key: true });
         }
       } else {
-        events.push({ type: 'air_formation_stranded', side: base.side, unit: base.id, left: b.pendingLoss, text: '　└ ' + base.name + ' 已毁，在外编队还剩 ' + b.pendingLoss + ' 回合返航', key: true });
+        events.push({ type: 'air_formation_stranded', side: base.side, unit: base.id, left: b.pendingLoss, text: base.name + ' 已被摧毁，在外航空兵编队剩余 ' + b.pendingLoss + ' 回合返航窗口', key: true });
       }
     }
     for (const base of game.units.filter(u => u.role === 'airbase' && u.alive && u.airBase)) {
@@ -3054,22 +3698,50 @@
       if (b.fuel <= 0) b.state = 'fuel_empty';
       else if (b.state === 'fuel_empty') b.state = 'active';
       const mine = formationsOf(game, base.side, base.id);
-      // 预警机滞空计时（v1.29）：制空时间耗尽 → 返场补充，期间不提供探测/指挥
+      // 预警机滞空计时与机组轮换（v1.29 / v1.34）：
+      //   当班机组滞空耗尽 → 若有多机组且有休整完毕的备份机组，则无缝换班（状态保持 ready，探测/指挥不空窗）；
+      //   无可用备份机组时才返场补充（exhausted，期间不提供探测/指挥）。
       for (const f of mine) {
         if (!f.awacs || !f.aew) continue;
+        const crews = f.awacsCrews || 1;
+        // 非当班机组休整倒计时（每回合恢复 1，归零即可接替）
+        if (crews > 1 && f.awacsRest) {
+          for (let i = 0; i < f.awacsRest.length; i++) {
+            if (i === (f.awacsCrew || 0)) continue;
+            if (f.awacsRest[i] > 0) f.awacsRest[i]--;
+          }
+        }
         if (f.state === 'ready') {
           f.awacsTurnsLeft = (f.awacsTurnsLeft || 0) - 1;
           if (f.awacsTurnsLeft <= 0) {
-            f.awacsTurnsLeft = 0;
-            f.state = 'exhausted';
-            f.maintTurnsLeft = K.AIR.maintenanceTurns;
-            events.push({ type: 'awacs_exhausted', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 滞空时间耗尽，返场补充（' + K.AIR.maintenanceTurns + ' 回合）', key: true });
+            const cur = f.awacsCrew || 0;
+            let nextCrew = -1;
+            if (crews > 1) {
+              for (let i = 0; i < crews; i++) {
+                if (i === cur) continue;
+                if (((f.awacsRest || [])[i] || 0) <= 0) { nextCrew = i; break; }
+              }
+            }
+            if (nextCrew >= 0) {
+              if (!f.awacsRest || f.awacsRest.length < crews) f.awacsRest = new Array(crews).fill(0);
+              f.awacsRest[cur] = f.aew.shiftRest || 1;       // 当班机组转入休整
+              f.awacsCrew = nextCrew;
+              f.awacsTurnsLeft = f.aew.endurance;
+              f.awacsRotations = (f.awacsRotations || 0) + 1;
+              events.push({ type: 'awacs_rotation', side: base.side, unit: base.id, formation: f.id, crew: nextCrew, crews: crews, text: base.name + ' 的 ' + f.name + ' 实施机组轮换：第 ' + (nextCrew + 1) + '/' + crews + ' 机组接替值班，滞空警戒延续 ' + f.aew.endurance + ' 回合，预警指挥不中断', key: true });
+            } else {
+              f.awacsTurnsLeft = 0;
+              f.state = 'exhausted';
+              f.maintTurnsLeft = K.AIR.maintenanceTurns;
+              events.push({ type: 'awacs_exhausted', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 滞空时间耗尽，返场休整补充 ' + K.AIR.maintenanceTurns + ' 回合', key: true });
+            }
           }
         } else if (f.state === 'exhausted') {
           f.maintTurnsLeft--;
           if (f.maintTurnsLeft <= 0) {
             f.state = 'ready'; f.awacsTurnsLeft = f.aew.endurance; f.sortiesLeft = f.sorties; f.threatFlag = false; f.maintTurnsLeft = 0;
-            events.push({ type: 'awacs_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 补充完毕，重新进入警戒空域', key: true });
+            f.awacsCrew = 0; f.awacsRest = new Array(crews).fill(0);
+            events.push({ type: 'awacs_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 完成补充整备，重新进入警戒空域', key: true });
           }
         }
       }
@@ -3079,7 +3751,7 @@
           f.maintTurnsLeft--;
           if (f.maintTurnsLeft <= 0) {
             f.state = 'ready'; f.sortiesLeft = f.sorties; f.threatFlag = false; f.maintTurnsLeft = 0;
-            events.push({ type: 'air_formation_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 维护完成，恢复可用' });
+            events.push({ type: 'air_formation_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 的 ' + f.name + ' 维护整备完成，恢复战备状态' });
           }
         }
       }
@@ -3091,7 +3763,7 @@
         const alive = mine.filter(x => x.state !== 'lost').length;
         if (alive < b.capacityFormations && maint.length < b.maintenanceSlots) {
           f.state = 'ready'; f.sortiesLeft = f.sorties; f.threatFlag = false; f.maintTurnsLeft = 0;
-          events.push({ type: 'air_formation_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 补充新编队：' + f.name + ' 恢复可用' });
+          events.push({ type: 'air_formation_ready', side: base.side, unit: base.id, formation: f.id, text: base.name + ' 补充重建 ' + f.name + '，恢复战备状态' });
         }
       }
     }
@@ -3103,7 +3775,7 @@
       const fac = factionOf(game, u.side);
       const ew = K.EW_FORCE[fac.id] || { power: 0, radius: 0 };
       if (!ew.power) {
-        events.push({ type: 'noop', side: u.side, unit: u.id, reason: 'no_ew_capability', text: u.name + ' 无电子战能力，电磁压制无效' });
+        events.push({ type: 'noop', side: u.side, unit: u.id, reason: 'no_ew_capability', text: u.name + ' 不具备电子战能力，电磁压制未能实施' });
         return;
       }
       const tag = tagsOf(game, u.side).ew;
@@ -3116,11 +3788,12 @@
         kind: 'temp', sourceId: u.id, name: u.name, turns: dur
       });
       events.push({
-        type: 'ew', side: u.side, unit: u.id, text: '在 (' + at.q + ',' + at.r + ') 展开电子压制区（强度 ' + ew.power + '，半径 ' + ew.radius + ' hex，持续 ' + dur + ' 回合）', key: true
+        type: 'ew', side: u.side, unit: u.id, text: u.name + ' 在 (' + at.q + ',' + at.r + ') 地域展开区域电子压制，覆盖半径 ' + ew.radius + ' 格，持续 ' + dur + ' 回合', key: true
       });
     } else if (o.sub === 'FOCUS') {
       game.focus = { side: u.side, targetId: o.targetId, until: game.turn + 1 };
-      events.push({ type: 'c2', side: u.side, text: '下达集火指令', key: true });
+      const focT = unitById(game, o.targetId);
+      events.push({ type: 'c2', side: u.side, unit: u.id, target: o.targetId, text: '下达集火指令：集中火力打击 ' + (focT ? focT.name : '指定目标'), key: true });
     }
   }
   function doFire(game, u, o, events) {
@@ -3128,26 +3801,28 @@
     if (!t || !t.alive) return;
     // 节点打后撤后，敌方的打击落在旧坐标 → NO_OP(target_moved)（《03》§19.2.4 ④）
     if (t.form === 'C' && o.targetPos && (t.q !== o.targetPos.q || t.r !== o.targetPos.r)) {
-      events.push({ type: 'noop', side: u.side, unit: u.id, reason: 'target_moved', text: u.name + ' 的打击落空：目标已转移（target_moved）' });
+      events.push({ type: 'noop', side: u.side, unit: u.id, reason: 'target_moved', text: u.name + ' 火力打击落空：原目标已转移阵地' });
       return;
     }
     const kind = o.mode === 'indirect' ? 'indirect' : 'direct';
     // 火力节点部署（《10》§6.1）
     if (u.proto.deploy > 0 && u.deployLeft > 0) {
-      events.push({ type: 'fire_deploying', side: u.side, unit: u.id, text: u.name + ' 尚未完成部署，无法开火' });
+      events.push({ type: 'fire_deploying', side: u.side, unit: u.id, text: u.name + ' 尚未完成阵地展开，无法实施射击' });
       return;
     }
     const cost = kind === 'direct' ? ((u.proto.weapon === 'atgm') ? AMMO_COST.ap : AMMO_COST.direct) : AMMO_COST.indirect;
     // 空中突击 / 蛙跳单位自带弹药，不依赖补给车队（v1.20）
     if (!isAirAssaultUnit(u)) {
       if (u.ammo < cost) {
-        events.push({ type: 'fire_noammo', side: u.side, unit: u.id, text: u.name + ' 弹药不足' });
+        events.push({ type: 'fire_noammo', side: u.side, unit: u.id, text: u.name + ' 弹药不足，无法实施射击' });
         return;
       }
       u.ammo -= cost;
     }
     const shot = rollShot(game, u, t, kind);
-    events.push({ type: 'fire', side: u.side, unit: u.id, target: t.id, kind, hit: shot.hit, damage: shot.damage, H: shot.calc.H, ED: shot.calc.ED, intel: shot.calc.intelLv, from: { q: u.q, r: u.r }, to: { q: t.q, r: t.r }, weapon: u.proto.weapon || 'standard', airTarget: !!t.proto.air, text: u.name + ' 对 ' + t.name + ' ' + (kind === 'direct' ? '直瞄' : '曲射') + '：' + (shot.hit ? '命中，预期伤害 ' + shot.damage : '未命中（期望命中 ' + shot.calc.H + '）') });
+    const tier0 = t.tier;
+    const fireEv = { type: 'fire', side: u.side, unit: u.id, target: t.id, targetName: t.name, kind, hit: shot.hit, damage: shot.damage, H: shot.calc.H, ED: shot.calc.ED, intel: shot.calc.intelLv, from: { q: u.q, r: u.r }, to: { q: t.q, r: t.r }, weapon: u.proto.weapon || 'standard', airTarget: !!t.proto.air, text: '' };
+    events.push(fireEv);
     if (shot.hit) {
       applyDamage(game, t, shot.damage, u, events, kind === 'direct' ? 'direct' : 'indirect');
       t.morale = clamp(t.morale + K.MORALE_HIT, 0, 100);
@@ -3164,28 +3839,15 @@
         if (hdist(f, t) <= 3) f.morale = clamp(f.morale + K.MORALE_ENEMY_NEAR, 0, 100);
       }
     }
+    const fg = hitGrade(t, shot.hit, tier0);
+    fireEv.tierLoss = fg.tierLoss; fireEv.killed = fg.killed; fireEv.grade = fg.grade;
+    fireEv.text = u.name + ' 对 ' + t.name + ' 实施' + (kind === 'direct' ? '直瞄射击' : '曲射打击') + '：' + fg.label;
     // 火力节点：开火后暴露（《10》§6.1）
     if (u.proto.art) { u.exposed = true; u.heat++; }
     // 集火加成
     if (game.focus && game.focus.side === u.side && game.focus.targetId === t.id && game.focus.until >= game.turn) {
-      events.push({ type: 'focus', side: u.side, text: '集火命中', key: true });
+      events.push({ type: 'focus', side: u.side, text: '集火指令生效：' + t.name + ' 遭集中打击', key: true });
     }
-  }
-  function doRecon(game, u, o, events) {
-    let found = 0;
-    for (const step of o.path) {
-      const radius = 2;
-      for (const h of hrings(step, radius)) {
-        const e = unitAt(game, h.q, h.r);
-        if (!e || e.side === u.side) continue;
-        const before = intelOf(game, u.side, e.id);
-        const after = Math.min(3, before + 1);
-        if (after > before) { setIntel(game, u.side, e.id, after); found++; }
-      }
-    }
-    u.stance = 'still';
-    events.push({ type: 'recon', side: u.side, unit: u.id, found, text: u.name + ' 执行侦察，' + (found ? '提升 ' + found + ' 个目标的情报等级' : '未发现新目标') });
-    if (found > 0) events[events.length - 1].key = true;
   }
   function doEngineer(game, u, o, events) {
     const t = o.targetId ? unitById(game, o.targetId) : null;
@@ -3195,7 +3857,7 @@
     if (cell && !cell.fortified) {
       cell.fortified = true;
       cell.terrain = 'T06';
-      events.push({ type: 'engineer', side: u.side, unit: u.id, text: u.name + ' 在 ' + t.name + ' 所在格构筑掩体' });
+      events.push({ type: 'engineer', side: u.side, unit: u.id, text: u.name + ' 在 ' + t.name + ' 所在阵地构筑工事掩体' });
     }
   }
   function doResupply(game, u, o, events) {
@@ -3203,11 +3865,11 @@
     if (!t || !t.alive) return;
     const dist = hdist(u, t);
     if (dist > UNITS.U15.supplyRadius) {
-      events.push({ type: 'resupply_fail', side: u.side, unit: u.id, text: '目标超出补给半径' });
+      events.push({ type: 'resupply_fail', side: u.side, unit: u.id, text: u.name + ' 无法为 ' + t.name + ' 补给：目标超出后勤补给半径' });
       return;
     }
     t.ammo = Math.min(t.ammoMax, t.ammo + 30);
-    events.push({ type: 'resupply', side: u.side, unit: u.id, target: t.id, text: u.name + ' 为 ' + t.name + ' 补充弹药' });
+    events.push({ type: 'resupply', side: u.side, unit: u.id, target: t.id, text: u.name + ' 为 ' + t.name + ' 实施弹药补给' });
   }
   function doMove(game, u, o, events) {
     if (!o.path || !o.path.length) return;
@@ -3221,7 +3883,7 @@
     // 指挥所移动：本回合指挥链中断（下回合自动恢复，《04》§9，v1.27）
     if (u.uid === 'U14') {
       u.movedThisTurn = true;
-      events.push({ type: 'cmdchain_broken', side: u.side, unit: u.id, text: u.name + ' 移动，本回合指挥链中断（下回合自动恢复）', key: true });
+      events.push({ type: 'cmdchain_broken', side: u.side, unit: u.id, text: u.name + ' 转移指挥位置，本回合指挥链中断，下回合自动恢复', key: true });
     }
     // 蛙跳 / 空降：不吃机动值与弹药（自带弹药，脱离补给链）
     const cost = jumper ? 0 : pathCost(game.map, o.path, moveIsFlat(u, forced));
@@ -3235,13 +3897,13 @@
         if (TERRAIN[c.terrain].mp >= 3) { c.road = true; opened.push(step); }
       }
       if (opened.length) {
-        events.push({ type: 'road_open', side: u.side, unit: u.id, count: opened.length, text: u.name + ' 沿途开路 ' + opened.length + ' 处复杂地形（此后该处移动力按 1 计）', key: true });
+        events.push({ type: 'road_open', side: u.side, unit: u.id, count: opened.length, text: u.name + ' 沿途开辟通路 ' + opened.length + ' 处，复杂地形通行条件改善', key: true });
       }
     }
     if (jumper) {
       events.push({
         type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: o.path.slice(),
-        text: u.name + (u.proto.airdrop ? ' 空降' : ' 蛙跳') + '至 (' + last.q + ',' + last.r + ')'
+        text: u.name + (u.proto.airdrop ? ' 实施空降' : ' 实施蛙跳机动') + '，抵达 (' + last.q + ',' + last.r + ')'
       });
       return;
     }
@@ -3251,20 +3913,15 @@
       events.push({
         type: 'force_move', side: u.side, unit: u.id, to: { q: last.q, r: last.r },
         from: from, path: o.path.slice(),
-        text: u.name + ' 强行军至 (' + last.q + ',' + last.r + ')，' + K.FORCE_MOVE_REST + ' 回合整备（本回合不开火）', key: true
+        text: u.name + ' 强行军至 (' + last.q + ',' + last.r + ')，需整备 ' + K.FORCE_MOVE_REST + ' 回合，本回合无法开火', key: true
       });
       return;
     }
-    events.push({ type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: o.path.slice(), text: u.name + ' 机动至 (' + last.q + ',' + last.r + ')' });
+    events.push({ type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: o.path.slice(), text: u.name + ' 机动至 (' + last.q + ',' + last.r + ')，完成阵地转移' });
   }
   function doHold(game, u, o, events) {
     u.stance = 'defend';
-    events.push({ type: 'hold', side: u.side, unit: u.id, text: u.name + ' 进入防御姿态' });
-  }
-  function doWithdraw(game, u, o, events) {
-    u.withdrawn = true;
-    u.alive = false;
-    events.push({ type: 'withdraw', side: u.side, unit: u.id, text: u.name + ' 撤离战场' });
+    events.push({ type: 'hold', side: u.side, unit: u.id, text: u.name + ' 转入防御，就地坚守' });
   }
 
   function supplyPhase(game, events) {
@@ -3288,13 +3945,13 @@
         u.nodeDeployLeft--;
         if (u.nodeDeployLeft <= 0) {
           u.nodeDeployLeft = 0; u.nodeState = 'ready';
-          events.push({ type: 'node_ready', side: u.side, unit: u.id, text: u.name + ' 部署完成，进入战备（可开火）', key: true });
+          events.push({ type: 'node_ready', side: u.side, unit: u.id, text: u.name + ' 火力节点部署完成，转入战备值班，具备打击条件', key: true });
         }
       } else if (u.nodeState === 'empty' || u.nodeState === 'reloading') {
         u.nodeReloadLeft--;
         if (u.nodeReloadLeft <= 0) {
           u.nodeReloadLeft = 0; u.nodeRounds = u.nodeRoundsMax; u.nodeState = 'ready';
-          events.push({ type: 'node_reload', side: u.side, unit: u.id, text: u.name + ' 装填完成（' + u.nodeRoundsMax + ' 发）' });
+          events.push({ type: 'node_reload', side: u.side, unit: u.id, text: u.name + ' 再装填完成，备弹 ' + u.nodeRoundsMax + ' 发' });
         }
       }
     }
@@ -3306,7 +3963,7 @@
       const wasChain = u.chainOk;
       u.chainOk = inCommandChain(game, u);
       if (wasChain && !u.chainOk) {
-        events.push({ type: 'offchain', side: u.side, unit: u.id, text: u.name + ' 脱离指挥链', key: true });
+        events.push({ type: 'offchain', side: u.side, unit: u.id, text: u.name + ' 脱离指挥链，指挥协同中断', key: true });
       }
       if (!u.chainOk) {
         // 指挥链加速（《03》§20.2.4）：通信卫星覆盖区内的脱链士气惩罚减半（实现口径，V0.5-D）
@@ -3319,7 +3976,7 @@
       else if (u.morale < 85) { u.morale = clamp(u.morale + K.MORALE_NATURAL, 0, 100); }
       if (u.morale <= 0) {
         u.alive = false;
-        events.push({ type: 'rout', side: u.side, unit: u.id, name: u.name, text: u.name + ' 士气崩溃，溃退', key: true });
+        events.push({ type: 'rout', side: u.side, unit: u.id, name: u.name, text: u.name + ' 士气崩溃，部队溃散', key: true });
       }
     }
     if (game.ewEffect) {
@@ -3356,7 +4013,7 @@
       else if (occB > occA) vp.owner = 'B';
       // 占位相等时：已有归属则保持，未占领则保持无主
       if (prev !== vp.owner) {
-        events.push({ type: 'vp', vp: vp.id, owner: vp.owner, text: '控制点 ' + vp.id + ' 归属 ' + (vp.owner === 'A' ? '玩家' : vp.owner === 'B' ? '敌方' : '无') });
+        events.push({ type: 'vp', vp: vp.id, owner: vp.owner, text: '第 ' + String(vp.id).replace(/^VP/, '') + ' 号控制点' + (vp.owner === 'A' ? '被我方夺占' : vp.owner === 'B' ? '被敌方夺占' : '解除控制，转为无主') });
       }
     }
   }
@@ -3521,6 +4178,11 @@
     for (const u of myUnits) {
       if (u.role === 'airbase') { aiAirOrders(game, u, orders, skill); continue; }
       if (u.form === 'C') { aiNodeOrders(game, u, orders, randW, skill); continue; }
+      // 战略火箭军支援（v1.35）：中国 AI 的指挥所在可用时呼叫齐射（与玩家共用同一校验与扣减）
+      if (u.uid === K.ROCKET_SUPPORT.callerUid && rocketHasSupport(game, side)) {
+        const rsOrder = aiRocketSupportOrder(game, u, skill, cpLeft);
+        if (rsOrder) { orders.push(rsOrder); cpLeft = Math.max(0, cpLeft - K.ROCKET_SUPPORT.cpCost); continue; }
+      }
       // v1.27 电子战单位（电子对抗营/连）：把覆盖推到战线，并对敌群实施区域电子压制
       if (u.proto.ewCarrier) {
         aiEwUnitOrders(game, u, orders, skill, cpLeft);
@@ -3539,12 +4201,6 @@
           const path = randomWalk(game, u);
           if (path) orders.push({ unitId: u.id, order: 'O01', path });
         }
-        continue;
-      }
-      // 撤退判断
-      const wm = K.AI_WITHDRAW_MORALE[diff];
-      if (wm !== null && u.morale < wm && u.uid !== 'U14' && u.uid !== 'U15') {
-        orders.push({ unitId: u.id, order: 'O10' });
         continue;
       }
       // 可见敌人：情报门槛随难度变化（决策质量轴，《04》§12.2）
@@ -3573,7 +4229,7 @@
       if (bestShot) {
         if (u.proto.deploy > 0 && u.deployLeft > 0) {
           // 未完成部署 → 机动找位或原地
-          orders.push({ unitId: u.id, order: 'O02' });
+          orders.push({ unitId: u.id, order: 'O02', auto: true });
         } else {
           orders.push({ unitId: u.id, order: 'O03', targetId: bestShot.e.id, mode: bestShot.kind });
           if (u.proto.art) {
@@ -3585,16 +4241,9 @@
       }
       // 1.5) 据守 vs 推进（v1.17）：站在本方据点上的单位，**敌方逼近时迎敌**，否则据守
       //     （控制点采用「占领即锁定」，不据守就会被敌方重新夺回，《04》§10.3）
-      if (heldVp && !contact.length) { orders.push({ unitId: u.id, order: 'O02' }); continue; }
-      // 2) 侦察单位 → 探索未知区域（主动侦察意愿随难度变化；已有敌情时让位给接敌）
-      //    察打一体无人机（role 'drone'）同样承担前沿侦察职能，否则拥有无人机的阵营会失去眼睛
-      if (!contact.length && (u.proto.role === 'recon' || u.proto.role === 'uav' || u.proto.role === 'drone') && game.rng.next() < skill.reconRate) {
-        const path = explore(game, u);
-        if (path) {
-          orders.push({ unitId: u.id, order: 'O04', path });
-          continue;
-        }
-      }
+      if (heldVp && !contact.length) { orders.push({ unitId: u.id, order: 'O02', auto: true }); continue; }
+      // 2) 侦察已改为自动（v1.33）：侦察单位直接按常规逻辑接敌 / 向前推进，
+      //    不再消耗主动指令或 CP；情报扫描由 autoReconPhase() 在结算开始时统一执行。
       // 3) 向最近已知敌人机动
       if (known.length) {
         let nearest = known[0];
@@ -3614,9 +4263,37 @@
         if (mo) { orders.push(mo); continue; }
       }
       // 5) 原地防御
-      orders.push({ unitId: u.id, order: 'O02' });
+      orders.push({ unitId: u.id, order: 'O02', auto: true });
     }
     return orders;
+  }
+
+  /** 战略火箭军支援的 AI 决策（v1.35）：按难度精度链纪律选已侦察敌群中价值最高的目标区 */
+  function aiRocketSupportOrder(game, hq, skill, cpLeft) {
+    const rs = K.ROCKET_SUPPORT;
+    const side = hq.side, foe = side === 'A' ? 'B' : 'A';
+    if (cpLeft < rs.cpCost) return null;
+    const st = rocketState(game, side);
+    if (st.left <= 0 || game.turn < (st.readyTurn || 0)) return null;
+    if (!commandChainState(game, side).up) return null;
+    if (ewStatus(game, hq).tier === 'heavy') return null;      // 重度电子压制无法下达主动指令
+    const minChain = K.CHAIN_RANK[(skill && skill.nodeMinChain) || 'unconfirmed_coord'] || 0;
+    const known = aliveUnits(game, foe).filter(e => !e.proto.air && intelOf(game, side, e.id) >= rs.reconIntel);
+    if (!known.length) return null;
+    let best = null, bestScore = -1;
+    for (const e of known) {
+      const targetHex = { q: e.q, r: e.r };
+      const chain = rocketChainState(game, side, targetHex);
+      if ((K.CHAIN_RANK[chain] || 0) < minChain) continue;
+      const r = rocketRadius(chain);
+      // 价值：区内已侦察目标数量与坚韧度（优先高价值集群），已确认坐标加权
+      const inArea = known.filter(x => hdist(x, targetHex) <= r);
+      const value = inArea.reduce((s, x) => s + (100 + x.def * 2 + (intelOf(game, side, x.id) >= rs.minIntel ? 80 : 0)), 0);
+      const score = (chain === 'confirmed' ? 1000 : 400) + value - hdist(hq, targetHex);
+      if (score > bestScore) { bestScore = score; best = targetHex; }
+    }
+    if (!best) return null;
+    return { unitId: hq.id, order: 'O16', targetHex: best };
   }
 
   /** 电子战单位的 AI 行为（v1.27，《04》§16.17）
@@ -3637,7 +4314,7 @@
         inVis.forEach(e => { cq += e.q; cr += e.r; });
         const center = { q: Math.round(cq / inVis.length), r: Math.round(cr / inVis.length) };
         const target = hdist(u, center) <= vr ? center : { q: inVis[0].q, r: inVis[0].r };
-        orders.push({ unitId: u.id, order: 'O06', sub: 'EW', targetHex: target });
+        orders.push({ unitId: u.id, order: 'O06', sub: 'EW', targetHex: target, auto: true });
         return;
       }
     }
@@ -3649,7 +4326,7 @@
         if (mo) { orders.push(mo); return; }
       }
     }
-    orders.push({ unitId: u.id, order: 'O02' });
+    orders.push({ unitId: u.id, order: 'O02', auto: true });
   }
 
   /** 空中基地的 AI 行为（v1.32）：与玩家共用同一套「任务 + 目标 + 突防方式」推荐 */
@@ -3689,7 +4366,7 @@
 
   /** 火力节点的 AI 行为（《03》§19.3 指挥阶段 → §19.2.5 打后撤） */
   function aiNodeOrders(game, u, orders, randW, skill) {
-    if (u.nodeState !== 'ready') { orders.push({ unitId: u.id, order: 'O02' }); return; }
+    if (u.nodeState !== 'ready') { orders.push({ unitId: u.id, order: 'O02', auto: true }); return; }
     const foe = u.side === 'A' ? 'B' : 'A';
     const minChain = K.CHAIN_RANK[(skill && skill.nodeMinChain) || 'no_recon'] || 0;
     let best = null, bestScore = -1;
@@ -3702,7 +4379,7 @@
       const score = (chain === 'confirmed' ? 1000 : chain === 'unconfirmed_coord' ? 400 : 100) - hdist(u, e);
       if (score > bestScore) { bestScore = score; best = { e, chain }; }
     }
-    if (!best) { orders.push({ unitId: u.id, order: 'O02' }); return; }
+    if (!best) { orders.push({ unitId: u.id, order: 'O02', auto: true }); return; }
     const targetHex = { q: best.e.q, r: best.e.r };
     const order = { unitId: u.id, order: 'O12', targetHex: targetHex };
     const path = nodeDisengagePath(game, u, targetHex);
@@ -3772,18 +4449,6 @@
     }
     return null;
   }
-  function explore(game, u) {
-    // 朝地图中未探明区域移动
-    const candidates = [];
-    for (const c of game.map.cells.values()) {
-      const d = hdist(u, c);
-      if (d > 0 && d <= u.mob + 2) candidates.push(c);
-    }
-    if (!candidates.length) return null;
-    const target = candidates[Math.floor(game.rng.next() * candidates.length)];
-    return findPath(game.map, u, target, u.mob);
-  }
-
   /* =========================================================================
    * 13. 游戏生命周期
    * ====================================================================== */
@@ -3828,6 +4493,11 @@
       nextSpaceCardId: 1,
       spaceProgramIntel: { A: 0, B: 0 },   // 对敌方天基计划的探测等级
       asatCharges: { A: K.SPACE.asatCharges, B: K.SPACE.asatCharges },
+      // 战略火箭军支援（v1.35）：{ left 剩余次数, max 上限, readyTurn 恢复可用的回合号, used 已呼叫, lastTarget 最近目标 }
+      rocketSupport: {
+        A: { left: K.ROCKET_SUPPORT.charges, max: K.ROCKET_SUPPORT.charges, readyTurn: 0, used: 0, lastTarget: null },
+        B: { left: K.ROCKET_SUPPORT.charges, max: K.ROCKET_SUPPORT.charges, readyTurn: 0, used: 0, lastTarget: null }
+      },
       log: [],
       result: null,
       ewEffect: null,
@@ -3875,12 +4545,136 @@
       if (!u) continue;
       submitOrder(game, o.unitId, o);
     }
+    // 自动托管兜底（v1.33）：双方所有本回合尚未下令的单位统一补齐自动行为，
+    // 保证玩家与 AI 在「待机防御 / 自动筑垒 / 自动补给 / 自动电子压制」上完全对称。
+    for (const side of ['A', 'B']) {
+      for (const o of autoFallbackOrders(game, side)) {
+        if (!unitById(game, o.unitId)) continue;
+        submitOrder(game, o.unitId, o);
+      }
+    }
     game.phase = 'resolve';
     const turnNo = game.turn;          // 结算前回合号：resolveTurn 内部会自增 game.turn
     const res = resolveTurn(game);
     game.log.push({ turn: turnNo, events: res.events });
     game.phase = game.result ? 'debrief' : 'command';
     return res;
+  }
+
+  /* =========================================================================
+   * 13b. 战情通报（v1.36）：将回合事件整理为规范的军语通报
+   * ====================================================================== */
+  const BRIEF_GROUPS = [
+    { id: 'fire', name: '火力打击', types: ['fire', 'focus', 'cluster_attack', 'cluster_attack_ordered', 'node_fire', 'node_hit', 'node_noop', 'node_degraded', 'node_fire_blocked', 'node_disengage', 'node_disengage_failed', 'node_stuck', 'node_exposed', 'fire_deploying', 'fire_noammo', 'noop'] },
+    { id: 'rocket', name: '战略火箭军支援', types: ['rocket_support', 'rocket_hit', 'rocket_summary', 'rocket_exposed', 'rocket_noop', 'rocket_degraded', 'rocket_support_blocked'] },
+    { id: 'air', name: '空军作战', types: ['air_sortie', 'air_noop', 'air_superiority', 'air_escort', 'air_intercepted', 'air_formation_lost', 'air_formation_stranded', 'air_combat', 'air_recon', 'air_sead', 'air_ew', 'air_hit', 'strategic_strike', 'air_maint_start', 'air_formation_ready', 'awacs_rotation', 'awacs_exhausted', 'awacs_ready'] },
+    { id: 'space', name: '天基支援与反导', types: ['space_pass', 'space_mda_warning', 'ad_mda_warn', 'space_intercept', 'space_restore', 'space_jam', 'space_reanchor', 'asat_fail'] },
+    { id: 'ew', name: '电子对抗', types: ['ew', 'ad_unsuppressed', 'ad_recovered'] },
+    { id: 'c2', name: '指挥与协同', types: ['c2', 'cmdchain_broken', 'offchain'] },
+    { id: 'moves', name: '机动与部署', types: ['move', 'force_move', 'cluster_move', 'cluster_move_ordered', 'cluster_defend_ordered', 'zone_defend', 'hold', 'node_ready', 'node_reload', 'cluster_disbanded'] },
+    { id: 'recon', name: '侦察与情报', types: ['recon', 'intel'] },
+    { id: 'support', name: '工程与后勤', types: ['engineer', 'resupply', 'resupply_fail', 'road_open'] },
+    { id: 'control', name: '战场控制', types: ['interdiction', 'interdiction_run', 'interdiction_hit', 'air_superiority_state'] },
+    { id: 'loss', name: '战损与士气', types: ['destroyed', 'node_destroyed', 'air_base_lost', 'interdiction_lost', 'rout'] },
+    { id: 'other', name: '其他行动', types: [] }
+  ];
+  function briefGroupOf(e) {
+    if (e.type === 'noop' && e.reason === 'no_ew_capability') return 'ew';
+    for (const g of BRIEF_GROUPS) if (g.types.indexOf(e.type) >= 0) return g.id;
+    return 'other';
+  }
+  function briefEvSide(game, e) {
+    if (e.side === 'A' || e.side === 'B') return e.side;
+    const uid = (e.unit !== undefined && e.unit !== null) ? e.unit : e.target;
+    if (uid !== undefined && uid !== null) {
+      const u = unitById(game, uid);
+      if (u) return u.side;
+    }
+    return null;
+  }
+  /** 战情通报（v1.36）：战况综述 + 敌我行动与战果分组 + 战损统计 + 态势评估 */
+  function buildTurnBriefing(game, events) {
+    const evs = (events || []).filter(e => e && e.text);
+    const fa = factionOf(game, 'A').name, fb = factionOf(game, 'B').name;
+    const buckets = { A: new Map(), B: new Map() };
+    const neutralMap = new Map();
+    for (const e of evs) {
+      if (e.type === 'intel' || e.type === 'tier_down' || e.type === 'hold') continue;
+      const gid = briefGroupOf(e);
+      const side = briefEvSide(game, e);
+      const map = side ? buckets[side] : neutralMap;
+      if (!map.has(gid)) map.set(gid, []);
+      map.get(gid).push({ text: e.text, key: !!e.key, type: e.type });
+    }
+    const pack = (map) => {
+      const out = [];
+      for (const g of BRIEF_GROUPS) {
+        const items = map.get(g.id);
+        if (items && items.length) out.push({ id: g.id, name: g.name, items: items });
+      }
+      return out;
+    };
+    const tally = (side) => {
+      const foe = side === 'A' ? 'B' : 'A';
+      let hits = 0, heavy = 0, light = 0;
+      const kills = [], losses = [];
+      for (const e of evs) {
+        if (e.hit === true && briefEvSide(game, e) === side) {
+          hits++;
+          if (!e.killed && e.tierLoss >= 2) heavy++;
+          else if (!e.killed && e.tierLoss === 1) light++;
+        }
+        if ((e.type === 'destroyed' || e.type === 'node_destroyed') && e.side === foe) kills.push(e.name || '不明目标');
+        if ((e.type === 'destroyed' || e.type === 'node_destroyed' || e.type === 'rout') && e.side === side) losses.push(e.name || '不明单位');
+      }
+      return { hits: hits, heavy: heavy, light: light, kills: kills, losses: losses };
+    };
+    const ta = tally('A'), tb = tally('B');
+    const vps = game.scenario.vps || [];
+    const vpA = vps.filter(v => v.owner === 'A').length;
+    const vpB = vps.filter(v => v.owner === 'B').length;
+    const vpNone = vps.length - vpA - vpB;
+    const vpChanges = evs.filter(e => e.type === 'vp').map(e => e.text);
+    const aliveA = aliveUnits(game, 'A').filter(u => u.role !== 'airbase' && u.form !== 'C').length;
+    const aliveB = aliveUnits(game, 'B').filter(u => u.role !== 'airbase' && u.form !== 'C').length;
+    const sup = Array.isArray(game.formations) ? airSuperiority(game) : { holder: 'none', contested: false, A: 0, B: 0 };
+    let airTxt;
+    if (sup.holder === 'A') airTxt = '我方掌握制空权（' + sup.A + ' : ' + sup.B + '）';
+    else if (sup.holder === 'B') airTxt = '敌方掌握制空权（' + sup.A + ' : ' + sup.B + '）';
+    else if (sup.contested) airTxt = '双方制空权争夺中（' + sup.A + ' : ' + sup.B + '）';
+    else airTxt = '双方均未取得制空权';
+    const summary = [];
+    summary.push('控制点：我方控制 ' + vpA + ' 处，敌方控制 ' + vpB + ' 处，未占领 ' + vpNone + ' 处。' + (vpChanges.length ? '本回合控制权变更：' + vpChanges.join('；') + '。' : '本回合控制点归属未发生变化。'));
+    summary.push('兵力对比：我军在编作战单位 ' + aliveA + ' 个，敌军在编作战单位 ' + aliveB + ' 个。');
+    summary.push('战果概览：我军命中 ' + ta.hits + ' 次，击毁敌方 ' + ta.kills.length + ' 个目标；敌军命中 ' + tb.hits + ' 次，击毁我方 ' + tb.losses.length + ' 个目标。');
+    summary.push('制空权：' + airTxt + '。');
+    const assess = [];
+    if (ta.kills.length === 0 && tb.kills.length === 0) {
+      assess.push(vpChanges.length ? '本回合双方未发生实质交火，战场态势变化主要体现为控制点争夺。' : '本回合双方以机动、侦察与部署为主，未发生直接交火，战场态势总体平稳。');
+    } else if (ta.kills.length > tb.kills.length) {
+      assess.push('本回合我军战果优于敌方，战场主动权在我。');
+    } else if (ta.kills.length < tb.kills.length) {
+      assess.push('本回合我军损失大于战果，战场态势趋于被动。');
+    } else {
+      assess.push('本回合双方战损相当，战场态势保持均势。');
+    }
+    if (vpA > vpB) assess.push('控制点我军占优（' + vpA + ' : ' + vpB + '），应巩固已占地域并保持攻势。');
+    else if (vpA < vpB) assess.push('控制点我军落后（' + vpA + ' : ' + vpB + '），须加快夺控节奏、扭转被动局面。');
+    else assess.push('控制点双方持平（' + vpA + ' : ' + vpB + '），后续应围绕关键控制点展开争夺。');
+    if (sup.holder === 'A') assess.push('我军掌握制空权，有利于地面部队机动与火力发扬。');
+    else if (sup.holder === 'B') assess.push('敌方掌握制空权，我军地面部队位置易暴露，需加强防空反制。');
+    else if (sup.contested) assess.push('制空权尚在争夺，双方空中行动均受制约。');
+    return {
+      turn: game.roundsPlayed,
+      title: '第 ' + game.roundsPlayed + ' 回合战情通报',
+      faction: { ours: fa, theirs: fb },
+      summary: summary,
+      ours: { side: 'A', faction: fa, title: '我军行动与战果', groups: pack(buckets.A) },
+      theirs: { side: 'B', faction: fb, title: '敌军行动与战果', groups: pack(buckets.B) },
+      neutral: pack(neutralMap),
+      stats: { ours: ta, theirs: tb },
+      assessment: assess.join('')
+    };
   }
 
   /* =========================================================================
@@ -3905,7 +4699,7 @@
         const fires = entry.events.filter(e => e.type === 'fire' && e.hit && e.damage >= 40);
         for (const f of fires) {
           if (keyNodes.length >= 5) break;
-          keyNodes.push({ turn: entry.turn, side: f.side, text: f.text + '（高损耗）' });
+          keyNodes.push({ turn: entry.turn, side: f.side, text: f.text + '（重点战果）' });
         }
       }
     }
@@ -3950,13 +4744,27 @@
    * 形态 D：天基能力卡（《03》§20）
    * ====================================================================== */
 
+  // 天基能力中文名（v1.34：界面与战报统一显示，避免只看到英文代号）
+  const SPACE_CAP_NAME = {
+    IMAGING: '成像侦察卫星', SAR: '合成孔径雷达卫星', COMMS: '通信中继卫星',
+    MDA: '导弹预警卫星', SPACE_INTERCEPT: '天基拦截器'
+  };
+  function spaceCapName(cid) { return SPACE_CAP_NAME[cid] || cid; }
+  /** 该方是否享有全域天基体系（v1.34：卫星数量多、体系完整的大国 → 全域覆盖 + 强抗干扰） */
+  function spaceIsGlobal(game, side) {
+    const fac = FACTIONS[side === 'A' ? game.playerFaction : game.aiFaction];
+    return !!(fac && K.SPACE.globalPowers.indexOf(fac.id) >= 0);
+  }
   /** 能力卡不是单位：无 ATK/DEF/MP/士气/弹药，不能被常规火力打击 */
   function makeSpaceCard(game, side, capabilityId, orbitBand, anchor) {
+    const isGlobal = spaceIsGlobal(game, side);
     return {
       id: 'SC' + (game.nextSpaceCardId++),
       side, capabilityId, orbitBand,
       anchor: { q: anchor.q, r: anchor.r },
       coverageRadius: K.SPACE.coverageRadius,
+      global: isGlobal,           // 全域覆盖（v1.34）：任意格均视为在覆盖范围内
+      jamResist: isGlobal ? K.SPACE.jamResist : 0,  // 强抗干扰（v1.34）：瘫痪时长折减
       revisitTurns: K.SPACE.revisitTurns[orbitBand],
       lastPassRound: 0,
       state: 'active',            // active | idle | jammed
@@ -3983,7 +4791,8 @@
   function spaceCardsOf(game, side) { return game.spaceCards.filter(c => c.side === side); }
   function spaceCardById(game, id) { return game.spaceCards.find(c => c.id === id); }
   function cardActive(c) { return c && c.state !== 'jammed'; }
-  function cardCovers(c, hex) { return cardActive(c) && hdist(c.anchor, hex) <= c.coverageRadius; }
+  /** 覆盖判定：全域卡（中美）覆盖全图任意格；其余按锚点半径 coverageRadius 判定 */
+  function cardCovers(c, hex) { return cardActive(c) && (!!c.global || hdist(c.anchor, hex) <= c.coverageRadius); }
   /** 某区域内己方是否存在生效的某类能力卡 */
   function hasCardCovering(game, side, capabilityId, hex) {
     return spaceCardsOf(game, side).some(c => c.capabilityId === capabilityId && cardCovers(c, hex));
@@ -3999,7 +4808,7 @@
         let boosted = 0;
         if (c.capabilityId === 'IMAGING' || c.capabilityId === 'SAR') {
           for (const e of aliveUnits(game, foe)) {
-            if (hdist(c.anchor, e) > c.coverageRadius) continue;
+            if (!cardCovers(c, e)) continue;      // 全域卡覆盖全图任意目标
             const before = intelOf(game, c.side, e.id);
             // SAR 无视隐蔽上限；IMAGING 受地形隐蔽上限约束
             const cap = c.capabilityId === 'SAR' ? 3 : (isConcealedTerrain(game, e) ? 2 : 3);
@@ -4010,23 +4819,32 @@
         if (c.capabilityId === 'SPACE_INTERCEPT' && c.interceptCharges < K.SPACE.interceptCharges) {
           c.interceptCharges = Math.min(K.SPACE.interceptCharges, c.interceptCharges + 1);
         }
+        const capId = c.capabilityId;
+        const capTag = spaceCapName(capId) + (c.global ? '（全域覆盖）' : '');
+        let spText;
+        if (capId === 'IMAGING' || capId === 'SAR') spText = capTag + '过顶侦照' + (boosted ? '，更新 ' + boosted + ' 个敌方目标情报' : '，未发现新增目标');
+        else if (capId === 'COMMS') spText = capTag + '过顶中继，通信保障正常';
+        else if (capId === 'MDA') spText = capTag + '过顶警戒，导弹预警值班正常';
+        else spText = capTag + '过顶值班，拦截单元待命';
         events.push({
-          type: 'space_pass', side: c.side, card: c.id, capabilityId: c.capabilityId,
+          type: 'space_pass', side: c.side, card: c.id, capabilityId: capId, global: !!c.global,
           intelBoosted: boosted,
-          text: c.capabilityId + ' 过顶' + (boosted ? '，' + boosted + ' 个目标情报 +1' : '（无新增确认）')
+          text: spText
         });
       }
     }
   }
 
-  /** 补员阶段：瘫痪倒计时递减与恢复（《03》§20.2.7） */
+  /** 补员阶段：瘫痪倒计时递减与恢复（《03》§20.2.7）
+   *  v1.34：当回合刚被反卫命中的卡不参与当回合递减，保证「瘫痪 N 回合」= 完整 N 个回合失效 */
   function spaceJamPhase(game, events) {
     for (const c of game.spaceCards) {
       if (c.state !== 'jammed') continue;
+      if (c.jammedAt === game.turn) continue;
       c.jamTurnsLeft--;
       if (c.jamTurnsLeft <= 0) {
-        c.state = 'active'; c.jamTurnsLeft = 0; c.jammerId = null;
-        events.push({ type: 'space_restore', side: c.side, card: c.id, capabilityId: c.capabilityId, text: c.capabilityId + ' 恢复，重新计时重访', key: true });
+        c.state = 'active'; c.jamTurnsLeft = 0; c.jammerId = null; c.jammedAt = null;
+        events.push({ type: 'space_restore', side: c.side, card: c.id, capabilityId: c.capabilityId, text: spaceCapName(c.capabilityId) + ' 解除干扰，恢复运行，重新计算重访周期', key: true });
       }
     }
   }
@@ -4039,22 +4857,27 @@
       if (!c) return;
       const from = { q: c.anchor.q, r: c.anchor.r };
       c.anchor = { q: o.anchorHex.q, r: o.anchorHex.r };
-      events.push({ type: 'space_reanchor', side: c.side, card: c.id, from: from, to: c.anchor, text: '　└ ' + c.capabilityId + ' 覆盖锚点迁移至 (' + c.anchor.q + ',' + c.anchor.r + ')', key: true });
+      events.push({ type: 'space_reanchor', side: c.side, card: c.id, from: from, to: c.anchor, text: spaceCapName(c.capabilityId) + ' 覆盖中心调整至 (' + c.anchor.q + ',' + c.anchor.r + ')', key: true });
     }
   }
 
-  /** 反卫星瘫痪（《03》§20.2.7） */
+  /** 反卫星瘫痪（《03》§20.2.7；v1.34：全域体系具强抗干扰，瘫痪时长按 jamResist 折减，至少 1 回合） */
   function doASAT(game, node, o, events) {
     const target = spaceCardById(game, o.targetCardId);
-    if (!target) { events.push({ type: 'asat_fail', side: node.side, text: '反卫目标不存在' }); return; }
+    if (!target) { events.push({ type: 'asat_fail', side: node.side, text: '反卫星打击未果：预定目标不存在' }); return; }
+    const resist = target.jamResist || 0;
+    const duration = Math.max(1, Math.ceil(K.SPACE.jamDurationTurns * (1 - resist)));
     target.state = 'jammed';
-    target.jamTurnsLeft = K.SPACE.jamDurationTurns;
+    target.jamTurnsLeft = duration;
+    target.jammedAt = game.turn;
     target.jammerId = node.id;
     node.nodeExposure = 'located';          // 使用反卫武器后自身暴露（《10》§4.2 第 2 条）
     game.asatCharges[node.side] = Math.max(0, (game.asatCharges[node.side] || 0) - 1);
     events.push({
       type: 'space_jam', side: node.side, card: target.id, capabilityId: target.capabilityId, by: node.id,
-      text: '　└ ' + node.name + ' 对 ' + target.capabilityId + ' 实施反卫打击，该能力瘫痪 ' + K.SPACE.jamDurationTurns + ' 回合', key: true
+      duration: duration, resisted: resist > 0,
+      text: node.name + ' 对对方' + spaceCapName(target.capabilityId) + '实施反卫星打击，该能力瘫痪 ' + duration + ' 回合' +
+        (resist > 0 ? '，敌方天基抗干扰能力强，瘫痪时长已缩减' : ''), key: true
     });
   }
 
@@ -4069,7 +4892,7 @@
     createMap, cellAt, terrainAt, cellTerrainId,
     // game
     createGame, startBattle, endCommandPhase, submitOrder, clearOrders, legalOrders, validateOrder,
-    cpPool, cpSpent, inCommandChain, supplyPhase, score, checkEnd, buildReport,
+    cpPool, cpSpent, inCommandChain, supplyPhase, score, checkEnd, buildReport, buildTurnBriefing, hitGrade, BRIEF_GROUPS,
     // 电子战模式与指挥链（《04》§16.17 / §9，v1.27）
     ewZones, ewStatus, ewMoveBudget, commandChainState, EW_TIER_LABEL,
     // 预警机（《04》§16.18，v1.29）
@@ -4085,11 +4908,16 @@
     airProfile, airRadius, airZoneName, isDroneUnit, moveIsFlat,
     // 五机型空军与半自动指挥（v1.32）
     airKindOf, airKindInfo, formationMissions, airSuperiority, awacsEscortOf, airPlan, autoAirOrders,
-    // 集群与战场遮断（《04》§16.14~§16.15）
-    createCluster, clusterById, clusterStats, clusterMove, clusterAttack, clusterDefend,
+    // 自动托管（v1.33）
+    isAutoReconUnit, autoReconPath, autoReconPhase, autoFallbackOrders, autoDutyLabel,
+    // 集群与战场遮断（《04》§16.14~§16.15；v1.33 修复成员管理与延迟结算）
+    createCluster, clusterById, clusterStats, clusterMove, clusterAttack, clusterDefend, clusterCanAct, clusterBlockReason,
+    addToCluster, leaveCluster, disbandCluster, pruneClusters, clusterActedThisTurn,
     interdictionAllowed, runInterdictions, readyFormations, airSuperiorityAt, inOwnControlArea, cancelInterdiction,
     spaceCardsOf, spaceCardById, makeSpaceCard, spawnSpaceCards, cardCovers, hasCardCovering,
-    spacePassPhase, spaceJamPhase, doASAT,
+    spacePassPhase, spaceJamPhase, doASAT, SPACE_CAP_NAME, spaceCapName, spaceIsGlobal, spaceCommsShield,
+    // 战略火箭军支援（v1.35）
+    rocketHasSupport, rocketState, rocketSupportStatus, rocketChainState, rocketRadius, rocketMult, rocketLaunchOrigin, rocketPreview,
     CAUSE_LABEL,
     constants: { AMMO_COST }
   };
