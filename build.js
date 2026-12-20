@@ -31,12 +31,45 @@ if (!template.includes('/*__INJECT:game-core.js__*/') || !template.includes('/*_
   process.exit(1);
 }
 
+// 交付压缩：去掉整行注释、块注释行与行首/行尾空白，减小单文件体积（源码保持可读）
+// 仅做行级处理：源码不使用跨行模板字符串与行续接，因此不会改动字符串内容
+function compactJs(code) {
+  const lines = code.split(/\r?\n/);
+  const out = [];
+  let inBlock = false;
+  for (const raw of lines) {
+    let line = raw.trim();
+    if (!line) continue;
+    if (inBlock) {
+      const end = line.indexOf('*/');
+      if (end < 0) continue;
+      line = line.slice(end + 2).trim();
+      inBlock = false;
+      if (!line) continue;
+    }
+    if (line.startsWith('//')) continue;
+    if (line.startsWith('/*')) {
+      const end = line.indexOf('*/', 2);
+      if (end < 0) { inBlock = true; continue; }
+      line = line.slice(end + 2).trim();
+      if (!line) continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+const coreOut = compactJs(core), audioOut = compactJs(audio), uiOut = compactJs(ui);
+// 压缩后的代码再过一遍语法门禁，确保注释 / 空白处理没有破坏语义
+checkSyntax('game-core.js (compact)', coreOut);
+checkSyntax('ui.js (compact)', uiOut);
+checkSyntax('audio.js (compact)', audioOut);
+
 // 仅转义注入代码内部的 </script>，避免提前闭合 script 标签
 const esc = (s) => s.replace(/<\/script>/gi, '<\\/script>');
 let out = template
-  .replace('/*__INJECT:game-core.js__*/', () => esc(core))
-  .replace('/*__INJECT:audio.js__*/', () => esc(audio))
-  .replace('/*__INJECT:ui.js__*/', () => esc(ui));
+  .replace('/*__INJECT:game-core.js__*/', () => esc(coreOut))
+  .replace('/*__INJECT:audio.js__*/', () => esc(audioOut))
+  .replace('/*__INJECT:ui.js__*/', () => esc(uiOut));
 
 if (!fs.existsSync(DIST)) fs.mkdirSync(DIST, { recursive: true });
 const dest = path.join(DIST, 'index.html');
