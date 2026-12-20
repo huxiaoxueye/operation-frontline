@@ -121,36 +121,51 @@ t('七阵营齐备且标签六项', () => {
   });
 });
 
-t('指令表 13 类且类别序号符合结算优先级', () => {
+t('指令表 12 类：手动指令精简，自动指令仅内部使用（v1.35 新增 O16 火箭军支援）', () => {
   const ids = Object.keys(GC.ORDERS);
-  eq(ids.length, 13, '应为 8 条基础指令 + O11 空袭 + O12 节点打击 + O13 天基调度 + O14 战场遮断 + O15 区域防御');
+  eq(ids.length, 12, '应为 O01/O02/O03/O05/O06/O09/O11/O12/O13/O14/O15/O16 共 12 类');
+  eq(GC.ORDERS.O04, undefined, 'O04 侦察已自动化并移除');
+  eq(GC.ORDERS.O10, undefined, 'O10 撤退已移除');
   eq(GC.ORDERS.O06.cat, 1, 'C2 应为第 1 优先级');
   eq(GC.ORDERS.O03.cat, 2, '火力应为第 2 优先级');
   eq(GC.ORDERS.O12.cat, 2, '火力节点打击应与火力同级');
   eq(GC.ORDERS.O14.cat, 1, '战场遮断属指挥控制类');
   eq(GC.ORDERS.O01.cat, 5);
   eq(GC.ORDERS.O02.cat, 6);
-  eq(GC.ORDERS.O15.cat, 6, '区域防御与防御同级');
+  eq(GC.ORDERS.O15.cat, 6, '防御与自动防御同级');
   eq(GC.ORDERS.O03.cp, 0, '普通火力不消耗 CP');
-  eq(GC.ORDERS.O04.cp, 1, '侦察消耗 1 CP');
-  eq(GC.ORDERS.O15.cp, 1, '区域防御消耗 1 CP');
+  eq(GC.ORDERS.O15.name, '防御', 'O15 为唯一手动防御指令');
+  eq(GC.ORDERS.O15.cp, 1, '防御消耗 1 CP（整队 1CP）');
+  eq(GC.ORDERS.O02.autoOnly, true, 'O02 自动防御仅内部使用');
+  eq(GC.ORDERS.O02.cp, 0, '自动防御免费');
+  eq(GC.ORDERS.O05.autoOnly, true, 'O05 自动筑垒仅内部使用');
+  eq(GC.ORDERS.O06.autoOnly, true, 'O06 自动电子压制仅内部使用');
+  eq(GC.ORDERS.O09.autoOnly, true, 'O09 自动补给仅内部使用');
+  eq(GC.ORDERS.O06.cp, 1, '自动电子压制 1 CP');
+  eq(GC.ORDERS.O09.cp, 1, '自动补给 1 CP');
   eq(GC.ORDERS.O12.nodeOnly, true, 'O12 仅限形态 C 节点');
   eq(GC.ORDERS.O11.airOnly, true, 'O11 仅限空中基地');
   eq(GC.ORDERS.O14.airOnly, true, 'O14 仅限空中基地');
+  eq(GC.ORDERS.O16.name, '火箭军支援', 'O16 为战略火箭军支援');
+  eq(GC.ORDERS.O16.cat, 2, '火箭军支援与火力打击同结算优先级');
+  eq(GC.ORDERS.O16.cp, 2, '火箭军支援消耗 2 CP');
+  eq(GC.ORDERS.O16.hqOnly, true, 'O16 仅限指挥所');
 });
 
 t('指令按回合消费：跨回合后可重新下达主动指令', () => {
   const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
   const a = GC.spawnUnit(g, 'U05', 'A', 5, 5);
   const b = GC.spawnUnit(g, 'U01', 'B', 20, 12);
   GC.startBattle(g);
-  ok(GC.submitOrder(g, a.id, { order: 'O02' }).ok, '第 1 回合防御应成功');
+  ok(GC.submitOrder(g, a.id, { order: 'O15', radius: 2 }).ok, '第 1 回合防御应成功');
   let legal = GC.legalOrders(g, a);
-  ok(legal.indexOf('O01') >= 0, '防御为被动指令');
+  ok(legal.length === 0, '本回合已下达指令后不可再下达');
   GC.endCommandPhase(g);
   legal = GC.legalOrders(g, a);
   ok(legal.indexOf('O01') >= 0, '回合结束后应能重新下达机动');
   ok(legal.indexOf('O03') >= 0, '回合结束后应能重新下达火力');
+  ok(legal.indexOf('O15') >= 0, '回合结束后应能重新下达防御');
 });
 
 /* =========================================================================
@@ -305,7 +320,8 @@ t('指挥链自动覆盖全域：远离 HQ 的单位仍在链内（v1.27 口径�
 });
 
 t('指挥所移动当回合指挥链中断：脱链扣 12 士气（通信卫星覆盖区外）', () => {
-  const g = duel();
+  // v1.34：中美通信卫星已全域覆盖，改用标准档（RF）验证「覆盖区外仍扣满 12」
+  const g = duel({ playerFaction: 'RF' });
   const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
   // 找一个既在指挥链外、又在己方通信卫星覆盖区外的格子，
   // 否则形态 D 的「指挥链加速」会把脱链惩罚减半，本用例测的就不是完整扣分了
@@ -350,24 +366,24 @@ t('CP 池 = HQ 数 × 3，且消耗后递减', () => {
   const g = duel();
   GC.spawnUnit(g, 'U14', 'A', 2, 2);
   const rec = GC.spawnUnit(g, 'U03', 'A', 3, 3);
+  GC.startBattle(g);
   eq(GC.cpPool(g, 'A'), 3, '一个 HQ 应提供 3 CP');
   eq(GC.cpSpent(g, 'A'), 0);
-  const path = GC.findPath(g.map, rec, { q: 4, r: 3 }, rec.mob);
-  const r = GC.submitOrder(g, rec.id, { order: 'O04', path: path || [{ q: 4, r: 3 }] });
-  ok(r.ok, '侦察指令应可下达：' + JSON.stringify(r.errors));
-  eq(GC.cpSpent(g, 'A'), 1, '侦察应消耗 1 CP');
+  const r = GC.submitOrder(g, rec.id, { order: 'O15', radius: 2 });
+  ok(r.ok, '防御指令应可下达：' + JSON.stringify(r.errors));
+  eq(GC.cpSpent(g, 'A'), 1, '防御应消耗 1 CP');
 });
 
-t('CP 不足时指令被拒绝（1 HQ = 3 CP，第 4 条侦察被拒）', () => {
+t('CP 不足时指令被拒绝（1 HQ = 3 CP，第 4 条防御被拒）', () => {
   const g = duel();
   GC.spawnUnit(g, 'U14', 'A', 2, 2);
-  const recs = [];
-  for (let i = 0; i < 4; i++) recs.push(GC.spawnUnit(g, 'U03', 'A', 3, 3 + i));
-  const path = [{ q: 4, r: 3 }];
-  ok(GC.submitOrder(g, recs[0].id, { order: 'O04', path }).ok, '第 1 条应成功');
-  ok(GC.submitOrder(g, recs[1].id, { order: 'O04', path }).ok, '第 2 条应成功');
-  ok(GC.submitOrder(g, recs[2].id, { order: 'O04', path }).ok, '第 3 条应成功');
-  const r = GC.submitOrder(g, recs[3].id, { order: 'O04', path });
+  const units = [];
+  for (let i = 0; i < 4; i++) units.push(GC.spawnUnit(g, 'U03', 'A', 3, 3 + i));
+  GC.startBattle(g);
+  ok(GC.submitOrder(g, units[0].id, { order: 'O15', radius: 2 }).ok, '第 1 条应成功');
+  ok(GC.submitOrder(g, units[1].id, { order: 'O15', radius: 2 }).ok, '第 2 条应成功');
+  ok(GC.submitOrder(g, units[2].id, { order: 'O15', radius: 2 }).ok, '第 3 条应成功');
+  const r = GC.submitOrder(g, units[3].id, { order: 'O15', radius: 2 });
   ok(!r.ok, 'CP 用尽后第 4 条应被拒绝');
   ok(r.errors.join('').indexOf('指挥点') >= 0, '错误提示应含"指挥点"：' + r.errors.join('|'));
 });
@@ -441,18 +457,23 @@ t('超射程 / 无视线 / 弹药不足 均被拒绝', () => {
   ok(!r.ok && r.errors.join('').indexOf('弹药') >= 0, '应报弹药错误');
 });
 
-t('每单位每回合仅 1 条主动指令（防御为被动，不占用主动位）', () => {
+t('每单位每回合仅 1 条主动指令（手动防御也占用本回合指令位）', () => {
   const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
   const a = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  const b = GC.spawnUnit(g, 'U05', 'A', 6, 5);
+  GC.startBattle(g);
   const path = GC.findPath(g.map, a, { q: 6, r: 5 }, a.mob);
-  ok(GC.submitOrder(g, a.id, { order: 'O02' }).ok, '防御应可下达');
+  ok(GC.submitOrder(g, a.id, { order: 'O15', radius: 2 }).ok, '防御应可下达');
   let legal = GC.legalOrders(g, a);
-  ok(legal.indexOf('O01') >= 0, '防御为被动指令，不应占用主动位');
-  ok(legal.indexOf('O02') < 0, '防御不可重复下达');
-  ok(GC.submitOrder(g, a.id, { order: 'O01', path }).ok, '机动应可下达');
-  legal = GC.legalOrders(g, a);
+  ok(legal.length === 0, '防御为主动指令，下达后本回合不可再下令');
+  ok(!GC.submitOrder(g, a.id, { order: 'O01', path }).ok, '已下防御后不能再机动');
+  const pathB = GC.findPath(g.map, b, { q: 7, r: 5 }, b.mob);
+  ok(GC.submitOrder(g, b.id, { order: 'O01', path: pathB }).ok, '机动应可下达');
+  legal = GC.legalOrders(g, b);
   ok(legal.indexOf('O01') < 0, '下达机动后不应再能下达机动');
   ok(legal.indexOf('O03') < 0, '下达机动后不应再能下达火力');
+  ok(legal.indexOf('O15') < 0, '下达机动后不应再能下达防御');
 });
 
 /* =========================================================================
@@ -851,14 +872,15 @@ t('打后撤路径在结算时被封锁 → 开火成立，节点留在原地并
   eq(node.nodeExposure, 'located', '未转移 → 阵地保持暴露');
 });
 
-t('节点只能下达 O12 与防御，不可机动', () => {
+t('节点只能下达 O12 与 O13，不可机动 / 防御 / 普通火力', () => {
   const g = duel();
   const node = GC.spawnUnit(g, 'U24', 'A', 5, 5);
   const legal = GC.legalOrders(g, node);
   ok(legal.indexOf('O12') >= 0, '应可下达火力节点打击');
-  ok(legal.indexOf('O02') >= 0, '应可防御');
+  ok(legal.indexOf('O13') >= 0, '应可下达天基调度');
   ok(legal.indexOf('O01') < 0, '节点不可机动');
   ok(legal.indexOf('O03') < 0, '节点不可用普通火力打击');
+  ok(legal.indexOf('O15') < 0, '节点不可下达普通防御');
 });
 
 t('曲射额外命中惩罚 −0.10（《04》§3.3 第 2 条）', () => {
@@ -1226,11 +1248,41 @@ t('反卫星瘫痪：未探测到敌方计划时不得盲反卫；探测后瘫�
   ok(r.ok, '探测后应可反卫：' + JSON.stringify(r.errors));
   GC.endCommandPhase(g);
   eq(enemyCard.state, 'jammed', '目标能力卡应被瘫痪');
-  ok(enemyCard.jamTurnsLeft >= 1, '瘫痪剩余回合应 ≥1');
+  eq(enemyCard.jamTurnsLeft, 2, '标准档能力卡应瘫痪整 2 回合');
   eq(node.nodeExposure, 'located', '使用反卫武器后自身暴露');
   eq(g.asatCharges.A, 0, '反卫次数应被消耗');
   GC.endCommandPhase(g);
-  eq(enemyCard.state, 'active', '瘫痪到期后自动恢复');
+  eq(enemyCard.state, 'jammed', '第 1 回合后仍应瘫痪');
+  eq(enemyCard.jamTurnsLeft, 1, '剩余瘫痪 1 回合');
+  GC.endCommandPhase(g);
+  eq(enemyCard.state, 'active', '瘫痪 2 回合到期后自动恢复');
+});
+
+t('v1.34 强抗干扰：中美能力卡被反卫星打击只瘫痪 1 回合（标准档 2 回合）', () => {
+  function strike(aiFaction) {
+    const g = duel({ playerFaction: 'US', aiFaction: aiFaction });
+    GC.clearUnits(g);
+    const node = GC.spawnUnit(g, 'U25', 'A', 5, 5);
+    node.nodeDeployLeft = 0; node.nodeState = 'ready';
+    const card = GC.spaceCardsOf(g, 'B').find(c => c.capabilityId === 'IMAGING');
+    g.spaceProgramIntel.A = 1;
+    const r = GC.submitOrder(g, node.id, { order: 'O13', sub: 'ASAT', targetCardId: card.id });
+    ok(r.ok, '应可反卫：' + JSON.stringify(r.errors));
+    const res1 = GC.endCommandPhase(g);
+    const jamEv = res1.events.find(e => e.type === 'space_jam');
+    const after1 = { state: card.state, left: card.jamTurnsLeft, resisted: !!(jamEv && jamEv.resisted) };
+    GC.endCommandPhase(g);
+    const after2 = { state: card.state, left: card.jamTurnsLeft };
+    return { after1: after1, after2: after2 };
+  }
+  const cn = strike('CN');
+  ok(cn.after1.resisted, '中美能力卡应触发强抗干扰');
+  eq(cn.after1.left, 1, '中美能力卡只瘫痪 1 回合');
+  eq(cn.after2.state, 'active', '第 2 回合即恢复');
+  const rf = strike('RF');
+  ok(!rf.after1.resisted, '标准档不触发强抗干扰');
+  eq(rf.after1.left, 2, '标准档瘫痪 2 回合');
+  eq(rf.after2.state, 'jammed', '标准档第 2 回合仍在瘫痪');
 });
 
 t('锚点迁移：O13 SET_ANCHOR 改变能力卡覆盖中心', () => {
@@ -1360,7 +1412,7 @@ t('AI 难度确实改变决策质量：情报门槛与目标选择', () => {
   eq(GC.K.AI_SKILL.expert.intelThreshold, 1, '专家低情报即可判断');
   ok(GC.K.AI_SKILL.expert.bestTargetRate > GC.K.AI_SKILL.standard.bestTargetRate, '专家应更常选中最优目标');
   ok(GC.K.AI_SKILL.standard.bestTargetRate > GC.K.AI_SKILL.easy.bestTargetRate, '标准应优于初级');
-  ok(GC.K.AI_SKILL.expert.reconRate > GC.K.AI_SKILL.easy.reconRate, '专家应更勤于侦察');
+  eq(GC.K.AI_SKILL.expert.reconRate, undefined, '侦察已全自动，难度不再使用侦察频率旋钮');
   eq(GC.K.AI_SKILL.expert.nodeMinChain, 'confirmed', '专家要求完整精度链才开火');
   eq(GC.K.AI_SKILL.easy.nodeMinChain, 'no_recon', '初级允许无精度链开火');
 });
@@ -2462,21 +2514,34 @@ t('集群：成员下限 2 / 上限 4，且不能跨阵营', () => {
   ok(GC.createCluster(g, 'A', many.slice(0, 4)).ok, '4 个单位应可组建集群');
 });
 
-t('集群：整体机动后成员同位，集群攻击对敌造成判定', () => {
+t('集群：整体机动延迟到结算执行，集结后打击合力判定一次', () => {
   const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
   const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
   const b = GC.spawnUnit(g, 'U01', 'A', 7, 6);
   const foe = GC.spawnUnit(g, 'U01', 'B', 12, 6);
   GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
   const c = GC.createCluster(g, 'A', [a.id, b.id]).cluster;
   const mv = GC.clusterMove(g, c, { q: 9, r: 6 });
   ok(mv.ok, '集群机动应成功');
-  eq(a.q, 9); eq(a.r, 6);
-  eq(b.q, 9); eq(b.r, 6);
+  eq(a.q, 6, '下令阶段不应立即移动（回合结算时执行）');
+  eq(b.q, 7, '下令阶段不应立即移动（回合结算时执行）');
+  ok(GC.clusterAttack(g, c, foe.id).ok === false, '已下集群机动后同一回合不能再集群打击');
+  const turn1 = GC.endCommandPhase(g);
+  eq(a.q, 9, '结算后成员 A 应到达目标'); eq(a.r, 6);
+  eq(b.q, 9, '结算后成员 B 应到达目标'); eq(b.r, 6);
+  const cs = GC.clusterStats(g, c);
+  eq(cs.coLocated, true, '机动后成员应同位（实时派生）');
+  const ammoA = a.ammo, ammoB = b.ammo, dmgBefore = foe.dmgAcc;
   const atk = GC.clusterAttack(g, c, foe.id);
   ok(atk.ok, '集群攻击应可执行：' + JSON.stringify(atk.errors));
-  ok(atk.hit === true, '固定种子下应命中');
-  ok(foe.dmgAcc > 0, '敌方应累积损伤');
+  eq(foe.dmgAcc, dmgBefore, '下令阶段不应立即造成伤害');
+  const turn2 = GC.endCommandPhase(g);
+  const evs = (turn2.events || []).filter(e => e.type === 'cluster_attack');
+  eq(evs.length, 1, '集群打击每回合只结算一次');
+  ok(a.ammo < ammoA && b.ammo < ammoB, '成员各自扣除一次弹药');
+  if (evs[0].hit) ok(foe.dmgAcc > dmgBefore || !foe.alive, '命中时应造成伤害');
 });
 
 t('v1.24 集群机动：任一成员够不到则整队不动，且必须给出可读错误（不得半完成移动）', () => {
@@ -2583,8 +2648,8 @@ t('v1.27 电子压制：无反制手段 → 完全失去指挥链并丧失行动
   ok(!r1.ok, '重度压制下不得开火：' + JSON.stringify(r1.errors));
   const r2 = GC.submitOrder(g, victim.id, { order: 'O01', path: [{ q: 9, r: 9 }] });
   ok(!r2.ok && r2.errors.join('').indexOf('电子') >= 0, '重度压制下不得机动：' + JSON.stringify(r2.errors));
-  const r3 = GC.submitOrder(g, victim.id, { order: 'O04', path: [{ q: 9, r: 9 }] });
-  ok(!r3.ok, '重度压制下不得侦察');
+  const r3 = GC.submitOrder(g, victim.id, { order: 'O15', radius: 2 });
+  ok(!r3.ok, '重度压制下不得下达防御等主动指令');
   // 侦察能力丧失：视野归零
   eq(GC.effectiveVision(g, victim), 0, '重度压制 → 视野归零');
 });
@@ -2638,9 +2703,10 @@ t('v1.27 指挥链：指挥所移动当回合中断、下回合自动恢复；�
   eq(tank.chainOk, true, '下回合指挥链自动恢复');
   eq(GC.commandChainState(g, 'A').up, true, '下回合指挥链恢复');
   // 指挥所被重度电子压制 → 全链中断
-  const g2 = duel();
+  // （v1.34：中美全域通信卫星具备天基抗干扰保链，此处改用无通信卫星的 IR 验证基础规则）
+  const g2 = duel({ playerFaction: 'IR' });
   const hq2 = GC.spawnUnit(g2, 'U14', 'A', 8, 8);
-  GC.spawnUnit(g2, 'U49', 'B', 9, 8);       // 俄电子对抗连（70）贴近中方指挥所
+  GC.spawnUnit(g2, 'U49', 'B', 9, 8);       // 俄电子对抗连（70）贴近指挥所
   const tank2 = GC.spawnUnit(g2, 'U05', 'A', 12, 8);
   GC.spawnUnit(g2, 'U14', 'A', 2, 2);
   GC.startBattle(g2);
@@ -2649,21 +2715,28 @@ t('v1.27 指挥链：指挥所移动当回合中断、下回合自动恢复；�
   eq(GC.inCommandChain(g2, tank2), false, '全方脱链');
 });
 
-t('v1.27 电子战：O06 电子压制展开临时压制区（v1.28：需指定目标格，限本方视野内）', () => {
+t('v1.33 自动电子压制：O06 仅电子战载体且走自动通道（目标区限本方视野）', () => {
   const g = duel();                       // A = 中（CN）
   GC.spawnUnit(g, 'U14', 'A', 2, 2);      // 指挥所提供 CP
-  const u = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const u = GC.spawnUnit(g, 'U48', 'A', 6, 6);   // 电子对抗营（电子战载体）
+  const tank = GC.spawnUnit(g, 'U05', 'A', 5, 5);
   const foe = GC.spawnUnit(g, 'U01', 'B', 7, 6);
   GC.startBattle(g);
+  // 手动通道不接收 O06
+  const manual = GC.submitOrder(g, u.id, { order: 'O06', sub: 'EW', targetHex: { q: 7, r: 6 } });
+  ok(!manual.ok, 'O06 不应走手动指令通道');
+  // 非载体（即便走自动通道）→ 拒绝
+  const nonCarrier = GC.submitOrder(g, tank.id, { order: 'O06', sub: 'EW', targetHex: { q: 7, r: 6 }, auto: true });
+  ok(!nonCarrier.ok && nonCarrier.errors.join('').indexOf('载体') >= 0, '非电子战载体应被拒绝：' + JSON.stringify(nonCarrier.errors));
   // 未指定目标区 → 拒绝
-  const bad = GC.submitOrder(g, u.id, { order: 'O06', sub: 'EW' });
+  const bad = GC.submitOrder(g, u.id, { order: 'O06', sub: 'EW', auto: true });
   ok(!bad.ok && bad.errors.join('').indexOf('目标区') >= 0, '未指定目标区应被拒绝：' + JSON.stringify(bad.errors));
   // 目标区超出本方视野 → 拒绝
-  const far = GC.submitOrder(g, u.id, { order: 'O06', sub: 'EW', targetHex: { q: 20, r: 12 } });
+  const far = GC.submitOrder(g, u.id, { order: 'O06', sub: 'EW', targetHex: { q: 20, r: 12 }, auto: true });
   ok(!far.ok && far.errors.join('').indexOf('视野') >= 0, '超视野目标区应被拒绝：' + JSON.stringify(far.errors));
   // 视野内目标区 → 通过
-  const r = GC.submitOrder(g, u.id, { order: 'O06', sub: 'EW', targetHex: { q: 7, r: 6 } });
-  ok(r.ok, '视野内目标区的电子压制应可下达：' + JSON.stringify(r.errors));
+  const r = GC.submitOrder(g, u.id, { order: 'O06', sub: 'EW', targetHex: { q: 7, r: 6 }, auto: true });
+  ok(r.ok, '视野内目标区的自动电子压制应可下达：' + JSON.stringify(r.errors));
   GC.endCommandPhase(g);
   const st = GC.ewStatus(g, foe);
   eq(st.suppress, 100, '临时压制区强度应取本方电子战档位（中 100）');
@@ -2743,9 +2816,11 @@ t('v1.27 电子战飞机前推：空中「电子压制」任务在目标区展�
 t('v1.29 预警机：七阵营配备档位与探测/抗干扰/指挥接管/护航反制', () => {
   const A = GC.K.AEW;
   // ① 档位表
-  eq(A.CN.detect, 18, '中美探测半径 18');
+  eq(A.CN.detect, 32, '中美探测半径 32（v1.34 由 18 扩程）');
   eq(A.CN.area, 'global', '中美全域活动（可在对方防空火力外巡逻）');
-  eq(A.CN.endurance, 3, '中研制空时间 3 回合');
+  eq(A.CN.endurance, 6, '中研制空时间 6 回合（v1.34 由 3 增加）');
+  eq(A.CN.crews, 2, '中美双机组轮换');
+  eq(A.CN.shiftRest, 2, '换班机组休整 2 回合');
   eq(A.CN.jam, 0.45, '中美抗干扰 45%（重度压制降为中度，不再瘫痪）');
   eq(A.CN.escort, 'stealth', '中美自带隐身护航机');
   eq(A.CN.sead, 'full', '中美可完全反制敌方防空导弹');
@@ -2770,7 +2845,9 @@ t('v1.29 预警机：七阵营配备档位与探测/抗干扰/指挥接管/护�
   ok(!!fA, '中方应有预警机编队');
   ok(!!fB, '俄方应有预警机编队');
   ok(fA.aew.area === 'global' && fB.aew.area === 'ownControl', '中美全域、俄仅己方控制区');
-  eq(fA.awacsTurnsLeft, 3, '预警机初始滞空回合数');
+  eq(fA.awacsTurnsLeft, 6, '中美预警机初始滞空回合数');
+  eq(fA.awacsCrews, 2, '中美预警机为双机组');
+  eq(fB.awacsCrews, 1, '俄方预警机为单机组');
   // ③ 探测：预警机覆盖范围内的敌方单位自动获得情报
   const foe = GC.spawnUnit(g, 'U05', 'B', baseA.q + 4, baseA.r + 2);
   const before = GC.intelOf(g, 'A', foe.id);
@@ -2779,9 +2856,9 @@ t('v1.29 预警机：七阵营配备档位与探测/抗干扰/指挥接管/护�
   // ④ 抗干扰：被敌方电子战压制时，本方在位预警机折减压制影响
   const g2 = duel({ playerFaction: 'CN', aiFaction: 'RF' });   // A = 中（有预警机），B = 俄（电子对抗连 70）
   GC.spawnAirBase(g2, 'A', 2, 2);                            // 基地远离受压制单位（避免本方电子战飞机形成反制）
-  const covered = GC.spawnUnit(g2, 'U01', 'A', 11, 9);       // 在预警机探测覆盖内
-  const uncovered = GC.spawnUnit(g2, 'U01', 'A', 16, 12);     // 在俄电子战圈内、但在预警机覆盖外
-  GC.spawnUnit(g2, 'U49', 'B', 12, 9);                      // 俄电子对抗连
+  const covered = GC.spawnUnit(g2, 'U01', 'A', 32, 2);       // 在预警机探测覆盖内（距基地 30 ≤ 32）
+  const uncovered = GC.spawnUnit(g2, 'U01', 'A', 35, 2);     // 在俄电子战圈内、但在预警机覆盖外（距基地 33 > 32）
+  GC.spawnUnit(g2, 'U49', 'B', 33, 2);                      // 俄电子对抗连
   GC.startBattle(g2);
   const stB = GC.ewStatus(g2, uncovered);
   eq(stB.tier, 'heavy', '不在预警机覆盖内的单位仍为重度压制');
@@ -2808,12 +2885,18 @@ t('v1.29 预警机：七阵营配备档位与探测/抗干扰/指挥接管/护�
   ok(!!f3b, '俄方应有预警机编队');
   f3b.state = 'exhausted';
   eq(GC.commandChainState(g3, 'A').up, false, '预警机不在位则指挥链中断');
-  // ⑥ 滞空时间耗尽 → 返场补充，期间不提供探测
-  const f3c = GC.formationsOf(g3, 'B', GC.aliveUnits(g3, 'B').filter(u => u.role === 'airbase')[0].id).find(x => x.awacs);
-  eq(f3c.awacsTurnsLeft, 3, '初始滞空 3 回合');
-  for (let i = 0; i < 3; i++) GC.endCommandPhase(g3);
-  eq(f3c.state, 'exhausted', '滞空耗尽后应返场补充');
-  eq(GC.awacsOnStation(g3, 'B').length, 0, '返场补充期间不提供探测');
+  // ⑥ 单机组阵营（俄）：滞空时间耗尽 → 返场补充，期间不提供探测
+  const g4 = duel({ playerFaction: 'IR', aiFaction: 'RF' });
+  GC.clearUnits(g4);
+  GC.spawnAirBase(g4, 'A', 2, 2);
+  const b4 = GC.spawnAirBase(g4, 'B', 25, 12);
+  GC.startBattle(g4);
+  const f3c = GC.formationsOf(g4, 'B', b4.id).find(x => x.awacs);
+  eq(f3c.awacsTurnsLeft, 3, '俄方（单机组）初始滞空 3 回合');
+  ok(GC.awacsOnStation(g4, 'B').length === 1, '俄方预警机初始在位');
+  for (let i = 0; i < 3; i++) GC.endCommandPhase(g4);
+  eq(f3c.state, 'exhausted', '单机组滞空耗尽后应返场补充');
+  eq(GC.awacsOnStation(g4, 'B').length, 0, '返场补充期间不提供探测');
 });
 
 t('v1.29 预警机：护航反制任务压制敌方防空并与之交战', () => {
@@ -2902,14 +2985,20 @@ t('v1.25 战损情报：火力节点损毁同样要带情报字段', () => {
 
 t('v1.25 战损情报：集群打击造成的损失死因为集群打击', () => {
   const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
   const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
-  const b = GC.spawnUnit(g, 'U01', 'A', 7, 6);
-  const foe = GC.spawnUnit(g, 'U01', 'B', 9, 6);
+  const b = GC.spawnUnit(g, 'U01', 'A', 6, 6);
+  const foe = GC.spawnUnit(g, 'U01', 'B', 8, 6);
   GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
   const c = GC.createCluster(g, 'A', [a.id, b.id]).cluster;
   const res = GC.clusterAttack(g, c, foe.id);
-  ok(res.ok, '集群打击应可执行');
-  const d = (res.events || []).find(e => e.type === 'destroyed');
+  ok(res.ok, '集群打击应可执行：' + JSON.stringify(res.errors));
+  const turn = GC.endCommandPhase(g);
+  const evs = turn.events || [];
+  const ca = evs.filter(e => e.type === 'cluster_attack');
+  eq(ca.length, 1, '集群打击在结算时只判定一次');
+  const d = evs.find(e => e.type === 'destroyed' && e.target === foe.id);
   if (d) {
     eq(d.cause, 'cluster', '集群打击的死因应为 cluster');
     eq(d.byName, '集群');
@@ -2919,17 +3008,32 @@ t('v1.25 战损情报：集群打击造成的损失死因为集群打击', () =>
   }
 });
 
-t('集群：区域防御由全体成员执行', () => {
+t('集群：防御由全体成员执行且整队只耗 1 CP（结算时生效）', () => {
   const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
   const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
   const b = GC.spawnUnit(g, 'U01', 'A', 7, 6);
   GC.startBattle(g);
   const c = GC.createCluster(g, 'A', [a.id, b.id]).cluster;
+  const beforeCp = GC.cpSpent(g, 'A');
   const d = GC.clusterDefend(g, c, 2);
-  ok(d.ok, '集群区域防御应成功');
-  eq(a.defendRadius, 2); eq(b.defendRadius, 2);
-  eq(a.stance, 'defend'); eq(b.stance, 'defend');
-  ok(!GC.clusterDefend(g, c, 0).ok, '半径 0 应被拒绝');
+  ok(d.ok, '集群防御应成功：' + JSON.stringify(d.errors));
+  eq(GC.cpSpent(g, 'A') - beforeCp, 1, '整队防御只收 1 CP');
+  eq(a.stance, 'still', '下令阶段不应立即改姿态（回合结算时生效）');
+  eq(a.defendRadius, 0, '下令阶段不应立即写防御半径');
+  GC.endCommandPhase(g);
+  eq(a.defendRadius, 2, '结算后成员 A 防御半径 2');
+  eq(b.defendRadius, 2, '结算后成员 B 防御半径 2');
+  eq(a.stance, 'defend', '结算后成员 A 防御姿态');
+  eq(b.stance, 'defend', '结算后成员 B 防御姿态');
+  // 半径越界拒绝（新局，避免受已下令/已防御状态影响）
+  const g2 = duel();
+  GC.spawnUnit(g2, 'U14', 'A', 2, 2);
+  const x = GC.spawnUnit(g2, 'U05', 'A', 6, 6);
+  const y = GC.spawnUnit(g2, 'U01', 'A', 7, 6);
+  GC.startBattle(g2);
+  const c2 = GC.createCluster(g2, 'A', [x.id, y.id]).cluster;
+  ok(!GC.clusterDefend(g2, c2, 0).ok, '半径 0 应被拒绝');
 });
 
 t('机动事件携带起点与路径（供战斗回放的机动动画使用）', () => {
@@ -3112,6 +3216,731 @@ t('预警机自动值守：自动侦察接触维持 + 护航机自动伴随', ()
   const before = GC.intelOf(g, 'A', foe.id);
   GC.endCommandPhase(g);
   ok(GC.intelOf(g, 'A', foe.id) >= before, '预警机探测范围内的接触应被自动维持（不衰减）');
+});
+
+/* =========================================================================
+ * 17. 集群修复与自动托管（v1.33）
+ * ====================================================================== */
+group('17. 集群修复与自动托管（v1.33）');
+
+t('v1.33 集群：重复单位 / 非作战单位 / 已编入单位均被拒绝，位置实时派生', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const b = GC.spawnUnit(g, 'U01', 'A', 7, 6);
+  const c3 = GC.spawnUnit(g, 'U01', 'A', 8, 6);
+  GC.startBattle(g);
+  ok(!GC.createCluster(g, 'A', [a.id, a.id]).ok, '重复 ID 应被拒绝');
+  const base = GC.spawnAirBase(g, 'A', 10, 10);
+  ok(!GC.createCluster(g, 'A', [base.id, c3.id]).ok, '空中基地不能编入集群');
+  const node = GC.spawnUnit(g, 'U24', 'A', 12, 10);
+  ok(!GC.createCluster(g, 'A', [node.id, c3.id]).ok, '火力节点不能编入集群');
+  const okC = GC.createCluster(g, 'A', [a.id, b.id]);
+  ok(okC.ok, '正常编组应成功');
+  ok(!GC.createCluster(g, 'A', [b.id, c3.id]).ok, '已在集群的单位不能重复编入');
+  eq(GC.clusterStats(g, okC.cluster).anchor.q, 6, '首名成员位置作为锚点');
+  a.q = 9; a.r = 9;
+  const st = GC.clusterStats(g, okC.cluster);
+  eq(st.anchor.q, 9, '集群位置应实时取首名存活成员（非缓存）');
+  eq(st.coLocated, false, '成员分开后应判定为分散');
+  eq(st.dispersed, 2, '分散位置数应为 2');
+});
+
+t('v1.33 集群：加入 / 退出 / 自动解散 / 解散', () => {
+  const g = duel();
+  const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const b = GC.spawnUnit(g, 'U01', 'A', 7, 6);
+  const c = GC.spawnUnit(g, 'U01', 'A', 8, 6);
+  GC.startBattle(g);
+  const cl = GC.createCluster(g, 'A', [a.id, b.id]).cluster;
+  ok(GC.addToCluster(g, cl.id, c.id).ok, '加入集群应成功');
+  eq(GC.clusterStats(g, cl).size, 3, '加入后应为 3 人');
+  const lv = GC.leaveCluster(g, cl.id, c.id);
+  ok(lv.ok && lv.dissolved === false, '3 人退出 1 人后集群仍保留');
+  const lv2 = GC.leaveCluster(g, cl.id, b.id);
+  ok(lv2.ok && lv2.dissolved === true, '剩余 1 人时自动解散');
+  eq((g.clusters || []).length, 0, '解散后集群列表应为空');
+  const cl2 = GC.createCluster(g, 'A', [a.id, c.id]).cluster;
+  ok(GC.disbandCluster(g, cl2.id).ok, '解散集群应成功');
+  eq((g.clusters || []).length, 0, '集群列表应清空');
+});
+
+t('v1.33 集群：分散不可打击、不能打友军 / 低情报、每回合限 1 次集群指令', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const b = GC.spawnUnit(g, 'U01', 'A', 7, 6);
+  const friend = GC.spawnUnit(g, 'U01', 'A', 8, 6);
+  const foe = GC.spawnUnit(g, 'U01', 'B', 9, 6);
+  const low = GC.spawnUnit(g, 'U01', 'B', 11, 6);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  GC.setIntel(g, 'A', low.id, 1);
+  const cl = GC.createCluster(g, 'A', [a.id, b.id]).cluster;
+  let r = GC.clusterAttack(g, cl, foe.id);
+  ok(!r.ok && r.errors.join('').indexOf('同一格') >= 0, '分散集群打击应提示先集结：' + JSON.stringify(r.errors));
+  b.q = 6; b.r = 6;
+  ok(!GC.clusterAttack(g, cl, friend.id).ok, '不可攻击友军');
+  ok(!GC.clusterAttack(g, cl, low.id).ok, '情报不足不可打击');
+  const okAtk = GC.clusterAttack(g, cl, foe.id);
+  ok(okAtk.ok, '集结后可集群打击：' + JSON.stringify(okAtk.errors));
+  eq(GC.clusterActedThisTurn(g, cl), true, '应标记本回合已集群行动');
+  ok(!GC.clusterAttack(g, cl, foe.id).ok, '同一回合不可再次集群打击');
+  ok(!GC.clusterMove(g, cl, { q: 8, r: 6 }).ok, '已行动后不可再集群机动');
+  ok(!GC.addToCluster(g, cl.id, friend.id).ok, '已行动后不可整编');
+  ok(!GC.submitOrder(g, a.id, { order: 'O01', path: [{ q: 7, r: 6 }] }).ok, '已随集群行动后成员不可单独下令');
+});
+
+t('v1.33 集群：成员单独下令后阻止集群行动', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const b = GC.spawnUnit(g, 'U01', 'A', 6, 6);
+  const foe = GC.spawnUnit(g, 'U01', 'B', 9, 6);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  const cl = GC.createCluster(g, 'A', [a.id, b.id]).cluster;
+  ok(GC.submitOrder(g, a.id, { order: 'O15', radius: 2 }).ok, '成员可单独下令');
+  const why = GC.clusterBlockReason(g, cl, 'fire');
+  ok(why && why.indexOf('单独下令') >= 0, '集群应提示成员已单独下令：' + why);
+  ok(!GC.clusterAttack(g, cl, foe.id).ok, '成员单独下令后不可集群行动');
+  ok(!GC.leaveCluster(g, cl.id, b.id).ok, '已下令回合不可退出整编');
+  ok(!GC.disbandCluster(g, cl.id).ok, '已下令回合不可解散');
+});
+
+t('v1.33 集群：阵亡成员在回合末清理，人数不足自动解散', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const b = GC.spawnUnit(g, 'U01', 'A', 7, 6);
+  const c = GC.spawnUnit(g, 'U01', 'A', 8, 6);
+  const foe = GC.spawnUnit(g, 'U05', 'B', 10, 6);
+  GC.startBattle(g);
+  const cl = GC.createCluster(g, 'A', [a.id, b.id, c.id]).cluster;
+  GC.applyDamage(g, b, 9999, foe, [], 'direct');
+  GC.applyDamage(g, c, 9999, foe, [], 'direct');
+  eq(GC.clusterStats(g, cl).size, 1, '成员阵亡后实时统计应只剩 1 人');
+  const evs = [];
+  GC.pruneClusters(g, evs);
+  eq((g.clusters || []).length, 0, '有效成员不足 2 人应自动解散');
+  ok(evs.some(e => e.type === 'cluster_disbanded'), '应产生集群解散事件');
+});
+
+t('v1.33 自动侦察：侦察单位在情报阶段自动扫描并提升情报 / 探明地形', () => {
+  const g = duel();
+  const rec = GC.spawnUnit(g, 'U10', 'A', 5, 5);   // 攻击无人机（视野 4，自动侦察）
+  const foe = GC.spawnUnit(g, 'U01', 'B', 10, 5);  // 距 5 hex：视野外，自动前探可及
+  GC.startBattle(g);
+  g.scenario.vps = [{ id: 'VP1', q: 12, r: 5, owner: null }];
+  eq(GC.isAutoReconUnit(rec), true, '无人机应自动侦察');
+  eq(GC.isAutoReconUnit(GC.spawnUnit(g, 'U05', 'A', 3, 3)), false, '装甲排不自动侦察');
+  GC.refreshVisionIntel(g);
+  eq(GC.intelOf(g, 'A', foe.id), 0, '常规视野（4 hex）不应发现 5 hex 外目标');
+  const path = GC.autoReconPath(g, rec);
+  ok(path.length > 0 && path.length <= GC.K.AUTO_RECON_STEPS, '自动侦察路径应不超过步数上限');
+  const evs = [];
+  GC.autoReconPhase(g, evs);
+  ok(evs.some(e => e.type === 'recon' && e.auto), '应产生自动侦察事件');
+  ok(GC.intelOf(g, 'A', foe.id) >= 1, '自动扫描应提升敌方情报，实际 ' + GC.intelOf(g, 'A', foe.id));
+  ok(g.explored.has('10,5'), '自动扫描应探明目标格地形');
+});
+
+t('v1.33 自动托管：未下令单位自动防御 / 工兵筑垒 / 补给 / 电子压制（1 CP 限自动）', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const inf = GC.spawnUnit(g, 'U01', 'A', 5, 5);
+  const eng = GC.spawnUnit(g, 'U13', 'A', 7, 5);
+  const truck = GC.spawnUnit(g, 'U15', 'A', 9, 5);
+  const low = GC.spawnUnit(g, 'U05', 'A', 8, 5);
+  low.ammo = 40;
+  const ew = GC.spawnUnit(g, 'U48', 'A', 11, 5);
+  const e1 = GC.spawnUnit(g, 'U01', 'B', 12, 5);
+  const e2 = GC.spawnUnit(g, 'U01', 'B', 13, 6);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', e1.id, 2);
+  GC.setIntel(g, 'A', e2.id, 2);
+  ok(GC.autoDutyLabel(g, inf).indexOf('自动防御') >= 0, '步兵自动托管应含待机防御');
+  ok(GC.autoDutyLabel(g, eng).indexOf('筑垒') >= 0, '工兵自动托管应含自动筑垒');
+  ok(GC.autoDutyLabel(g, truck).indexOf('补给') >= 0, '补给车队应含自动补给');
+  ok(GC.autoDutyLabel(g, ew).indexOf('电子压制') >= 0, '电子战载体应含自动电子压制');
+  ok(!GC.submitOrder(g, inf.id, { order: 'O02' }).ok, '自动指令不可手动下达');
+  const auto = GC.autoFallbackOrders(g, 'A');
+  const byUnit = {};
+  auto.forEach(o => { byUnit[o.unitId] = o; });
+  eq(byUnit[inf.id].order, 'O02', '空闲步兵 → 自动防御');
+  eq(byUnit[inf.id].auto, true, '自动指令应带 auto 标记');
+  eq(byUnit[eng.id].order, 'O05', '未筑垒工兵 → 自动筑垒');
+  eq(byUnit[truck.id].order, 'O09', '补给车队发现缺弹友军 → 自动补给');
+  eq(byUnit[low.id].order, 'O02', '被补给单位仍自动防御');
+  eq(byUnit[ew.id].order, 'O06', '电子战载体视野内 ≥2 敌群 → 自动电子压制');
+  // 端到端结算：自动行为真正生效
+  GC.endCommandPhase(g);
+  ok(g.map.cells.get(GC.hkey(7, 5)).fortified === true, '工兵应自动完成筑垒');
+  ok(low.ammo > 40, '被补给单位弹药应恢复，实际 ' + low.ammo);
+  eq(inf.stance, 'defend', '空闲单位应进入防御姿态');
+});
+
+t('v1.33 自动托管：已手动下令的单位不被自动指令覆盖', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const inf = GC.spawnUnit(g, 'U01', 'A', 5, 5);
+  const rest = GC.spawnUnit(g, 'U01', 'A', 6, 5);
+  GC.spawnUnit(g, 'U01', 'B', 12, 5);
+  GC.startBattle(g);
+  const o = { order: 'O15', radius: 2 };
+  ok(GC.submitOrder(g, inf.id, o).ok, '手动防御应成功');
+  const auto = GC.autoFallbackOrders(g, 'A');
+  ok(!auto.some(x => x.unitId === inf.id), '已下令单位不应被自动兜底覆盖');
+  ok(auto.some(x => x.unitId === rest.id && x.order === 'O02'), '未下令单位仍应自动兜底');
+});
+
+/* =========================================================================
+ * 18. 预警机轮换与全域天基体系（v1.34）
+ * ====================================================================== */
+group('18. 预警机轮换与全域天基体系（v1.34）');
+
+t('v1.34 预警机：探测半径扩至 32，可覆盖敌方纵深目标', () => {
+  const s = airSetup('CN');
+  const g = s.g;
+  GC.startBattle(g);
+  const near = GC.spawnUnit(g, 'U01', 'B', 24, 4);     // 距基地 (2,2) 约 24 hex
+  const beyond = GC.spawnUnit(g, 'U01', 'B', 35, 12);  // 距基地 (2,2) 约 37 hex
+  ok(GC.awacsCovers(g, 'A', near), '32 hex 内的敌方目标应被预警机覆盖');
+  ok(!GC.awacsCovers(g, 'A', beyond), '超出 32 hex 的目标不应被覆盖');
+  GC.refreshVisionIntel(g);
+  ok(GC.intelOf(g, 'A', near.id) >= 1, '探测半径扩大后，纵深目标应被发现');
+  eq(GC.intelOf(g, 'A', beyond.id), 0, '超出探测半径的目标仍处于迷雾中');
+});
+
+t('v1.34 预警机：中美双机组无缝轮换，全天候全时段滞空侦察', () => {
+  const g = duel({ playerFaction: 'CN', aiFaction: 'US' });
+  GC.clearUnits(g); g.formations = [];
+  const baseA = GC.spawnAirBase(g, 'A', 2, 2);
+  const baseB = GC.spawnAirBase(g, 'B', 25, 12);
+  GC.startBattle(g);
+  const fa = GC.formationsOf(g, 'A', baseA.id).find(x => x.awacs);
+  const fb = GC.formationsOf(g, 'B', baseB.id).find(x => x.awacs);
+  eq(fa.awacsCrews, 2, '中方预警机为双机组');
+  eq(fb.awacsCrews, 2, '美方预警机为双机组');
+  let rotationsA = 0, rotationsB = 0;
+  let gap = 0;
+  for (let i = 0; i < 12; i++) {
+    const res = GC.endCommandPhase(g);
+    rotationsA += res.events.filter(e => e.type === 'awacs_rotation' && e.side === 'A').length;
+    rotationsB += res.events.filter(e => e.type === 'awacs_rotation' && e.side === 'B').length;
+    if (GC.awacsOnStation(g, 'A').length < 1) gap++;
+    if (GC.awacsOnStation(g, 'B').length < 1) gap++;
+  }
+  eq(gap, 0, '12 个回合内中美预警机不得出现空窗（每回合都应有预警机在位）');
+  eq(rotationsA, 2, '中方 12 回合应完成 2 次机组换班（每 6 回合一次）');
+  eq(rotationsB, 2, '美方 12 回合应完成 2 次机组换班');
+  eq(fa.state, 'ready', '换班期间状态保持可用');
+  eq(fa.awacsCrew, 0, '12 回合后回到第 1 机组');
+  eq(fa.awacsTurnsLeft, 6, '换班后滞空时间重置为 6');
+  ok(fa.awacsRotations >= 2, '应记录轮换次数');
+});
+
+t('v1.34 预警机：执行护航反制出击后仍保持值班，轮换不产生空窗', () => {
+  const g = duel({ playerFaction: 'IR', aiFaction: 'CN' });
+  GC.clearUnits(g); g.formations = [];
+  const base = GC.spawnAirBase(g, 'B', 8, 8);
+  GC.spawnUnit(g, 'U29', 'A', 12, 8);              // 敌方远程防空（护航空制目标）
+  GC.startBattle(g);
+  const f = GC.formationsOf(g, 'B', base.id).find(x => x.awacs);
+  const r = GC.submitOrder(g, base.id, { order: 'O11', formationId: f.id, targetHex: { q: 12, r: 8 }, mission: 'sead' });
+  ok(r.ok, '应能下达护航反制：' + JSON.stringify(r.errors));
+  const res = GC.endCommandPhase(g);
+  ok(res.events.some(e => e.type === 'air_sead'), '应完成护航反制任务');
+  eq(f.state, 'ready', '出击后编队仍应为可用状态');
+  ok(GC.awacsOnStation(g, 'B').length >= 1, '出击当回合仍应有预警机在位');
+  let gap = 0, rot = 0;
+  for (let i = 0; i < 6; i++) {
+    const rr = GC.endCommandPhase(g);
+    if (GC.awacsOnStation(g, 'B').length < 1) gap++;
+    rot += rr.events.filter(e => e.type === 'awacs_rotation').length;
+  }
+  eq(gap, 0, '执行任务后继续推进 6 回合不得出现空窗');
+  ok(rot >= 1, '应完成至少 1 次机组换班');
+});
+
+t('v1.34 预警机：单机组阵营仍按原规则返场补充（不享有轮换）', () => {
+  const g = duel({ playerFaction: 'JP', aiFaction: 'EU' });
+  GC.clearUnits(g);
+  const bB = GC.spawnAirBase(g, 'B', 25, 12);
+  GC.spawnAirBase(g, 'A', 2, 2);
+  GC.startBattle(g);
+  const f = GC.formationsOf(g, 'B', bB.id).find(x => x.awacs);
+  eq(f.awacsCrews, 1, '欧/日预警机为单机组');
+  for (let i = 0; i < 2; i++) GC.endCommandPhase(g);
+  eq(f.state, 'exhausted', '单机组 2 回合滞空耗尽后返场补充');
+  eq(GC.awacsOnStation(g, 'B').length, 0, '返场补充期间不在位');
+});
+
+t('v1.34 全域天基：中美 5 张能力卡全域覆盖，过顶可洞察全图目标', () => {
+  const g = duel({ playerFaction: 'CN', aiFaction: 'US' });
+  GC.clearUnits(g);
+  GC.startBattle(g);
+  const mine = GC.spaceCardsOf(g, 'A');
+  eq(mine.length, 5, '中美保持 5 张能力卡');
+  ok(mine.every(c => c.global === true), '中美 5 张能力卡均应为全域覆盖');
+  ok(mine.every(c => c.jamResist === 0.5), '中美能力卡应具强抗干扰');
+  const far = { q: 35, r: 20 };
+  ok(mine.every(c => GC.cardCovers(c, far)), '地图远端格子也应在全域覆盖内');
+  // 敌方选项卡（美方，同为全域）也应为全域；标准档（RF）仍为局部覆盖
+  ok(GC.spaceCardsOf(g, 'B').every(c => c.global === true), '美方能力卡同为全域覆盖');
+  const gr = duel({ playerFaction: 'RF', aiFaction: 'CN' });
+  ok(GC.spaceCardsOf(gr, 'A').every(c => !c.global), '俄方（中档）能力卡不享全域覆盖');
+  ok(GC.spaceCardsOf(gr, 'B').every(c => c.global), '对手为中方时仍为全域覆盖');
+  const gj = duel({ playerFaction: 'JP', aiFaction: 'RF' });
+  ok(GC.spaceCardsOf(gj, 'A').every(c => !c.global), '日本（强档但非全域体系）不享全域覆盖');
+  // 远端敌人在第 3 回合过顶时被全域卫星发现
+  const foe = GC.spawnUnit(g, 'U01', 'B', far.q, far.r);
+  eq(GC.intelOf(g, 'A', foe.id), 0, '过顶前无情报');
+  for (let i = 0; i < 3; i++) GC.endCommandPhase(g);
+  ok(GC.intelOf(g, 'A', foe.id) >= 1, '全域卫星过顶应发现地图远端的敌人，实际 L' + GC.intelOf(g, 'A', foe.id));
+  // 对照：标准档（RF）同样位置的敌人不会被发现
+  const gj2 = duel({ playerFaction: 'RF', aiFaction: 'IR' });
+  gj2.formations = [];                       // 排除制空权暴露的干扰，只测卫星覆盖
+  const foe2 = GC.spawnUnit(gj2, 'U01', 'B', 35, 20);
+  for (let i = 0; i < 3; i++) GC.endCommandPhase(gj2);
+  eq(GC.intelOf(gj2, 'A', foe2.id), 0, '标准档局部卫星覆盖不到远端目标');
+});
+
+t('v1.34 全域导弹预警与天基拦截：任意位置的弹道导弹发射都可被预警/拦截', () => {
+  const g = duel({ playerFaction: 'CN' });
+  GC.clearUnits(g);
+  const node = GC.spawnUnit(g, 'U25', 'B', 30, 16);
+  node.nodeDeployLeft = 0; node.nodeState = 'ready';
+  const mda = GC.spaceCardsOf(g, 'A').find(c => c.capabilityId === 'MDA');
+  ok(GC.hdist(mda.anchor, node) > mda.coverageRadius, '发射点应在旧版局部覆盖半径之外');
+  const sic = GC.spaceCardsOf(g, 'A').find(c => c.capabilityId === 'SPACE_INTERCEPT');
+  ok(GC.cardCovers(mda, node) && GC.cardCovers(sic, node), '全域覆盖下任意发射点均在覆盖内');
+  GC.startBattle(g);
+  const r = GC.submitOrder(g, node.id, { order: 'O12', targetHex: { q: 30, r: 16 } });
+  ok(r.ok, '应能下达弹道导弹打击：' + JSON.stringify(r.errors));
+  const res = GC.endCommandPhase(g);
+  ok(res.events.some(e => e.type === 'space_mda_warning'), '全域导弹预警卫星应对任意发射点触发预警');
+  ok(res.events.some(e => e.type === 'space_intercept'), '全域天基拦截器应对任意目标实施拦截');
+});
+
+t('v1.34 天基抗电子干扰：中美指挥所被重度压制时由通信卫星维持指挥链', () => {
+  const g = duel({ playerFaction: 'CN', aiFaction: 'RF' });
+  GC.clearUnits(g);
+  const hq = GC.spawnUnit(g, 'U14', 'A', 8, 8);
+  GC.spawnUnit(g, 'U49', 'B', 9, 8);       // 俄电子对抗连（70）贴近指挥所
+  GC.startBattle(g);
+  eq(GC.ewStatus(g, hq).tier, 'heavy', '指挥所应处于重度电子压制');
+  const ch = GC.commandChainState(g, 'A');
+  eq(ch.up, true, '通信卫星抗干扰应维持指挥链不中断');
+  eq(ch.degraded, true, '维持指挥时通信劣化');
+  ok(ch.reason.indexOf('天基通信') >= 0 || ch.reason.indexOf('卫星') >= 0, '应说明由天基通信链路维持：' + ch.reason);
+  ok(GC.spaceCommsShield(g, 'A', hq), '应识别出提供抗干扰的通信卫星');
+  // 通信卫星被反卫星瘫痪后，抗干扰失效 → 指挥链中断
+  const comms = GC.spaceCardsOf(g, 'A').find(c => c.capabilityId === 'COMMS');
+  comms.state = 'jammed'; comms.jamTurnsLeft = 3;
+  eq(GC.commandChainState(g, 'A').up, false, '通信卫星被瘫痪后指挥链中断');
+  comms.state = 'active'; comms.jamTurnsLeft = 0;
+  eq(GC.commandChainState(g, 'A').up, true, '通信卫星恢复后指挥链重新维持');
+  // 全域通信卫星使地图任意位置的脱链士气惩罚减半
+  GC.clearUnits(g);
+  const hq2 = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const farTank = GC.spawnUnit(g, 'U05', 'A', 35, 20);
+  farTank.morale = 70;
+  const dest = GC.findPath(g.map, hq2, { q: 3, r: 3 }, hq2.mob);
+  GC.submitOrder(g, hq2.id, { order: 'O01', path: dest || [{ q: 3, r: 3 }] });
+  GC.endCommandPhase(g);
+  ok(farTank.morale <= 70 - 6 && farTank.morale > 70 - 12, '远端单位脱链也应享受通信卫星减半惩罚，实际 ' + farTank.morale);
+});
+
+/* =========================================================================
+ * 19. 战略火箭军支援（v1.35）
+ * ====================================================================== */
+group('19. 战略火箭军支援（v1.35）');
+
+t('v1.35 编制门槛：仅中国指挥所可呼叫「火箭军支援」', () => {
+  eq(GC.K.ROCKET_SUPPORT.cpCost, GC.ORDERS.O16.cp, '常量 CP 与指令表一致');
+  eq(GC.K.ROCKET_SUPPORT.charges, 3, '每局 3 次');
+  eq(GC.K.ROCKET_SUPPORT.cooldownTurns, 2, '冷却 2 回合');
+  eq(GC.K.ROCKET_SUPPORT.rounds, 3, '每次齐射 3 发');
+  eq(GC.K.ROCKET_SUPPORT.factions.join(','), 'CN', '仅中国编设');
+  const g = duel({ playerFaction: 'CN' });
+  const hq = GC.spawnUnit(g, 'U14', 'A', 3, 3);
+  const inf = GC.spawnUnit(g, 'U01', 'A', 5, 5);
+  GC.spawnUnit(g, 'U01', 'B', 20, 10);
+  GC.startBattle(g);
+  ok(GC.legalOrders(g, hq).indexOf('O16') >= 0, '中国指挥所指令坞应含 O16');
+  ok(GC.legalOrders(g, inf).indexOf('O16') < 0, '非指挥所不含 O16');
+  let r = GC.submitOrder(g, inf.id, { order: 'O16', targetHex: { q: 20, r: 10 } });
+  ok(!r.ok && r.errors.join('|').indexOf('仅指挥所') >= 0, '非指挥所应被拒绝：' + r.errors.join('|'));
+  ['RF', 'US', 'EU', 'JP', 'IN', 'IR'].forEach(fid => {
+    const gx = duel({ playerFaction: fid });
+    const h = GC.spawnUnit(gx, 'U14', 'A', 3, 3);
+    const e = GC.spawnUnit(gx, 'U01', 'B', 20, 10);
+    GC.startBattle(gx);
+    GC.setIntel(gx, 'A', e.id, 3);
+    ok(GC.legalOrders(gx, h).indexOf('O16') < 0, fid + ' 不应有 O16 指令');
+    const rr = GC.submitOrder(gx, h.id, { order: 'O16', targetHex: { q: 20, r: 10 } });
+    ok(!rr.ok && rr.errors.join('|').indexOf('未编设') >= 0, fid + ' 应提示未编设战略火箭军：' + rr.errors.join('|'));
+    eq(GC.rocketSupportStatus(gx, 'A').enabled, false, fid + ' 支援能力应关闭');
+  });
+});
+
+t('v1.35 目标区侦察门槛：无侦察拒绝；仅侦察记录 → 散布；空中目标不计入', () => {
+  const g = duel();
+  const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const foe = GC.spawnUnit(g, 'U01', 'B', 20, 10);
+  GC.startBattle(g);
+  const target = { q: foe.q, r: foe.r };
+  eq(GC.rocketChainState(g, 'A', target), 'no_recon', '无情报 → no_recon');
+  let r = GC.submitOrder(g, hq.id, { order: 'O16', targetHex: target });
+  ok(!r.ok && r.errors.join('|').indexOf('未完成侦察') >= 0, '无侦察应拒绝：' + r.errors.join('|'));
+  r = GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: 999, r: 999 } });
+  ok(!r.ok && r.errors.join('|').indexOf('不在地图内') >= 0, '地图外目标应拒绝：' + r.errors.join('|'));
+  GC.setIntel(g, 'A', foe.id, 1);
+  eq(GC.rocketChainState(g, 'A', target), 'unconfirmed_coord', 'L1 → 坐标未确认');
+  eq(GC.rocketRadius('unconfirmed_coord'), 3, '散布射击半径 ×1.5 向上取整');
+  eq(GC.rocketMult('unconfirmed_coord'), 0.40, '散布伤害 ×0.40');
+  eq(GC.rocketRadius('confirmed'), 2, '确认射击半径 2');
+  eq(GC.rocketMult('confirmed'), 1, '确认射击全额伤害');
+  r = GC.submitOrder(g, hq.id, { order: 'O16', targetHex: target });
+  ok(r.ok, '情报 L1 应可呼叫（散布）：' + JSON.stringify(r.errors));
+  GC.setIntel(g, 'A', foe.id, 2);
+  eq(GC.rocketChainState(g, 'A', target), 'confirmed', 'L2 → 坐标已确认');
+  // 仅空中目标：不计入弹道导弹目标区侦察
+  const g2 = duel();
+  GC.spawnUnit(g2, 'U14', 'A', 2, 2);
+  const drone = GC.spawnUnit(g2, 'U31', 'B', 20, 10);
+  GC.startBattle(g2);
+  GC.setIntel(g2, 'A', drone.id, 3);
+  eq(GC.rocketChainState(g2, 'A', { q: 20, r: 10 }), 'no_recon', '空中目标不作为弹道导弹目标区侦察依据');
+});
+
+t('v1.35 次数 · 冷却 · 指挥点：提交即扣次数与 CP，T+3 恢复可用', () => {
+  const g = duel();
+  const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const foe = GC.spawnUnit(g, 'U06', 'B', 20, 10);
+  GC.startBattle(g);
+  const call = () => {
+    GC.setIntel(g, 'A', foe.id, 3);
+    return GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: foe.q, r: foe.r } });
+  };
+  let r = call();
+  ok(r.ok, '第 1 次呼叫应成功：' + JSON.stringify(r.errors));
+  eq(g.rocketSupport.A.left, 2, '提交即扣次数');
+  eq(GC.cpSpent(g, 'A'), 2, 'O16 计入 2 CP');
+  eq(g.rocketSupport.A.readyTurn, 4, 'T=1 呼叫 → 第 4 回合恢复');
+  eq(GC.rocketSupportStatus(g, 'A').cooldownLeft, 2, '呼叫当回合起显示剩余冷却 2 回合');
+  eq(GC.legalOrders(g, hq).indexOf('O16'), -1, '已下令后本回合不再列出 O16');
+  r = GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: foe.q, r: foe.r } });
+  ok(!r.ok && r.errors.join('|').indexOf('已呼叫') >= 0, '同回合不可重复呼叫：' + r.errors.join('|'));
+  GC.endCommandPhase(g);                       // → 第 2 回合
+  eq(GC.rocketSupportStatus(g, 'A').cooldownLeft, 2, '第 2 回合冷却剩 2 回合');
+  r = call();
+  ok(!r.ok && r.errors.join('|').indexOf('冷却') >= 0, '冷却中应拒绝：' + r.errors.join('|'));
+  GC.endCommandPhase(g);                       // → 第 3 回合
+  eq(GC.rocketSupportStatus(g, 'A').cooldownLeft, 1, '第 3 回合冷却剩 1 回合');
+  ok(!call().ok, '第 3 回合仍在冷却');
+  GC.endCommandPhase(g);                       // → 第 4 回合
+  eq(GC.rocketSupportStatus(g, 'A').cooldownLeft, 0, '第 4 回合冷却结束');
+  r = call();
+  ok(r.ok, '第 4 回合应恢复可用：' + JSON.stringify(r.errors));
+  eq(g.rocketSupport.A.left, 1, '第 2 次呼叫后余 1 次');
+  // 指挥点不足：另两处已占用 2 CP（自动电子压制 1 CP × 2）
+  const g2 = duel();
+  const hq2 = GC.spawnUnit(g2, 'U14', 'A', 2, 2);
+  const e1 = GC.spawnUnit(g2, 'U48', 'A', 6, 6);
+  const e2 = GC.spawnUnit(g2, 'U49', 'A', 7, 6);
+  const t2 = GC.spawnUnit(g2, 'U06', 'B', 20, 10);
+  GC.startBattle(g2);
+  e1.orders.push({ unitId: e1.id, side: 'A', order: 'O06' });
+  e2.orders.push({ unitId: e2.id, side: 'A', order: 'O06' });
+  GC.setIntel(g2, 'A', t2.id, 3);
+  const r2 = GC.submitOrder(g2, hq2.id, { order: 'O16', targetHex: { q: t2.q, r: t2.r } });
+  ok(!r2.ok && r2.errors.join('|').indexOf('指挥点不足') >= 0, 'CP 不足应拒绝：' + r2.errors.join('|'));
+});
+
+t('v1.35 齐射结算：3 发导弹落地造成伤害，指挥所暴露并写入事件', () => {
+  const g = duel({ seed: 20261129 });
+  const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const foe = GC.spawnUnit(g, 'U06', 'B', 20, 10);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  ok(GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: foe.q, r: foe.r } }).ok, '应能呼叫');
+  const res = GC.endCommandPhase(g);
+  const rs = res.events.find(e => e.type === 'rocket_support');
+  ok(rs, '应写入 rocket_support 事件');
+  eq(rs.salvo, 3, '每次齐射 3 发');
+  eq(rs.chain, 'confirmed', '坐标已确认');
+  eq(rs.radius, 2);
+  eq(rs.degraded, false);
+  eq(rs.weapon, 'cmissile');
+  const hits = res.events.filter(e => e.type === 'rocket_hit');
+  eq(hits.length, 3, '单一目标应被分配全部 3 发');
+  ok(hits.some(h => h.hit), '至少 1 发命中');
+  ok(foe.dmgAcc > 0 || foe.tier < 4 || !foe.alive, '目标应累积伤害');
+  const sum = res.events.find(e => e.type === 'rocket_summary');
+  ok(sum && sum.fired === 3, '应写入齐射汇总（3 发落地）');
+  ok(res.events.some(e => e.type === 'rocket_exposed'), '应写入呼叫暴露事件');
+  ok(GC.intelOf(g, 'B', hq.id) >= 2, '呼叫后敌方测得指挥所位置（L3，经回合末情报衰减后仍 ≥L2），实际 L' + GC.intelOf(g, 'B', hq.id));
+});
+
+t('v1.35 精度链降级：目标区仅有侦察记录 → 散布射击（×0.40、半径 3）', () => {
+  const g = duel({ seed: 20261129 });
+  const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const foe = GC.spawnUnit(g, 'U06', 'B', 20, 10);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 1);
+  const pv = GC.rocketPreview(g, 'A', { q: foe.q, r: foe.r });
+  eq(pv.chain, 'unconfirmed_coord');
+  eq(pv.mult, 0.40);
+  eq(pv.radius, 3);
+  eq(pv.targets.length, 1, 'L1 目标应进入瞄准预览');
+  ok(pv.targets[0].H > 0, '预览命中期望应 > 0');
+  ok(GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: foe.q, r: foe.r } }).ok, 'L1 应可呼叫');
+  const res = GC.endCommandPhase(g);
+  const rs = res.events.find(e => e.type === 'rocket_support');
+  eq(rs.chain, 'unconfirmed_coord');
+  eq(rs.degraded, true);
+  eq(rs.radius, 3, '散布射击半径 3');
+  ok(res.events.some(e => e.type === 'rocket_degraded'), '应写入降级事件');
+  ok(res.events.filter(e => e.type === 'rocket_hit').every(h => h.damage < 250), '散布射击单发伤害应明显低于确认射击');
+});
+
+t('v1.35 目标区分配：半径 2 内多个已侦察地面单位按发分配，区外目标不受打击', () => {
+  const g = duel({ seed: 7 });
+  const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const t1 = GC.spawnUnit(g, 'U06', 'B', 20, 10);
+  const t2 = GC.spawnUnit(g, 'U06', 'B', 21, 10);
+  const out = GC.spawnUnit(g, 'U06', 'B', 25, 10);
+  GC.startBattle(g);
+  [t1, t2, out].forEach(e => GC.setIntel(g, 'A', e.id, 3));
+  ok(GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: 20, r: 10 } }).ok, '应能呼叫');
+  const res = GC.endCommandPhase(g);
+  const hits = res.events.filter(e => e.type === 'rocket_hit');
+  eq(hits.length, 3, '3 发均应落地');
+  const ids = hits.map(h => h.target);
+  ok(ids.indexOf(out.id) < 0, '半径 2 外的目标不应被分配导弹');
+  eq(ids.filter(x => x === t1.id).length, 2, '目标少于发数时叠加：首目标 2 发');
+  eq(ids.filter(x => x === t2.id).length, 1, '次目标 1 发');
+});
+
+t('v1.35 防守方反制：MDA 预警 + 远程防空减半；天基拦截击落 1 发', () => {
+  function salvo(aiFac, withSam) {
+    const g = duel({ playerFaction: 'CN', aiFaction: aiFac, seed: 20261129 });
+    GC.clearUnits(g); g.formations = [];
+    const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+    const foe = GC.spawnUnit(g, 'U06', 'B', 20, 10);
+    if (withSam) GC.spawnUnit(g, 'U29', 'B', 19, 10);
+    GC.startBattle(g);
+    GC.setIntel(g, 'A', foe.id, 3);
+    ok(GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: 20, r: 10 } }).ok, '应能呼叫');
+    const res = GC.endCommandPhase(g);
+    return { g: g, res: res, hits: res.events.filter(e => e.type === 'rocket_hit') };
+  }
+  const a = salvo('RF', false);
+  ok(a.res.events.some(e => e.type === 'space_mda_warning'), 'MDA 覆盖下应触发导弹预警');
+  eq(a.g.spaceProgramIntel.B, 1, '预警提升防守方对敌方天基计划的探测等级');
+  const b = salvo('RF', true);
+  ok(b.res.events.some(e => e.type === 'ad_mda_warn'), 'MDA 预警 + U29 覆盖 → 远程防空提前展开');
+  near(b.hits[0].H, a.hits[0].H * 0.5, 0.02, '依托天基预警：命中期望减半');
+  const c = salvo('US', false);
+  const icp = c.res.events.find(e => e.type === 'space_intercept');
+  ok(icp, '美方全域天基拦截器应实施拦截');
+  const fired = 3 - (icp.success ? 1 : 0);
+  eq(c.res.events.filter(e => e.type === 'rocket_hit').length, fired, '拦截成功击落 1 发（落地 ' + fired + ' 发）');
+  eq(c.res.events.find(e => e.type === 'rocket_summary').fired, fired, '汇总落地发数应与拦截结果一致');
+});
+
+t('v1.35 次数上限：每局 3 次，用尽后即使冷却结束也不可再呼叫', () => {
+  const g = duel({ seed: 3 });
+  const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const foe = GC.spawnUnit(g, 'U06', 'B', 35, 20);
+  GC.startBattle(g);
+  let okCount = 0;
+  for (let turn = 1; turn <= 10; turn++) {
+    // 每回合把靶标重置到远端并恢复编制，避免 AI 推进 / 目标阵亡干扰次数统计
+    foe.q = 35; foe.r = 20; foe.alive = true; foe.tier = 4; foe.dmgAcc = 0;
+    GC.setIntel(g, 'A', foe.id, 3);
+    const r = GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: foe.q, r: foe.r } });
+    if (r.ok) okCount++;
+    GC.endCommandPhase(g);
+  }
+  eq(okCount, 3, '10 个回合内最多呼叫 3 次（受冷却 + 次数上限约束）');
+  eq(g.rocketSupport.A.left, 0, '次数用尽');
+  GC.setIntel(g, 'A', foe.id, 3);
+  const r2 = GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: foe.q, r: foe.r } });
+  ok(!r2.ok && r2.errors.join('|').indexOf('用尽') >= 0, '次数用尽后应拒绝：' + r2.errors.join('|'));
+});
+
+t('v1.35 AI：中国作为 AI 时会呼叫火箭军支援并正常结算', () => {
+  const g = duel({ playerFaction: 'IR', aiFaction: 'CN', aiDifficulty: 'standard' });
+  GC.clearUnits(g); g.formations = [];
+  const hqB = GC.spawnUnit(g, 'U14', 'B', 30, 16);
+  const victim = GC.spawnUnit(g, 'U06', 'A', 6, 6);
+  GC.startBattle(g);
+  GC.setIntel(g, 'B', victim.id, 3);
+  const orders = GC.aiOrders(g, 'B');
+  const ro = orders.find(o => o.order === 'O16');
+  ok(ro, 'AI 应下达 O16：' + JSON.stringify(orders.map(o => o.order)));
+  eq(ro.unitId, hqB.id, '由指挥所呼叫');
+  eq(ro.targetHex.q, victim.q, '目标为已侦察敌军所在格');
+  eq(ro.targetHex.r, victim.r);
+  const res = GC.endCommandPhase(g);
+  ok(res.events.some(e => e.type === 'rocket_support' && e.side === 'B'), 'AI 呼叫应结算');
+  ok(res.events.some(e => e.type === 'rocket_hit' && e.side === 'B'), 'AI 齐射应做命中判定');
+  eq(g.rocketSupport.B.left, 2, 'AI 呼叫后次数应扣减');
+  // 无敌情时 AI 不应浪费次数
+  const g2 = duel({ playerFaction: 'IR', aiFaction: 'CN', aiDifficulty: 'standard' });
+  GC.clearUnits(g2); g2.formations = [];
+  GC.spawnUnit(g2, 'U14', 'B', 30, 16);
+  GC.spawnUnit(g2, 'U06', 'A', 6, 6);
+  GC.startBattle(g2);
+  const o2 = GC.aiOrders(g2, 'B');
+  ok(!o2.some(o => o.order === 'O16'), '没有侦察情报时 AI 不应呼叫火箭军');
+});
+
+t('v1.35 全域射程：远离指挥所的目标仍可正常瞄准与结算（虚拟射手有效）', () => {
+  const g = duel();
+  const spec = g.scenario.spec;
+  const hq = GC.spawnUnit(g, 'U14', 'A', 1, 1);
+  const foe = GC.spawnUnit(g, 'U06', 'B', spec.width - 2, spec.height - 2);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  const pv = GC.rocketPreview(g, 'A', { q: foe.q, r: foe.r });
+  eq(pv.chain, 'confirmed');
+  eq(pv.targets.length, 1);
+  ok(GC.hdist(hq, { q: foe.q, r: foe.r }) >= 30, '目标距指挥所应足够远，实际 ' + GC.hdist(hq, { q: foe.q, r: foe.r }));
+  ok(pv.targets[0].H > 0.5, '远距离命中期望应 > 0.5（战略导弹不受曲射射程衰减影响），实际 ' + pv.targets[0].H);
+  ok(pv.targets[0].ED > 100, '远距离期望伤害应 > 100，实际 ' + pv.targets[0].ED);
+  const r = GC.submitOrder(g, hq.id, { order: 'O16', targetHex: { q: foe.q, r: foe.r } });
+  ok(r.ok, '任意距离的已侦察目标应可呼叫：' + JSON.stringify(r.errors));
+  const res = GC.endCommandPhase(g);
+  const hits = res.events.filter(e => e.type === 'rocket_hit');
+  eq(hits.length, 3, '3 发均应落地');
+  ok(hits.every(h => h.H > 0.5), '每发命中期望均 > 0.5');
+  ok(hits.some(h => h.hit), '至少 1 发命中');
+});
+
+t('v1.35 直接写入指令（autoPlay / 测试钩子绕过 submitOrder）在结算阶段同样扣次数与冷却', () => {
+  const g = duel();
+  const hq = GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const foe = GC.spawnUnit(g, 'U06', 'B', 20, 10);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  hq.orders.push({ unitId: hq.id, side: 'A', order: 'O16', targetHex: { q: foe.q, r: foe.r } });
+  const res = GC.endCommandPhase(g);
+  ok(res.events.some(e => e.type === 'rocket_support'), '应完成齐射');
+  eq(g.rocketSupport.A.left, 2, '结算阶段补扣次数');
+  eq(g.rocketSupport.A.used, 1, '记录已呼叫次数');
+  eq(g.rocketSupport.A.readyTurn, 4, '结算阶段写入冷却');
+});
+/* =========================================================================
+ * 20. 战情通报军语化（v1.36）
+ * ====================================================================== */
+group('20. 战情通报军语化（v1.36）');
+
+t('v1.36 战果分级：未命中 / 受损 / 受创 / 重创 / 击毁', () => {
+  const dummy = { name: '目标营', tier: 4, alive: true, form: 'A' };
+  let g = GC.hitGrade(dummy, false, 4);
+  eq(g.grade, '未命中', '未命中分级');
+  eq(g.killed, false, '未命中不应击毁');
+  eq(g.tierLoss, 0, '未命中不应降档');
+  ok(g.label.indexOf('弹着偏离') >= 0, '未命中应说明弹着偏离：' + g.label);
+  dummy.tier = 4; g = GC.hitGrade(dummy, true, 4);
+  eq(g.grade, '受损', '未降档应为轻微受损');
+  eq(g.tierLoss, 0);
+  dummy.tier = 3; g = GC.hitGrade(dummy, true, 4);
+  eq(g.grade, '受创'); eq(g.tierLoss, 1);
+  ok(g.label.indexOf('战力下降 1 级') >= 0, '受创应说明战力下降级数：' + g.label);
+  dummy.tier = 2; g = GC.hitGrade(dummy, true, 4);
+  eq(g.grade, '重创'); eq(g.tierLoss, 2);
+  ok(g.label.indexOf('战力下降 2 级') >= 0, '重创应说明战力下降级数：' + g.label);
+  dummy.tier = 0; dummy.alive = false; g = GC.hitGrade(dummy, true, 4);
+  eq(g.grade, '击毁'); eq(g.killed, true);
+  ok(g.label.indexOf('被击毁') >= 0, '击毁文案：' + g.label);
+  const node = { name: '火力节点', tier: 4, alive: false, form: 'C' };
+  const ng = GC.hitGrade(node, true, 4);
+  eq(ng.grade, '击毁', '节点损毁应为击毁'); eq(ng.tierLoss, 0, '节点无战力档，不计降档');
+});
+
+t('v1.36 事件文案：命中/未命中采用军语，不出现程序化字样与战果字段齐全', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const shooters = [GC.spawnUnit(g, 'U05', 'A', 5, 5), GC.spawnUnit(g, 'U05', 'A', 5, 6), GC.spawnUnit(g, 'U05', 'A', 6, 6), GC.spawnUnit(g, 'U05', 'A', 4, 5)];
+  const foe = GC.spawnUnit(g, 'U01', 'B', 6, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  for (const s of shooters) {
+    const r = GC.submitOrder(g, s.id, { order: 'O03', targetId: foe.id, mode: 'direct' });
+    ok(r.ok, '直瞄射击应可下达：' + JSON.stringify(r.errors));
+  }
+  const res = GC.endCommandPhase(g);
+  const fires = res.events.filter(e => e.type === 'fire');
+  eq(fires.length, 4, '4 个单位均应产生开火事件');
+  ok(fires.some(e => e.hit), '至少应有 1 次命中');
+  fires.forEach(e => {
+    ok(e.text.indexOf('直瞄射击') >= 0, '开火文案应使用规范术语：' + e.text);
+    ok(e.text.indexOf('伤害') < 0 && e.text.indexOf('期望命中') < 0, '开火文案不应出现程序化数值：' + e.text);
+    ok(typeof e.tierLoss === 'number' && typeof e.killed === 'boolean' && !!e.grade, '开火事件应带战果分级字段');
+    ok(!!e.targetName, '开火事件应带目标名称');
+  });
+  const allText = res.events.filter(e => e.text).map(e => e.text).join('\n');
+  ['arc_vs_air', 'target_moved', '期望命中', '　└', '（情报 L', '合力 ', ' hex'].forEach(bad => ok(allText.indexOf(bad) < 0, '事件文案不应出现「' + bad + '」：' + allText));
+});
+
+t('v1.36 战情通报：综述、敌我分组、战果统计与态势评估', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const shooters = [GC.spawnUnit(g, 'U05', 'A', 5, 5), GC.spawnUnit(g, 'U05', 'A', 5, 6), GC.spawnUnit(g, 'U05', 'A', 6, 6), GC.spawnUnit(g, 'U05', 'A', 4, 5)];
+  const foe = GC.spawnUnit(g, 'U01', 'B', 6, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  for (const s of shooters) GC.submitOrder(g, s.id, { order: 'O03', targetId: foe.id, mode: 'direct' });
+  const res = GC.endCommandPhase(g);
+  const b = GC.buildTurnBriefing(g, res.events);
+  eq(b.turn, g.roundsPlayed, '通报回合号应等于已结算回合数');
+  ok(b.title.indexOf('战情通报') >= 0, '标题应为战情通报：' + b.title);
+  ok(b.summary.length >= 4, '战况综述应至少 4 条：' + b.summary.length);
+  const sumTxt = b.summary.join('');
+  ok(sumTxt.indexOf('控制点') >= 0 && sumTxt.indexOf('兵力对比') >= 0 && sumTxt.indexOf('制空权') >= 0 && sumTxt.indexOf('战果概览') >= 0, '综述应覆盖控制点、兵力、制空权与战果：' + sumTxt);
+  const fireGrp = b.ours.groups.find(x => x.id === 'fire');
+  ok(!!fireGrp, '我军行动应包含火力打击分组');
+  ok(fireGrp.items.some(it => it.text.indexOf('直瞄射击') >= 0), '火力打击组应包含射击行动');
+  ok(b.stats.ours.hits >= 1, '我军命中统计应 ≥1，实际 ' + b.stats.ours.hits);
+  ok(b.stats.ours.kills.length + b.stats.ours.heavy + b.stats.ours.light >= 1, '我军应记录击毁/重创/受创战果');
+  ok(b.assessment && b.assessment.indexOf('态势') >= 0, '应生成态势评估：' + b.assessment);
+  const full = JSON.stringify(b);
+  ['arc_vs_air', 'target_moved', '期望命中', '　└', '（情报 L', ' hex'].forEach(bad => ok(full.indexOf(bad) < 0, '战情通报不应含程序化字样「' + bad + '」'));
+});
+
+t('v1.36 战情通报：敌军行动独立归档，击杀归属与损失统计正确', () => {
+  const g = duel();
+  const b = GC.buildTurnBriefing(g, [
+    { type: 'move', side: 'B', text: '敌装甲营 机动至 (1,1)，完成阵地转移' },
+    { type: 'destroyed', side: 'B', name: '敌装甲营', text: '敌装甲营 在 (1,1) 被 我方 摧毁（直瞄命中）' }
+  ]);
+  eq(b.ours.groups.length, 0, '仅敌军事件时我军分组应为空');
+  ok(b.theirs.groups.some(x => x.id === 'moves'), '敌军机动应归入「机动与部署」');
+  ok(b.theirs.groups.some(x => x.id === 'loss'), '敌军被毁应归入「战损与士气」');
+  eq(b.stats.ours.kills.length, 1, '击毁敌方目标应计入我军战果');
+  eq(b.stats.ours.kills[0], '敌装甲营', '战果名单应含目标名称');
+  eq(b.stats.theirs.losses.length, 1, '敌方被毁应计入敌军损失');
+  ok(b.assessment.indexOf('我军战果优于敌方') >= 0, '态势评估应反映战果对比：' + b.assessment);
+  const b2 = GC.buildTurnBriefing(g, [{ type: 'move', side: 'A', text: '我装甲营 机动至 (2,2)，完成阵地转移' }]);
+  eq(b2.theirs.groups.length, 0, '敌军无行动时其分组应为空');
+  ok(b2.summary.join('').indexOf('击毁我方 0 个目标') >= 0, '综述应如实写明敌方无战果');
+});
+
+t('v1.36 战情通报：损毁文案与死因标签保持规范', () => {
+  const g = duel();
+  const mine = GC.spawnUnit(g, 'U01', 'A', 5, 5);
+  const foe = GC.spawnUnit(g, 'U01', 'B', 6, 5);
+  GC.startBattle(g);
+  const evs = [];
+  GC.applyDamage(g, mine, 9999, foe, evs, 'direct');
+  const d = evs.find(e => e.type === 'destroyed');
+  ok(d && d.text.indexOf('敌方') >= 0 && d.text.indexOf('我方') < 0, '我方损失文案应标明敌方击毁：' + (d && d.text));
+  ok(d.text.indexOf('摧毁') >= 0 && d.text.indexOf('直瞄命中') >= 0, '战损文案应含结果与死因：' + d.text);
 });
 
 /* =========================================================================
