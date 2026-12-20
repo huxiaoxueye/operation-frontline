@@ -216,33 +216,75 @@ function connect(wsUrl) {
     /* ---------------------------------------------------- 4. 下达防御与侦察指令 */
     group('4. 下达指令');
     const defRes = await evaluate(`(function(){
+      var st = window.__GAME__, g = st.game;
       var btns = document.querySelectorAll('.order-dock .obtn');
+      var names = [];
       for (var i=0;i<btns.length;i++){
         var nm = btns[i].querySelector('.oname');
-        if (nm && nm.textContent.trim() === '防御'){ btns[i].click(); return {clicked:true}; }
+        if (nm) names.push(nm.textContent.trim());
       }
-      return {clicked:false};
+      var chips = document.querySelectorAll('.right .cl-def-radii .radius-chip').length;
+      for (var j=0;j<btns.length;j++){
+        var nm2 = btns[j].querySelector('.oname');
+        if (nm2 && nm2.textContent.indexOf('防御')>=0){ btns[j].click(); return {clicked:true, names:names, chips:chips}; }
+      }
+      return {clicked:false, names:names, chips:chips};
     })()`);
     ok(defRes.clicked, '应能找到"防御"指令按钮');
+    ok(defRes.names.join('|').indexOf('侦察') < 0, '指令坞不应再出现手动侦察');
+    ok(defRes.names.join('|').indexOf('区域防御') < 0, '防御与区域防御应合并为单一「防御」');
+    ok(defRes.names.join('|').indexOf('撤退') < 0, '指令坞不应出现撤退');
+    eq(defRes.chips, 3, '防御应提供 1 / 2 / 3 半径快捷按钮');
     await sleep(150);
     const afterDef = await evaluate(`(function(){
+      var st = window.__GAME__, g = st.game;
+      var sel = null;
+      for (var i=0;i<g.units.length;i++){ if (g.units[i].id === st.state.selected) sel = g.units[i]; }
       var rows = document.querySelectorAll('.left .unit-row');
       var marked = 0;
       rows.forEach(function(r){ if(r.textContent.indexOf('已下令')>=0) marked++; });
-      return { marked: marked };
+      var ord = sel && sel.orders && sel.orders.length ? sel.orders[sel.orders.length-1] : null;
+      return { marked: marked, ordType: ord ? ord.order : null, ordRadius: ord ? ord.radius : null,
+               pending: st.state.pending, stance: sel ? sel.stance : '', rad: sel ? sel.defendRadius : -1 };
     })()`);
     ok(afterDef.marked >= 1, '左栏应标记已下令单位');
+    eq(afterDef.ordType, 'O15', '点击防御应直接下达 O15（无需确认条）');
+    eq(afterDef.ordRadius, 2, '默认防御半径应为 2 hex');
+    eq(afterDef.stance, 'still', '防御在回合结算时生效（下令阶段不改姿态）');
+    eq(afterDef.pending, null, '一键防御不应遗留确认条 / pending 状态');
 
-    const reconRes = await evaluate(`(function(){
-      var btns = document.querySelectorAll('.order-dock .obtn');
-      for (var i=0;i<btns.length;i++){ if(btns[i].textContent.indexOf('侦察')>=0){ btns[i].click(); return {clicked:true}; } }
-      return {clicked:false};
+    // 精简后的指令坞 + 自动托管标记 + 编组入口
+    const dockCheck = await evaluate(`(function(){
+      var st = window.__GAME__, g = st.game;
+      var rows = document.querySelectorAll('.left .unit-row[data-uid]');
+      var picked = null;
+      for (var i=0;i<rows.length;i++){
+        var uid = rows[i].getAttribute('data-uid');
+        var u = window.GameCore.unitById(g, Number(uid));
+        if (!u || !u.alive || u.role==='airbase' || u.form==='C' || u.orders.length) continue;
+        if (u.proto.direct <= 0 && u.proto.indirect <= 0) continue;
+        picked = rows[i]; break;
+      }
+      if (!picked) return { ok:false, reason:'无可选单位' };
+      picked.click();
+      var names = [];
+      document.querySelectorAll('.order-dock .obtn .oname').forEach(function(n){ names.push(n.textContent.trim()); });
+      var chips = [];
+      document.querySelectorAll('.right .cl-def-radii .radius-chip').forEach(function(n){ chips.push(n.textContent.trim()); });
+      return { ok:true, names: names, chips: chips,
+               groupBtn: !!document.querySelector('.left .left-head .group-btn'),
+               autoPills: document.querySelectorAll('.left .auto-pill').length,
+               autoBox: document.querySelector('.right').textContent.indexOf('自动托管') >= 0,
+               groupBox: document.querySelector('.right').textContent.indexOf('新建集群') >= 0 };
     })()`);
-    ok(reconRes.clicked, '应能找到"侦察"指令按钮');
-    await sleep(120);
-    const pendingState = await evaluate('window.__GAME__.state.pending');
-    ok(pendingState === 'O04', '应进入侦察瞄准状态，实际 ' + pendingState);
-    await shot('05-侦察瞄准');
+    ok(dockCheck.ok, '应能选中未下令单位检查指令坞：' + (dockCheck.reason || ''));
+    eq(dockCheck.names.length, 3, '普通单位指令坞精简为火力 / 机动 / 防御 3 项，实际 ' + dockCheck.names.join('|'));
+    eq(dockCheck.chips.length, 3, '指令坞下方应有 3 个防御半径快捷');
+    ok(dockCheck.groupBtn, '左栏顶部应有「编组」按钮');
+    ok(dockCheck.autoPills >= 1, '左栏应对空闲单位显示「自动」托管标记');
+    ok(dockCheck.autoBox, '右栏应说明当前自动托管行为');
+    ok(dockCheck.groupBox, '单位面板应提供「新建集群」入口');
+    await shot('05-防御与自动托管');
 
     // 点击目标格规划路径（用钩子直接触发地图点击）
     const pathRes = await evaluate(`(function(){
@@ -409,12 +451,15 @@ function connect(wsUrl) {
       var cards = document.querySelectorAll('.left .space-card');
       var first = cards[0] ? cards[0].textContent : '';
       var enemyHidden = document.body.textContent.indexOf('敌方天基计划：未探测') >= 0;
-      return { count: cards.length, first: first, enemyHidden: enemyHidden,
+      var badge = (document.querySelector('.space-box .sc-badge')||{}).textContent || '';
+      return { count: cards.length, first: first, enemyHidden: enemyHidden, badge: badge,
                title: (document.querySelector('.space-box h4')||{}).textContent || '' };
     })()`);
     ok(spaceUI.title.indexOf('天基') >= 0, '左栏应有天基能力面板');
     ok(spaceUI.count >= 1, '应列出本方能力卡，实际 ' + spaceUI.count);
     ok(spaceUI.first.indexOf('IMAGING') >= 0 || spaceUI.first.indexOf('SAR') >= 0, '能力卡应显示类型，实际 ' + spaceUI.first.slice(0, 30));
+    ok(spaceUI.first.indexOf('全域覆盖') >= 0, '中美能力卡应显示全域覆盖，实际 ' + spaceUI.first.slice(0, 60));
+    ok(spaceUI.badge.indexOf('全域天基体系') >= 0 && spaceUI.badge.indexOf('抗电子干扰') >= 0, '左栏应提示全域天基体系与强抗电子干扰，实际 ' + spaceUI.badge);
     ok(spaceUI.enemyHidden, '未探测时不应显示敌方天基计划');
 
     const spaceCmd = await evaluate(`(function(){
@@ -454,6 +499,27 @@ function connect(wsUrl) {
     }
     ok(resolveUI.modal, '结束后应弹出结算界面');
     ok(resolveUI.turn === turnBefore + 1, '回合数应推进：' + turnBefore + ' → ' + resolveUI.turn);
+    const briefUI = await evaluate(`(function(){
+      var m = document.querySelector('.modal.resolve.brief');
+      if (!m) return { ok:false };
+      var h3s = [].map.call(m.querySelectorAll('.brief-sec h3'), function(h){ return h.textContent; });
+      var b = window.__GAME__.state.briefing || null;
+      return { ok:true, title: (m.querySelector('h2')||{}).textContent||'',
+               secs: h3s.join('|'), sums: m.querySelectorAll('.brief-summary .brief-sum li').length,
+               cols: m.querySelectorAll('.bs-col').length, rows: m.querySelectorAll('.bs-row').length,
+               assess: ((m.querySelector('.brief-assess-txt')||{}).textContent||''),
+               txt: m.textContent, hasBtn: !!m.querySelector('.modal-foot .primary'),
+               briefing: !!(b && b.title && b.summary && b.ours && b.theirs && b.stats && b.assessment) };
+    })()`);
+    ok(briefUI.ok, '回合结算应显示军语化战情通报');
+    ok(briefUI.title.indexOf('战情通报') >= 0, '弹层标题应为「第 N 回合战情通报」，实际 ' + briefUI.title);
+    ['一、战况综述', '二、我军行动与战果', '三、敌军行动与战果', '四、战果与损失统计', '五、态势评估'].forEach(s => ok(briefUI.secs.indexOf(s) >= 0, '战情通报应包含「' + s + '」，实际 ' + briefUI.secs));
+    ok(briefUI.sums >= 4, '战况综述应至少 4 条，实际 ' + briefUI.sums);
+    ok(briefUI.cols === 2 && briefUI.rows === 8, '战果与损失统计应为我军/敌军两栏共 8 行，实际 ' + briefUI.cols + ' / ' + briefUI.rows);
+    ok(briefUI.assess.indexOf('态势') >= 0, '应生成态势评估：' + briefUI.assess);
+    ok(briefUI.hasBtn, '战情通报应保留「继续」按钮');
+    ok(briefUI.briefing, '测试钩子 state.briefing 应暴露当期通报结构');
+    ['arc_vs_air', 'target_moved', '期望命中', '└', '（情报 L'].forEach(bad => ok(briefUI.txt.indexOf(bad) < 0, '战情通报不应出现程序化字样「' + bad + '」'));
     await shot('06-回合结算');
     await evaluate(`(function(){ var b=document.querySelector('.modal.resolve .modal-foot .primary'); if(b) b.click(); })()`);
     await sleep(250);
@@ -734,7 +800,7 @@ function connect(wsUrl) {
     await evaluate(`(function(){ var b=document.querySelector('.modal.deploy .modal-foot .primary'); if(b) b.click(); return true; })()`);
     await sleep(400);
 
-    // 区域防御（O15）：指令坞 → 半径选择 → 确认
+    // 防御（O15）：指令坞一键下达（默认半径 2）+ 1/2/3 半径快捷
     const zoneUi = await evaluate(`(function(){
       var st = window.__GAME__, g = st.game;
       var tank = null;
@@ -742,23 +808,30 @@ function connect(wsUrl) {
       if (!tank) return { ok:false, reason:'无装甲单位' };
       st.selectUnit(tank.id);
       var dockTxt = document.querySelector('.right').textContent;
-      st.pickOrder('O15');
-      var btns = document.querySelectorAll('.maphud button');
-      var labels = [];
-      for (var j=0;j<btns.length;j++) labels.push(btns[j].textContent);
-      // 选择 2 hex 半径
-      for (var k=0;k<btns.length;k++){ if (btns[k].textContent.indexOf('2 hex')>=0){ btns[k].click(); break; } }
-      var btns2 = document.querySelectorAll('.maphud button');
-      for (var m=0;m<btns2.length;m++){ if (btns2[m].textContent.indexOf('确认')>=0){ btns2[m].click(); break; } }
+      var chips = [];
+      var chipEls = document.querySelectorAll('.right .cl-def-radii .radius-chip');
+      for (var j=0;j<chipEls.length;j++) chips.push(chipEls[j].textContent.trim());
+      var btns = document.querySelectorAll('.order-dock .obtn');
+      var clicked = false;
+      for (var k=0;k<btns.length;k++){
+        var nm = btns[k].querySelector('.oname');
+        if (nm && nm.textContent.indexOf('防御')>=0){ btns[k].click(); clicked = true; break; }
+      }
       var ord = tank.orders && tank.orders.length ? tank.orders[tank.orders.length-1] : null;
-      return { ok:true, hasDock: dockTxt.indexOf('区域防御')>=0, labels: labels, radius: tank.defendRadius, stance: tank.stance,
+      var hudShown = !!document.querySelector('.maphud .hud-box');
+      return { ok:true, clicked: clicked, hasDock: dockTxt.indexOf('防御')>=0, labels: chips,
+               radius0: tank.defendRadius, stance: tank.stance, hudShown: hudShown,
                ordType: ord ? ord.order : null, ordRadius: ord ? ord.radius : null };
     })()`);
-    ok(zoneUi.ok, '应能对装甲单位下达区域防御：' + (zoneUi.reason || ''));
-    ok(zoneUi.hasDock, '指令坞应出现「区域防御」');
-    ok(zoneUi.labels.length >= 3, '区域防御确认条应提供半径选项');
-    eq(zoneUi.ordType, 'O15', '确认后应记录区域防御指令');
-    eq(zoneUi.ordRadius, 2, '确认后防御半径应为 2');
+    ok(zoneUi.ok, '应能对装甲单位下达防御：' + (zoneUi.reason || ''));
+    ok(zoneUi.clicked, '指令坞应有「防御」按钮');
+    ok(zoneUi.hasDock, '单位面板应显示防御相关信息');
+    eq(zoneUi.labels.length, 3, '防御半径快捷应提供 1 / 2 / 3 三档');
+    eq(zoneUi.ordType, 'O15', '点击后应直接记录防御指令');
+    eq(zoneUi.ordRadius, 2, '默认防御半径应为 2（无需确认条）');
+    eq(zoneUi.radius0, 0, '下令阶段不应立即写防御半径（回合结算时生效）');
+    eq(zoneUi.stance, 'still', '下令阶段不应立即改姿态');
+    eq(zoneUi.hudShown, false, '一键防御不应弹出确认条');
 
     // 战场遮断（O14）：空中基地 → 划定遮断区
     const interUi = await evaluate(`(function(){
@@ -918,7 +991,7 @@ function connect(wsUrl) {
     })()`);
     ok(clusterKey.ok, '应能选中集群：' + (clusterKey.reason || ''));
     eq(clusterKey.order, 'CLMOVE', '数字键 1 应触发集群机动');
-    ok(clusterKey.txt.indexOf('集群按最高机动值整体机动') >= 0, '应出现集群机动瞄准提示');
+    ok(clusterKey.txt.indexOf('全体成员') >= 0 && clusterKey.txt.indexOf('回合结算时执行') >= 0, '应出现集群机动瞄准提示（回合结算时执行）');
     eq(consoleErrors.length, 0, '集群热键不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
 
     // 结算后：区域防御生效、遮断区开始轰炸
@@ -1149,7 +1222,7 @@ function connect(wsUrl) {
     })()`);
     eq(casFeed.rows, 2, '战损通报应列出 2 条');
     ok(casFeed.txt.indexOf('我方损失') >= 0, '应标出「我方损失」');
-    ok(casFeed.txt.indexOf('敌方战果') >= 0, '应标出「敌方战果」');
+    ok(casFeed.txt.indexOf('我方战果') >= 0, '应标出「我方战果」');
     ok(casFeed.txt.indexOf('数字化装甲大队') >= 0, '应写明单位名');
     ok(casFeed.txt.indexOf('(4,7)') >= 0, '应写明损失位置');
     ok(casFeed.txt.indexOf('敌方装甲排') >= 0, '应写明击杀方');
@@ -1246,7 +1319,7 @@ function connect(wsUrl) {
     ok(ewAir.txt.indexOf('探测') >= 0, '右栏应显示预警机探测半径');
     eq(ewAir.fuelCap, 200, '中美机场油量储备应为 200');
 
-    // v1.28：O06 电磁压制改为选目标格（限本方视野内）
+    // v1.33：O06 电子压制改为自动托管（指令坞不再出现手动按钮），满足条件时自动生成带目标格的指令
     const ewTarget = await evaluate(`(function(){
       var st = window.__GAME__, GC = window.GameCore;
       st.newGame({scenario:'S1', seed:20261214, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
@@ -1254,25 +1327,28 @@ function connect(wsUrl) {
       var g = st.game;
       var camp = GC.aliveUnits(g,'A').filter(function(u){ return u.uid==='U48'; })[0];
       if (!camp) return { ok:false, reason:'无电子对抗营' };
+      GC.startBattle(g);
+      // 在电子对抗营视野内放置 2 个已知敌群，触发自动电子压制
+      var spots = GC.hneighbors(camp).filter(function(h){
+        return g.map.cells.has(h.q + ',' + h.r) && !GC.unitAt(g, h.q, h.r);
+      }).slice(0, 2);
+      if (spots.length < 2) return { ok:false, reason:'附近无空位' };
+      spots.forEach(function(h){ var e = GC.spawnUnit(g, 'U01', 'B', h.q, h.r); GC.setIntel(g, 'A', e.id, 2); });
       st.selectUnit(camp.id);
-      var btns = document.querySelectorAll('.order-dock .obtn');
-      var clicked = false;
-      for (var i=0;i<btns.length;i++){ if (btns[i].textContent.indexOf('指挥控制')>=0){ btns[i].click(); clicked = true; break; } }
-      if (!clicked) return { ok:false, reason:'无指挥控制按钮' };
-      var pendingKind = st.state.pending;
-      var hint = document.querySelector('.right').textContent;
-      // 选一个视野内的目标格
-      st.clickHex(camp.q, camp.r);
-      var camp2 = GC.unitById(g, camp.id);
-      var hasOrder = (camp2.orders||[]).some(function(o){ return o.order==='O06' && o.sub==='EW' && o.targetHex; });
-      return { ok:true, pendingKind: pendingKind, hint: hint, hasOrder: hasOrder,
-               order: (camp2.orders||[]).filter(function(o){ return o.order==='O06'; })[0] || null };
+      var names = [];
+      document.querySelectorAll('.order-dock .obtn .oname').forEach(function(n){ names.push(n.textContent.trim()); });
+      var rightTxt = document.querySelector('.right').textContent;
+      var auto = GC.autoFallbackOrders(g, 'A');
+      var ewo = auto.filter(function(o){ return o.unitId===camp.id && o.order==='O06'; })[0] || null;
+      var duty = GC.autoDutyLabel(g, camp);
+      return { ok:true, names:names, rightTxt:rightTxt, order:ewo, duty:duty };
     })()`);
-    ok(ewTarget.ok, '应能对电子对抗营下达区域电子压制：' + (ewTarget.reason || ''));
-    eq(ewTarget.pendingKind, 'O06', '点击指挥控制应进入 O06 选目标状态');
-    ok(ewTarget.hint.indexOf('电磁压制区') >= 0 || ewTarget.hint.indexOf('视野') >= 0, '应提示选择目标区与视野范围');
-    ok(ewTarget.hasOrder, '应成功下达带目标格的电子压制指令');
-    ok(ewTarget.order && ewTarget.order.targetHex, '指令应携带目标格');
+    ok(ewTarget.ok, '应能检查电子对抗营的自动托管：' + (ewTarget.reason || ''));
+    ok(ewTarget.names.join('|').indexOf('指挥控制') < 0 && ewTarget.names.join('|').indexOf('电子压制') < 0, '指令坞不应再出现手动电子压制：' + ewTarget.names.join('|'));
+    ok(ewTarget.rightTxt.indexOf('自动托管') >= 0 && ewTarget.duty.indexOf('电子压制') >= 0, '右栏应显示自动电子压制说明');
+    ok(!!ewTarget.order, '满足条件时自动兜底应生成 O06 指令');
+    eq(ewTarget.order && ewTarget.order.sub, 'EW', '自动电子压制应使用区域压制（EW）');
+    ok(ewTarget.order && ewTarget.order.targetHex, '自动电子压制应带目标格');
     ok(ewTarget.order && ewTarget.order.targetHex && ewTarget.order.targetHex.q !== undefined, '目标格应含坐标');
 
     // v1.29：预警机编队（探测 / 抗干扰 / 指挥接管 / 护航反制）
@@ -1309,6 +1385,7 @@ function connect(wsUrl) {
       }
       return { ok:true, name: f.aew.name, detect: f.aew.detect, area: f.aew.area,
                endurance: f.aew.endurance, jam: jam, escort: f.aew.escort, sead: f.aew.sead,
+               crews: f.awacsCrews, crew: f.awacsCrew, turnsLeft: f.awacsTurnsLeft,
                sources: src.length, txt: txt, hudTxt: hudTxt,
                foeIntel: foe ? GC.intelOf(g,'A',foe.id) : -1,
                foeDist: foe ? GC.hdist(src0, foe) : -1 };
@@ -1316,15 +1393,535 @@ function connect(wsUrl) {
     ok(awacsUi.ok, '应能读取预警机编队：' + (awacsUi.reason || ''));
     ok(awacsUi.sources >= 1, '预警机应提供探测源');
     eq(awacsUi.area, 'global', '中美预警机应为全域活动');
-    eq(awacsUi.detect, 18, '中美预警机探测半径应为 18 hex');
-    eq(awacsUi.endurance, 3, '中美预警机制空时间应为 3 回合');
+    eq(awacsUi.detect, 32, '中美预警机探测半径应为 32 hex');
+    eq(awacsUi.endurance, 6, '中美预警机制空时间应为 6 回合');
+    eq(awacsUi.crews, 2, '中美预警机应为双机组轮换');
+    eq(awacsUi.turnsLeft, 6, '中美预警机初始滞空应为 6 回合');
     eq(awacsUi.escort, 'stealth', '中美预警机应自带隐身护航机');
     eq(awacsUi.sead, 'full', '中美预警机应能完全反制敌方防空');
     ok(awacsUi.txt.indexOf('预警机') >= 0, '右栏应列出预警机编队');
     ok(awacsUi.txt.indexOf('探测') >= 0, '右栏应显示预警机探测范围');
+    ok(awacsUi.txt.indexOf('机组轮换') >= 0, '右栏应显示预警机机组轮换');
     ok(awacsUi.hudTxt.indexOf('护航反制') >= 0, '预警机应提供护航反制任务（出击确认条）');
     ok(awacsUi.hudTxt.indexOf('滞空') >= 0, '出击确认条应显示预警机滞空时间');
+    ok(awacsUi.hudTxt.indexOf('机组轮换') >= 0, '出击确认条应显示预警机机组轮换');
     ok(awacsUi.hudTxt.indexOf('隐身护航机') >= 0, '出击确认条应显示预警机护航机型');
+
+    /* ---------------------------------------------------- 21. 集群修复与操作简化（v1.33） */
+    group("21. 集群修复与操作简化（v1.33）");
+
+    // 21.1 编组模式 → 组建集群 → 集群面板
+    const grpSetup = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed:20261220, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.startBattle(g);
+      var spot = null;
+      for (var rr=5; rr<g.scenario.spec.height-5 && !spot; rr++){
+        for (var qq=5; qq<g.scenario.spec.width-12; qq++){
+          if (!g.map.cells.has(qq+','+rr)) continue;
+          if (GC.unitAt(g,qq,rr) || GC.unitAt(g,qq+1,rr) || GC.unitAt(g,qq,rr+1)) continue;
+          spot = {q:qq, r:rr}; break;
+        }
+      }
+      if (!spot) return { ok:false, reason:'找不到空位' };
+      var a = GC.spawnUnit(g, 'U05', 'A', spot.q, spot.r);
+      var b2 = GC.spawnUnit(g, 'U01', 'A', spot.q, spot.r);
+      var foe = GC.spawnUnit(g, 'U01', 'B', spot.q + 2, spot.r);
+      GC.setIntel(g, 'A', foe.id, 3);
+      st.selectUnit(a.id);
+      return { ok:true, a:a.id, b:b2.id, foe:foe.id, spot:spot };
+    })()`);
+    ok(grpSetup.ok, '应能构造集群测试场景：' + (grpSetup.reason || ''));
+    await sleep(100);
+    const groupModeCheck = await evaluate(`(function(){
+      var st = window.__GAME__;
+      var gbtn = document.querySelector('.left .left-head .group-btn');
+      if (!gbtn) return { ok:false, reason:'无编组按钮' };
+      gbtn.click();
+      var mode1 = st.state.groupMode;
+      var bar = document.querySelector('.left .cluster-bar');
+      var barTxt = bar ? bar.textContent : '';
+      var rowA = document.querySelector('.left .unit-row[data-uid="${grpSetup.a}"]');
+      var rowB = document.querySelector('.left .unit-row[data-uid="${grpSetup.b}"]');
+      if (!rowA || !rowB) return { ok:false, reason:'找不到单位行', rowA:!!rowA, rowB:!!rowB };
+      rowA.click(); rowB.click();
+      var msel = st.state.multiSel.slice();
+      var btn = null, bs = document.querySelectorAll('.left .cluster-bar button');
+      for (var i=0;i<bs.length;i++){ if (bs[i].textContent.indexOf('组建')>=0){ btn = bs[i]; break; } }
+      if (!btn) return { ok:false, reason:'无组建集群按钮' };
+      btn.click();
+      var g2 = st.game;
+      var cls = g2.clusters || [];
+      var cl = cls[cls.length - 1];
+      var rightTxt = document.querySelector('.right').textContent;
+      var grouped = document.querySelectorAll('.left .unit-row.grouped').length;
+      var flags = document.querySelectorAll('.left .cl-flag').length;
+      var cRow = document.querySelector('.left .unit-row.cluster');
+      return { ok:true, mode1:mode1, bar:!!bar, barTxt:barTxt, msel:msel,
+               clusters: cls.length, size: cl ? cl.unitIds.length : 0, sel: st.state.selected, cid: cl ? cl.id : null,
+               rightTxt: rightTxt, grouped: grouped, flags: flags, cRow: !!cRow,
+               modeAfter: st.state.groupMode, multiAfter: st.state.multiSel.length };
+    })()`);
+    ok(groupModeCheck.ok, '编组模式与组建流程应可用：' + (groupModeCheck.reason || ''));
+    eq(groupModeCheck.mode1, true, '点击「编组」应进入编组模式');
+    ok(groupModeCheck.bar && groupModeCheck.barTxt.indexOf('编组模式') >= 0, '编组模式应显示提示栏');
+    eq(groupModeCheck.msel.length, 2, '编组模式下点击单位行即可多选（无需按住 Ctrl）');
+    eq(groupModeCheck.clusters, 1, '应生成 1 个集群');
+    eq(groupModeCheck.size, 2, '集群应有 2 个成员');
+    eq(groupModeCheck.modeAfter, false, '组建后应退出编组模式');
+    eq(groupModeCheck.multiAfter, 0, '组建后多选集合应清空');
+    ok(groupModeCheck.rightTxt.indexOf('作战集群') >= 0, '右栏应自动打开集群面板');
+    ok(groupModeCheck.rightTxt.indexOf('已集结') >= 0, '同格集群应显示已集结');
+    ok(groupModeCheck.rightTxt.indexOf('集群防御') >= 0, '集群面板应提供一键集群防御');
+    eq(groupModeCheck.grouped, 2, '左栏应标记集群成员归属');
+    eq(groupModeCheck.flags, 2, '左栏成员行应显示「集」徽标');
+    ok(groupModeCheck.cRow, '左栏应列出作战集群');
+    await shot('21-编组与集群面板');
+
+    // 21.2 集群防御：半径快捷一键下达（整队 1 CP，结算生效）
+    const clusterDefUi = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      var g = st.game;
+      var cid = st.state.selected;
+      var cl = GC.clusterById(g, cid);
+      if (!cl) return { ok:false, reason:'未选中集群：' + cid };
+      var cp0 = GC.cpPool(g,'A') - GC.cpSpent(g,'A');
+      var chips = document.querySelectorAll('.right .cl-def-radii .radius-chip');
+      if (!chips.length) return { ok:false, reason:'无集群防御半径芯片' };
+      chips[0].click();
+      var m1 = GC.unitById(g, cl.unitIds[0]), m2 = GC.unitById(g, cl.unitIds[1]);
+      var o1 = m1.orders && m1.orders[0], o2 = m2.orders && m2.orders[0];
+      var offN = document.querySelectorAll('.right .order-dock .obtn.off').length;
+      var txtAfter = document.querySelector('.right').textContent;
+      var hud = !!document.querySelector('.maphud .hud-box');
+      var res = { ok:true, cid:cid, cp0:cp0, spent:GC.cpSpent(g,'A'),
+        ord1:o1?o1.order:null, r1:o1?o1.radius:null, ord2:o2?o2.order:null, r2:o2?o2.radius:null,
+        sameCluster: !!(o1 && o2 && o1.clusterId===cid && o2.clusterId===cid),
+        stance1:m1.stance, radius1:m1.defendRadius, offN:offN, txtAfter:txtAfter, hud:hud };
+      st.endTurn(); st.skipFx();
+      var cont = document.querySelector('.modal.resolve .modal-foot .primary'); if (cont) cont.click();
+      res.afterStance1 = m1.stance; res.afterRadius1 = m1.defendRadius; res.afterAlive1 = m1.alive;
+      res.afterStance2 = m2.stance; res.afterRadius2 = m2.defendRadius;
+      return res;
+    })()`);
+    ok(clusterDefUi.ok, '应能在集群面板下达防御：' + (clusterDefUi.reason || ''));
+    eq(clusterDefUi.cp0, 3, '开局应剩 3 CP');
+    eq(clusterDefUi.spent, 1, '整队集群防御只消耗 1 CP');
+    eq(clusterDefUi.ord1, 'O15', '成员 1 应写入防御指令');
+    eq(clusterDefUi.ord2, 'O15', '成员 2 应写入防御指令');
+    eq(clusterDefUi.r1, 1, '点击 1 hex 芯片后成员 1 半径应为 1');
+    eq(clusterDefUi.r2, 1, '点击 1 hex 芯片后成员 2 半径应为 1');
+    eq(clusterDefUi.sameCluster, true, '两名成员应带同一 clusterId');
+    eq(clusterDefUi.stance1, 'still', '下令阶段不应立即改姿态');
+    eq(clusterDefUi.hud, false, '一键集群防御不应弹出确认条');
+    ok(clusterDefUi.txtAfter.indexOf('本回合已下达集群指令') >= 0, '面板应提示本回合已执行集群指令');
+    ok(clusterDefUi.offN >= 2, '已行动后集群指令按钮应禁用并标出原因');
+    eq(clusterDefUi.afterStance1, 'defend', '结算后成员 1 应进入防御姿态');
+    eq(clusterDefUi.afterRadius1, 1, '结算后成员 1 防御半径应为 1');
+    eq(clusterDefUi.afterStance2, 'defend', '结算后成员 2 应进入防御姿态');
+    eq(clusterDefUi.afterRadius2, 1, '结算后成员 2 防御半径应为 1');
+
+    // 21.3 集群打击：地图点击 → 延迟结算 → 只结算一次
+    const clAtk = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed:20261221, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.startBattle(g);
+      var spot = null;
+      for (var rr=5; rr<g.scenario.spec.height-5 && !spot; rr++){
+        for (var qq=5; qq<g.scenario.spec.width-12; qq++){
+          if (!g.map.cells.has(qq+','+rr)) continue;
+          if (GC.unitAt(g,qq,rr) || GC.unitAt(g,qq+1,rr) || GC.unitAt(g,qq+2,rr)) continue;
+          spot = {q:qq, r:rr}; break;
+        }
+      }
+      if (!spot) return { ok:false, reason:'找不到空位' };
+      var a = GC.spawnUnit(g, 'U05', 'A', spot.q, spot.r);
+      var b2 = GC.spawnUnit(g, 'U01', 'A', spot.q, spot.r);
+      var foe = GC.spawnUnit(g, 'U01', 'B', spot.q + 2, spot.r);
+      GC.setIntel(g, 'A', foe.id, 3);
+      st.selectUnit(a.id);
+      document.querySelector('.left .left-head .group-btn').click();
+      document.querySelector('.left .unit-row[data-uid="' + a.id + '"]').click();
+      document.querySelector('.left .unit-row[data-uid="' + b2.id + '"]').click();
+      var bs = document.querySelectorAll('.left .cluster-bar button');
+      for (var i=0;i<bs.length;i++){ if (bs[i].textContent.indexOf('组建')>=0){ bs[i].click(); break; } }
+      var cl = (g.clusters || [])[0];
+      if (!cl) return { ok:false, reason:'集群未创建' };
+      var atkBtn = null, all = document.querySelectorAll('.right .order-dock .obtn');
+      for (var j=0;j<all.length;j++){ if (all[j].textContent.indexOf('集群打击')>=0){ atkBtn = all[j]; break; } }
+      if (!atkBtn) return { ok:false, reason:'无集群打击按钮' };
+      atkBtn.click();
+      var pending0 = st.state.pending;
+      st.clickHex(foe.q, foe.r);
+      var oA = a.orders && a.orders[0], oB = b2.orders && b2.orders[0];
+      var before = { dmg: foe.dmgAcc, alive: foe.alive, ammoA: a.ammo, ammoB: b2.ammo };
+      var offN = document.querySelectorAll('.right .order-dock .obtn.off').length;
+      var logTxt = (st.state.logAll || []).slice(-4).join('｜');
+      var pendingAfter = st.state.pending;
+      st.endTurn(); st.skipFx();
+      var cont = document.querySelector('.modal.resolve .modal-foot .primary'); if (cont) cont.click();
+      var evs = st.state.events || [];
+      var ca = evs.filter(function(e){ return e.type === 'cluster_attack'; });
+      return { ok:true, pending0:pending0, pendingAfter:pendingAfter,
+        ordA:oA?oA.order:null, ordB:oB?oB.order:null, atkFlag:!!(oA && oA.clusterAttack) && !!(oB && oB.clusterAttack),
+        sameCluster: !!(oA && oB && oA.clusterId === cl.id && oB.clusterId === cl.id),
+        dmgBefore:before.dmg, ammoA:before.ammoA, ammoB:before.ammoB, offN:offN, logTxt:logTxt,
+        caCount: ca.length, hit: ca[0] ? !!ca[0].hit : false, dmgAfter: foe.dmgAcc, foeAlive: foe.alive,
+        aAmmoAfter: a.ammo, bAmmoAfter: b2.ammo, logAll: (st.state.logAll || []).join('｜') };
+    })()`);
+    ok(clAtk.ok, '应能通过面板与地图下达集群打击：' + (clAtk.reason || ''));
+    eq(clAtk.pending0, 'CLFIRE', '点击集群打击应进入选目标状态');
+    eq(clAtk.ordA, 'O03', '成员 A 应写入火力指令');
+    eq(clAtk.ordB, 'O03', '成员 B 应写入火力指令');
+    eq(clAtk.atkFlag, true, '成员指令应带 clusterAttack 标记');
+    eq(clAtk.sameCluster, true, '成员指令应带同一 clusterId');
+    eq(clAtk.dmgBefore, 0, '下令阶段不应立即造成伤害');
+    eq(clAtk.pendingAfter, null, '下达后应退出选目标状态');
+    ok(clAtk.logTxt.indexOf('回合结算时执行') >= 0, '日志应说明集群打击在回合结算时执行');
+    ok(clAtk.offN >= 2, '已行动后集群指令按钮应禁用');
+    eq(clAtk.caCount, 1, '回合结算应只产生 1 条 cluster_attack 事件');
+    ok(clAtk.aAmmoAfter < clAtk.ammoA && clAtk.bAmmoAfter < clAtk.ammoB, '两名成员应各扣一次弹药');
+    ok(clAtk.dmgAfter > 0 || !clAtk.foeAlive, '结算应造成伤害或被击毁');
+    eq(consoleErrors.length, 0, '集群打击流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
+    // 21.4 加入 / 移出 / 解散 + 实时位置同步
+    const clManage = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed:20261222, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.startBattle(g);
+      var spot = null;
+      for (var rr=5; rr<g.scenario.spec.height-5 && !spot; rr++){
+        for (var qq=5; qq<g.scenario.spec.width-12; qq++){
+          if (!g.map.cells.has(qq+','+rr)) continue;
+          if (GC.unitAt(g,qq,rr) || GC.unitAt(g,qq+1,rr) || GC.unitAt(g,qq,rr+1)) continue;
+          spot = {q:qq, r:rr}; break;
+        }
+      }
+      if (!spot) return { ok:false, reason:'找不到空位' };
+      var a = GC.spawnUnit(g, 'U05', 'A', spot.q, spot.r);
+      var b2 = GC.spawnUnit(g, 'U01', 'A', spot.q, spot.r);
+      var c3 = GC.spawnUnit(g, 'U01', 'A', spot.q, spot.r + 1);
+      st.selectUnit(a.id);
+      document.querySelector('.left .left-head .group-btn').click();
+      document.querySelector('.left .unit-row[data-uid="' + a.id + '"]').click();
+      document.querySelector('.left .unit-row[data-uid="' + b2.id + '"]').click();
+      var bs = document.querySelectorAll('.left .cluster-bar button');
+      for (var i=0;i<bs.length;i++){ if (bs[i].textContent.indexOf('组建')>=0){ bs[i].click(); break; } }
+      var cl = (g.clusters || [])[0];
+      if (!cl) return { ok:false, reason:'集群未创建' };
+      var txt0 = document.querySelector('.right').textContent;
+      // 选中第三个单位 → 加入已有集群
+      var rowC = document.querySelector('.left .unit-row[data-uid="' + c3.id + '"]');
+      rowC.click();
+      var rightC = document.querySelector('.right').textContent;
+      var joinBtn = null, rb = document.querySelectorAll('.right .cluster-manage button');
+      for (var j=0;j<rb.length;j++){ if (rb[j].textContent.indexOf('加入')>=0){ joinBtn = rb[j]; break; } }
+      if (!joinBtn) return { ok:false, reason:'无加入集群按钮', right: rightC };
+      joinBtn.click();
+      var sizeAfterJoin = GC.clusterStats(g, cl).size;
+      var rightAfterJoin = document.querySelector('.right').textContent;
+      var grouped = document.querySelectorAll('.left .unit-row.grouped').length;
+      var memberRows = document.querySelectorAll('.right .cl-member').length;
+      // 实时位置：把 c3 移到 a 所在格后，集群应变为已集结
+      c3.q = a.q; c3.r = a.r;
+      st.selectUnit(cl.id);
+      var rightGathered = document.querySelector('.right').textContent;
+      // 移出 c3（列表最后一行的按钮）
+      var rows = document.querySelectorAll('.right .cl-member');
+      var lastRow = rows[rows.length - 1];
+      var rmBtn = lastRow ? lastRow.querySelector('button') : null;
+      if (!rmBtn) return { ok:false, reason:'无移出按钮' };
+      rmBtn.click();
+      var sizeAfterLeave = GC.clusterStats(g, cl).size;
+      var selAfterLeave = st.state.selected;
+      var clusterRows = document.querySelectorAll('.left .unit-row.cluster').length;
+      // 重新选中集群并解散
+      document.querySelector('.left .unit-row.cluster').click();
+      var disBtn = null, db = document.querySelectorAll('.right .cluster-manage button');
+      for (var k=0;k<db.length;k++){ if (db[k].textContent.indexOf('解散集群')>=0){ disBtn = db[k]; break; } }
+      if (!disBtn) return { ok:false, reason:'无解散集群按钮' };
+      disBtn.click();
+      var clustersAfterDisband = (g.clusters || []).length;
+      var selAfterDisband = st.state.selected;
+      // 21.5 单位防御半径快捷（1 hex）+ 自动侦察提示
+      var rowA = document.querySelector('.left .unit-row[data-uid="' + a.id + '"]');
+      rowA.click();
+      var chips = document.querySelectorAll('.right .cl-def-radii .radius-chip');
+      if (!chips.length) return { ok:false, reason:'无单位防御半径芯片' };
+      chips[0].click();
+      var ordA = a.orders && a.orders[0];
+      var recon = GC.aliveUnits(g, 'A').filter(function(u){ return GC.isAutoReconUnit(u); })[0];
+      var reconTxt = '';
+      if (recon){ st.selectUnit(recon.id); reconTxt = document.querySelector('.right').textContent; }
+      return { ok:true, cid: cl.id, cId: c3.id, txt0: txt0, sizeAfterJoin: sizeAfterJoin, rightAfterJoin: rightAfterJoin,
+        grouped: grouped, memberRows: memberRows, rightGathered: rightGathered,
+        sizeAfterLeave: sizeAfterLeave, selAfterLeave: selAfterLeave, clusterRows: clusterRows,
+        clustersAfterDisband: clustersAfterDisband, selAfterDisband: selAfterDisband,
+        unitOrd: ordA ? ordA.order : null, unitRadius: ordA ? ordA.radius : null,
+        cpSpent: GC.cpSpent(g,'A'), reconName: recon ? recon.name : null, reconTxt: reconTxt };
+    })()`);
+    ok(clManage.ok, '应能加入 / 移出 / 解散集群：' + (clManage.reason || ''));
+    ok(clManage.txt0.indexOf('已集结') >= 0, '同格集群应显示已集结');
+    eq(clManage.sizeAfterJoin, 3, '点击「加入」后集群应有 3 个成员');
+    ok(clManage.rightAfterJoin.indexOf('分散 2 处') >= 0, '加入不同格成员后应实时显示分散 2 处');
+    eq(clManage.grouped, 3, '左栏应更新 3 名成员归属标记');
+    eq(clManage.memberRows, 3, '集群面板应列出 3 名成员');
+    ok(clManage.rightGathered.indexOf('已集结') >= 0, '成员移到同格后集群面板应实时显示已集结');
+    eq(clManage.sizeAfterLeave, 2, '点击「移出」后集群应剩 2 人');
+    eq(clManage.selAfterLeave, clManage.cId, '移出成员后应自动选中该成员');
+    ok(clManage.clusterRows >= 1, '移出后集群仍应保留');
+    eq(clManage.clustersAfterDisband, 0, '点击「解散集群」后集群应消失');
+    eq(clManage.selAfterDisband, null, '解散后应清空选中');
+    eq(clManage.unitOrd, 'O15', '点击半径快捷应直接下达防御');
+    eq(clManage.unitRadius, 1, '点击 1 hex 半径快捷应记录半径 1');
+    ok(clManage.reconName, '阵营应编有侦察单位');
+    ok(clManage.reconTxt.indexOf('自动托管') >= 0 && clManage.reconTxt.indexOf('自动侦察') >= 0, '侦察单位面板应显示自动侦察托管说明');
+    await shot('22-集群成员与自动托管');
+    eq(consoleErrors.length, 0, '操作简化流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
+    /* ---------------------------------------------------- 22. 战略火箭军支援（v1.35） */
+    group("22. 战略火箭军支援（v1.35）");
+
+    const rocketUi = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed:20261225, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.startBattle(g);
+      var box = document.querySelector('.left .rocket-box');
+      var boxTxt = box ? box.textContent : '';
+      var rows = document.querySelectorAll('.left .unit-row[data-uid]');
+      var hqRow = null;
+      for (var i=0;i<rows.length;i++){
+        var u = GC.unitById(g, Number(rows[i].getAttribute('data-uid')));
+        if (u && u.uid === 'U14') { hqRow = rows[i]; break; }
+      }
+      if (!hqRow) return { ok:false, reason:'无指挥所行' };
+      hqRow.click();
+      var dockNames = Array.prototype.map.call(document.querySelectorAll('.right .order-dock .obtn .oname'), function(n){ return n.textContent.trim(); });
+      var foe = GC.aliveUnits(g, 'B').filter(function(x){ return !x.proto.air && x.role !== 'airbase'; })[0];
+      GC.setIntel(g, 'A', foe.id, 3);
+      var btns = document.querySelectorAll('.order-dock .obtn');
+      var hit = false;
+      for (var j=0;j<btns.length;j++){ if (btns[j].textContent.indexOf('火箭军支援')>=0){ btns[j].click(); hit = true; break; } }
+      var pend0 = st.state.pending;
+      var aimTxt = document.querySelector('.right').textContent;
+      st.clickHex(foe.q, foe.r);
+      var hud = document.querySelector('.hud-box.rocket-confirm');
+      var hudTxt = hud ? hud.textContent : '';
+      var okBtn = hud ? hud.querySelector('.primary') : null;
+      return { ok:true, boxTxt: boxTxt, dockNames: dockNames.join('|'), clicked: hit, pend0: pend0,
+               aimTxt: aimTxt, hudTxt: hudTxt, hudCls: hud ? hud.className : '', okEnabled: !!(okBtn && !okBtn.disabled),
+               foeName: foe.name };
+    })()`);
+    ok(rocketUi.ok, '应能进入战略火箭军支援流程：' + (rocketUi.reason || ''));
+    ok(rocketUi.boxTxt.indexOf('战略火箭军支援') >= 0, '左栏应有战略火箭军支援面板，实际 ' + rocketUi.boxTxt.slice(0, 60));
+    ok(rocketUi.boxTxt.indexOf('余量 3/3') >= 0, '左栏面板应显示余量 3/3，实际 ' + rocketUi.boxTxt.slice(0, 80));
+    ok(rocketUi.boxTxt.indexOf('就绪') >= 0, '左栏面板开局应显示就绪');
+    ok(rocketUi.dockNames.indexOf('火箭军支援 (2CP)') >= 0, '指挥所指令坞应含「火箭军支援 (2CP)」，实际 ' + rocketUi.dockNames);
+    ok(rocketUi.clicked && rocketUi.pend0 === 'O16', '点击后应进入 O16 瞄准状态，实际 ' + rocketUi.pend0);
+    ok(rocketUi.aimTxt.indexOf('选择已侦察的打击目标区') >= 0, '右栏应提示选择已侦察目标区');
+    ok(rocketUi.hudCls.indexOf('rocket-confirm') >= 0, '应出现火箭军支援确认条');
+    ok(rocketUi.hudTxt.indexOf('齐射 3 发') >= 0, '确认条应显示齐射 3 发，实际 ' + rocketUi.hudTxt.slice(0, 80));
+    ok(rocketUi.hudTxt.indexOf('作用半径 2 hex') >= 0, '确认条应显示作用半径 2 hex');
+    ok(rocketUi.hudTxt.indexOf('目标坐标已确认') >= 0, '确认条应显示精度链「目标坐标已确认」');
+    ok(rocketUi.hudTxt.indexOf('消耗 2 CP') >= 0, '确认条应显示 2 CP 消耗');
+    ok(rocketUi.hudTxt.indexOf('呼叫后指挥所位置暴露') >= 0, '确认条应提示指挥所暴露');
+    ok(rocketUi.hudTxt.indexOf(rocketUi.foeName) >= 0, '确认条应列出区内已侦察目标');
+    ok(rocketUi.okEnabled, '坐标已确认时应可下达齐射');
+    await shot('23-火箭军支援瞄准');
+
+    const rocketFire = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore, g = st.game;
+      var btn = document.querySelector('.hud-box.rocket-confirm .primary');
+      if (!btn) return { ok:false, reason:'无下达按钮' };
+      btn.click();
+      var hq = GC.aliveUnits(g, 'A').filter(function(u){ return u.uid === 'U14'; })[0];
+      var ord = hq.orders && hq.orders.length ? hq.orders[hq.orders.length - 1] : null;
+      var box = document.querySelector('.left .rocket-box');
+      return { ok:true, pending: st.state.pending, ord: ord ? ord.order : null, target: ord && ord.targetHex ? ord.targetHex.q + ',' + ord.targetHex.r : '',
+               cpSpent: GC.cpSpent(g, 'A'), left: g.rocketSupport.A.left, readyTurn: g.rocketSupport.A.readyTurn,
+               boxTxt: box ? box.textContent : '', log: st.state.log.slice(-2).join(' | '),
+               hud: document.querySelector('.maphud').textContent };
+    })()`);
+    ok(rocketFire.ok, '应能点击「下达齐射」：' + (rocketFire.reason || ''));
+    eq(rocketFire.pending, null, '下达后应退出瞄准状态');
+    eq(rocketFire.ord, 'O16', '指挥所应记录 O16 指令');
+    ok(rocketFire.target.length > 0, 'O16 应带目标坐标');
+    eq(rocketFire.cpSpent, 2, 'O16 应计入 2 CP');
+    eq(rocketFire.left, 2, '提交后火箭军余量应扣至 2');
+    eq(rocketFire.readyTurn, 4, 'T=1 呼叫 → 第 4 回合恢复');
+    ok(rocketFire.boxTxt.indexOf('余量 2/3') >= 0, '左栏应实时显示余量 2/3，实际 ' + rocketFire.boxTxt.slice(0, 90));
+    ok(rocketFire.boxTxt.indexOf('冷却 2 回合') >= 0, '左栏应显示冷却 2 回合，实际 ' + rocketFire.boxTxt.slice(0, 90));
+    ok(rocketFire.log.indexOf('火箭军支援') >= 0, '战报应记录已下达火箭军支援，实际 ' + rocketFire.log);
+    eq(rocketFire.hud, '', '下达后确认条应清空');
+
+    const rocketResolve = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore, g = st.game;
+      var foe = GC.aliveUnits(g, 'B').filter(function(x){ return !x.proto.air && x.role !== 'airbase'; })[0];
+      var dmg0 = foe ? foe.dmgAcc : 0, tier0 = foe ? foe.tier : 4;
+      st.endTurn();
+      st.skipFx();
+      var cl = document.querySelector('.modal.resolve .modal-foot .primary');
+      if (cl) cl.click();
+      var evs = (g.log[g.log.length - 1] || {}).events || [];
+      var rs = evs.filter(function(e){ return e.type === 'rocket_support'; })[0] || null;
+      var hits = evs.filter(function(e){ return e.type === 'rocket_hit'; });
+      var box = document.querySelector('.left .rocket-box');
+      return { ok:true, turn: g.turn, hasRs: !!rs, salvo: rs ? rs.salvo : 0, chain: rs ? rs.chain : '',
+               hitCount: hits.length, anyHit: hits.some(function(h){ return h.hit; }),
+               dmg0: dmg0, tier0: tier0, dmg1: foe ? foe.dmgAcc : 0, tier1: foe ? foe.tier : 4, alive: foe ? foe.alive : false,
+               boxTxt: box ? box.textContent : '', logTxt: st.state.logAll.join(' | ') };
+    })()`);
+    ok(rocketResolve.ok, '应能结束回合结算火箭军齐射');
+    eq(rocketResolve.turn, 2, '应推进到第 2 回合');
+    ok(rocketResolve.hasRs, '结算事件应含 rocket_support');
+    eq(rocketResolve.salvo, 3, '齐射 3 发');
+    eq(rocketResolve.chain, 'confirmed', '目标坐标已确认（全额）');
+    eq(rocketResolve.hitCount, 3, '3 发均做命中判定');
+    ok(rocketResolve.anyHit, '至少 1 发命中');
+    ok(rocketResolve.alive === false || rocketResolve.tier1 < rocketResolve.tier0 || rocketResolve.dmg1 > 0, '目标应承受伤害或降档');
+    ok(rocketResolve.boxTxt.indexOf('余量 2/3') >= 0, '结算后左栏仍显示余量 2/3');
+    ok(rocketResolve.boxTxt.indexOf('冷却 2 回合') >= 0, '第 2 回合左栏应显示冷却 2 回合，实际 ' + rocketResolve.boxTxt.slice(0, 90));
+    ok(rocketResolve.logTxt.indexOf('战略火箭军') >= 0, '战报应记录战略火箭军齐射');
+    await shot('24-火箭军支援结算后');
+
+    const noRocket = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed:20261225, playerFaction:'US', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.startBattle(g);
+      var rows = document.querySelectorAll('.left .unit-row[data-uid]');
+      var hqRow = null;
+      for (var i=0;i<rows.length;i++){
+        var u = GC.unitById(g, Number(rows[i].getAttribute('data-uid')));
+        if (u && u.uid === 'U14') { hqRow = rows[i]; break; }
+      }
+      if (hqRow) hqRow.click();
+      var dockNames = Array.prototype.map.call(document.querySelectorAll('.right .order-dock .obtn .oname'), function(n){ return n.textContent.trim(); });
+      return { ok:true, box: !!document.querySelector('.left .rocket-box'), dock: dockNames.join('|') };
+    })()`);
+    ok(!noRocket.box, '非中国阵营左栏不应显示战略火箭军支援面板');
+    ok(noRocket.dock.indexOf('火箭军支援') < 0, '非中国阵营指挥所不应出现火箭军支援指令，实际 ' + noRocket.dock);
+    eq(consoleErrors.length, 0, '战略火箭军支援流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
+    /* ---------------------------------------------------- 23. 战情通报军语化（v1.36） */
+    group('23. 战情通报军语化（v1.36）');
+    await evaluate(`(function(){ window.__GAME__.endTurn(); window.__GAME__.skipFx(); })()`);
+    let briefFlow = { ok: false, reason: '未弹出战情通报' };
+    for (let bi = 0; bi < 50; bi++) {
+      briefFlow = await evaluate(`(function(){
+        var st = window.__GAME__, g = st.game;
+        var m = document.querySelector('.modal.resolve.brief');
+        if (!m) return { ok:false, reason:'未弹出战情通报' };
+        var secs = [].map.call(m.querySelectorAll('.brief-sec h3'), function(h){ return h.textContent; }).join('|');
+        var b = st.state.briefing || null;
+        var txt = m.textContent;
+        return { ok:true, secs: secs, txt: txt, sums: m.querySelectorAll('.brief-summary .brief-sum li').length,
+                 cols: m.querySelectorAll('.bs-col').length, rows: m.querySelectorAll('.bs-row').length,
+                 assess: ((m.querySelector('.brief-assess-txt')||{}).textContent||''),
+                 sideBlocks: m.querySelectorAll('.brief-side').length,
+                 round: g.roundsPlayed, bTurn: b ? b.turn : -1, bOk: !!(b && b.title && b.summary.length >= 4 && b.assessment),
+                 bGroups: b ? (b.ours.groups.length + '/' + b.theirs.groups.length) : '' };
+      })()`);
+      if (briefFlow.ok) break;
+      await sleep(100);
+    }
+    await evaluate(`(function(){ var btn = document.querySelector('.modal.resolve.brief .modal-foot .primary'); if (btn) btn.click(); })()`);
+    ok(briefFlow.ok, '结束后应弹出军语化战情通报：' + (briefFlow.reason || ''));
+    ok(briefFlow.secs.indexOf('一、战况综述') >= 0 && briefFlow.secs.indexOf('五、态势评估') >= 0, '通报应含综述与评估：' + briefFlow.secs);
+    ok(briefFlow.sideBlocks === 2, '应分别列出我军与敌军行动两个板块，实际 ' + briefFlow.sideBlocks);
+    ok(briefFlow.sums >= 4 && briefFlow.cols === 2 && briefFlow.rows === 8, '综述/统计结构应完整：' + briefFlow.sums + ' / ' + briefFlow.cols + ' / ' + briefFlow.rows);
+    ok(briefFlow.assess.length >= 8 && briefFlow.assess.indexOf('态势') >= 0, '态势评估应给出明确判断：' + briefFlow.assess);
+    ok(briefFlow.bOk && briefFlow.bTurn === briefFlow.round, 'state.briefing 应与已结算回合一致：' + briefFlow.bTurn + ' / ' + briefFlow.round);
+    ok(briefFlow.txt.indexOf('战情通报') >= 0, '弹层应标明「战情通报」');
+    ['arc_vs_air', 'target_moved', '期望命中', '└', '（情报 L', '伤害 '].forEach(bad => ok(briefFlow.txt.indexOf(bad) < 0, '战情通报不应出现程序化字样「' + bad + '」'));
+    eq(consoleErrors.length, 0, '战情通报流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
+
+    /* ---------------------------------------------------- 24. 界面品质优化（v1.37） */
+    group('24. 界面品质优化（v1.37）');
+    const polish = await evaluate(`(function(){
+      var st = window.__GAME__;
+      st.newGame({scenario:'S1', seed:20261231, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var $ = function(s){ return document.querySelector(s); };
+      var q = function(s){ return document.querySelectorAll(s); };
+      var dbg = st.fxDebug(), out = {};
+      out.zoom = dbg.zoom; out.hexSize = dbg.hexSize;
+      out.hintToggle = (($('.maphint .hint-toggle') || {}).textContent || '');
+      out.hintOpen0 = !!$('.hud-box.hint');
+      out.legendMini = !!$('.legend.mini .legend-toggle');
+      out.lgGrid0 = !!$('.lg-grid');
+      out.logH = Math.round($('.logbar').getBoundingClientRect().height);
+      out.logLines = q('.log-line').length;
+      out.logLabel = (($('.log-label b') || {}).textContent || '');
+      out.objTitle = (($('.right .obj-title') || {}).textContent || '');
+      var ub = Array.prototype.find.call(q('.topbar button'), function(x){ return x.textContent.indexOf('重来本回合') >= 0; });
+      out.undoBtn = !!ub; out.undoDisabled0 = ub ? ub.disabled : null;
+      var bad = [];
+      q('.left .unit-row[data-uid]').forEach(function(r){
+        var bars = r.querySelector('.u-bars'); if (!bars) return;
+        var rr = r.getBoundingClientRect(), br = bars.getBoundingClientRect();
+        if (br.right > rr.right + 1) bad.push(r.getAttribute('data-uid'));
+        if (!r.querySelector('.u-nm')) bad.push('nm' + r.getAttribute('data-uid'));
+      });
+      out.badRows = bad.length;
+      $('.maphint .hint-toggle').click();
+      out.hintOpen1 = !!$('.hud-box.hint'); out.hintTips = q('.hint-list .hint-li').length;
+      $('.hint-head .sm').click();
+      out.hintOpen2 = !!$('.hud-box.hint');
+      $('.legend .legend-toggle').click();
+      out.lgItems = q('.legend .lg-item').length; out.lgSyms = q('.legend .lg-sym-item').length;
+      $('.legend .lg-close').click();
+      out.lgGrid2 = !!$('.lg-grid');
+      return out;
+    })()`);
+    ok(polish.zoom >= 1.1, '开局镜头应自动放大并聚焦己方部署区：zoom=' + polish.zoom + ' hex=' + polish.hexSize);
+    ok(polish.hintToggle.indexOf('作战目标') >= 0 && polish.hintOpen0 === false, '作战目标默认收起为地图左上角按钮：' + polish.hintToggle);
+    ok(polish.legendMini && polish.lgGrid0 === false, '图例默认收起为右下角按钮，不遮挡地图');
+    ok(polish.logH <= 92 && polish.logLines <= 4 && polish.logLabel === '战场日志', '日志栏高度与行数受控且不裁切：' + polish.logH + ' / ' + polish.logLines);
+    ok(polish.objTitle.indexOf('标准推演') >= 0, '右栏常驻任务目标卡：' + polish.objTitle);
+    ok(polish.badRows === 0, '左栏单位行状态条不溢出且名称可截断：bad=' + polish.badRows);
+    ok(polish.undoBtn && polish.undoDisabled0 === false, '顶栏应提供可用的「重来本回合」按钮');
+    ok(polish.hintOpen1 === true && polish.hintTips >= 10 && polish.hintOpen2 === false, '点击「作战目标」可展开 / 收起完整提示：' + polish.hintTips);
+    ok(polish.lgItems === 13 && polish.lgSyms === 5 && polish.lgGrid2 === false, '图例可展开（13 地形 + 5 符号）并可再次收起：' + polish.lgItems + '/' + polish.lgSyms);
+    await shot('34-界面优化-初始');
+    const polish2 = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      var rows = document.querySelectorAll('.left .unit-row[data-uid]'), target = null;
+      for (var i = 0; i < rows.length; i++){ var u = GC.unitById(st.game, Number(rows[i].getAttribute('data-uid'))); if (u && u.uid === 'U40') { target = rows[i]; break; } }
+      if (!target) target = rows[0];
+      target.click();
+      var dock = document.querySelectorAll('.order-dock .obtn');
+      var descs = document.querySelectorAll('.order-dock .obtn .odesc').length;
+      var keys = document.querySelectorAll('.order-dock .obtn .okey').length;
+      var ordered0 = 0; st.game.units.forEach(function(u){ ordered0 += (u.orders || []).length; });
+      var cp0 = st.state.cp;
+      var n = st.autoPlay();
+      var ordered1 = 0; st.game.units.forEach(function(u){ ordered1 += (u.orders || []).length; });
+      var b = Array.prototype.find.call(document.querySelectorAll('.topbar button'), function(x){ return x.textContent.indexOf('重来本回合') >= 0; });
+      var disabled1 = b.disabled; b.click();
+      var ordered2 = 0; st.game.units.forEach(function(u){ ordered2 += (u.orders || []).length; });
+      var g = st.game;
+      return { dock: dock.length, descs: descs, keys: keys, n: n, ordered0: ordered0, ordered1: ordered1, ordered2: ordered2,
+               cp0: cp0, cp2: st.state.cp, disabled1: disabled1, phase: st.state.phase,
+               cells: (g.map && g.map.cells && typeof g.map.cells.size === 'number') ? g.map.cells.size : -1,
+               explored: (g.explored && typeof g.explored.size === 'number') ? g.explored.size : -1 };
+    })()`);
+    ok(polish2.dock >= 1 && polish2.descs === polish2.dock && polish2.keys === polish2.dock, '指令坞每条指令常显说明与热键：' + polish2.descs + '/' + polish2.dock);
+    ok(polish2.n > 0 && polish2.ordered1 > 0 && polish2.ordered2 === 0 && polish2.cp2 === polish2.cp0, '「重来本回合」应撤销全部已下指令并恢复指挥点：' + polish2.ordered1 + '→' + polish2.ordered2 + ' CP ' + polish2.cp0 + '→' + polish2.cp2);
+    ok(polish2.cells > 100 && polish2.explored >= 0 && polish2.phase === 'command', '重来后地图 Map / 已探索 Set 与阶段完整：cells=' + polish2.cells + ' explored=' + polish2.explored);
+    await shot('35-界面优化-重来本回合后');
+    eq(consoleErrors.length, 0, '界面品质优化流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
 
     /* ---------------------------------------------------- 16. 视口无溢出 */
     group("14. 版面检查");    const layout = await evaluate(`(function(){
