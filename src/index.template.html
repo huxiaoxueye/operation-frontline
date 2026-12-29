@@ -7,7 +7,7 @@
 <style>
 :root{
   --bg:#0c1016; --bg2:#131922; --bg3:#1a212c; --line:#27323f; --line2:#34404e;
-  --fg:#e2e8f0; --fg2:#a3afbf; --fg3:#7b8798;
+  --fg:#e2e8f0; --fg2:#a3afbf; --fg3:#93a0b1;
   --accent:#5aa9d6; --accent2:#2c6d8f; --gold:#d8b45a; --red:#c8604e; --green:#6fbf8e;
   --olive:#8a9a66;
   --panel:#131a23;
@@ -522,6 +522,76 @@ button:focus-visible,.obtn:focus-visible,.hint-toggle:focus-visible{outline:2px 
 .panel h3{margin:12px 0 6px}
 @media (max-width:1250px){.tb-fac{display:none};.scen-pick .facs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:900px){.pick-grid .facs,.pick-grid .facs.diff-grid,.scen-pick .facs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* ── v1.38 可读性：左栏行压缩 / 对比度与最小字号 / 扁平收敛 / 新手指引 / 敌方动向 / 日志历史 ── */
+.panel::after{display:none}
+.unit-list{gap:2px}
+.unit-row{padding:3px 6px}
+.u-name{line-height:1.3}
+.u-sub{font-size:10.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unit-row.air .u-name{white-space:nowrap}
+.unit-row.air .u-sub{word-break:normal}
+.u-bars{margin-top:2px}
+.meter,.ml{font-size:10px}
+.fac-desc,.lg-title,.log-label span,.foe-go,.cl-m-stat,.cas-turn,.sc-meta,.sc-badge,.rb-badge,
+.space-box h4,.rocket-box h4,.air-auto .dim,.kind-tag,.cl-flag,.auto-pill,.hint-no{font-size:10.5px}
+button.lg-close{font-size:10.5px;padding:1px 6px}
+.modal{background:#141b24;border-color:var(--line2);box-shadow:0 0 0 3px rgba(90,169,214,.22)}
+.maptip{box-shadow:none}
+.coach-box{background:rgba(90,169,214,.08);border:1px solid var(--accent2);border-radius:4px;padding:6px 9px;margin-bottom:2px}
+.coach-title{font-size:11.5px;font-weight:700;color:var(--accent);letter-spacing:.5px;margin-bottom:3px}
+.coach-line{font-size:11.5px;color:var(--fg);line-height:1.55;padding:1px 0}
+button.coach-close{margin-top:5px;padding:2px 8px;font-size:10.5px}
+.foe-box{background:rgba(10,15,22,.5);border:1px solid var(--line);border-left:2px solid var(--red);border-radius:4px;padding:5px 9px;margin-top:2px}
+.foe-title{font-size:11px;color:#f0a898;font-weight:600;letter-spacing:.5px}
+.foe-line{font-size:11.5px;color:var(--fg2);line-height:1.5;word-break:keep-all}
+/* 敌方行：长单位名不再把命中预估挤成竖排——放不下时整块换行 */
+.unit-row.foe{flex-wrap:wrap;row-gap:1px}
+.unit-row.foe .dv{flex:0 0 auto;white-space:nowrap}
+.logbar{position:relative}
+button.log-toggle{margin-top:3px;padding:1px 5px;font-size:10.5px;line-height:1.3;background:var(--bg2);color:var(--fg3);border:1px solid var(--line);border-radius:3px;cursor:pointer;align-self:flex-start}
+button.log-toggle:hover{color:var(--fg);border-color:var(--accent2)}
+.logbar.expanded{overflow:visible}
+.logbar.expanded .log-lines{position:absolute;left:0;right:0;bottom:88px;height:300px;max-height:56vh;z-index:30;background:var(--panel);border-top:1px solid var(--line2);padding:8px 14px;overflow-y:auto}
+/* 右栏改为「滚动区 + 固定指令坞」：指令坞固定在底部，任何视口、任何滚动位置都看得见三个指令 */
+.panel.right{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.right-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 10px 16px;position:relative}
+.dock-pin{flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line2);padding:0 10px 10px}
+.dock-pin > h3:first-child{margin-top:10px}
+/* 简报：命题筛选 chip、战场命题标签、随机战场卡 */
+.scen-filter{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
+button.theme-chip{padding:2px 9px;font-size:11.5px;line-height:18px;background:var(--bg2);border:1px solid var(--line);color:var(--fg2);border-radius:3px;cursor:pointer}
+button.theme-chip:hover{border-color:var(--accent2);color:var(--fg)}
+button.theme-chip.on{background:#17324a;border-color:var(--accent);color:#d6ecff;font-weight:700}
+.fac-tags{font-size:10.5px;color:#7fb8d8;line-height:1.4;margin-top:2px}
+.fac-card.scen-random{border-style:dashed}
+/* 战场卡名称原用左侧色条色（#3a4655，对比度约 1.8:1），改为正文色；选中时金色，与边框和「已选」徽标一致 */
+.fac-card[data-scen] .fac-name,.fac-card.scen-random .fac-name{color:var(--fg)}
+.fac-card.sel-scen .fac-name{color:var(--gold)}
+/* ── v1.38 战场评价：六维度 + S/A/B/C（复盘与战报共用，扁平：仅底色与 1px 描边） ── */
+.rating{border:1px solid var(--line);border-radius:5px;background:var(--bg2);padding:12px 14px;margin:14px 0 4px}
+.rating-head{display:flex;align-items:center;gap:12px;margin-bottom:9px}
+.rating-grade{width:38px;height:38px;flex:0 0 38px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;border:1px solid var(--line2);border-radius:5px;background:var(--bg3);color:var(--fg2)}
+.rating-grade.g-S{color:var(--gold);border-color:var(--gold)}
+.rating-grade.g-A{color:var(--green);border-color:#3f6b52}
+.rating-grade.g-B{color:var(--accent);border-color:var(--accent2)}
+.rating-title{font-size:13px;font-weight:700;letter-spacing:.5px}
+.rating-total{font-size:12px;color:var(--fg2);font-variant-numeric:tabular-nums}
+.rating-dims{display:grid;grid-template-columns:1fr;gap:0}
+.rating-dim{display:grid;grid-template-columns:74px 46px 30px minmax(0,1fr);align-items:center;gap:8px;padding:4px 0;border-top:1px solid rgba(255,255,255,.05)}
+.rating-dim:first-child{border-top:none}
+.rating-name{color:var(--fg);font-size:12px}
+.rating-pips{display:flex;gap:2px}
+.rating-pips i{width:7px;height:11px;border:1px solid var(--line2);border-radius:1px;background:transparent}
+.rating-pips i.on{background:var(--fg2);border-color:var(--fg2)}
+.rating-score{color:var(--fg3);font-size:11px;font-variant-numeric:tabular-nums;text-align:right}
+.rating-text{color:var(--fg2);font-size:11.5px;line-height:1.45}
+.rating-note{margin-top:8px;padding-top:7px;border-top:1px solid var(--line);font-size:11px;color:var(--fg3);line-height:1.55}
+
+/* ── v1.39 十三阵营与十八战场：简报吸底操作栏 ───────────────────── */
+.modal.brief .brief-bar{position:sticky;bottom:-16px;margin:10px -24px -16px;padding:8px 24px 12px;background:#141b24;border-top:1px solid var(--line);z-index:3}
+.modal.brief .brief-bar .cfg-sum{margin-top:0}
+.modal.brief .brief-bar .modal-foot{margin-top:8px}
+@media (max-width:1250px){.modal.brief .brief-bar{margin-left:-20px;margin-right:-20px;padding-left:20px;padding-right:20px}}
 </style>
 </head>
 <body>

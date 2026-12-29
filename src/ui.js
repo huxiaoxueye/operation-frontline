@@ -72,6 +72,8 @@
   let logLines = [];
   let casualtyLog = [];     // 战损通报（我方损失 / 敌方战果）——《04》§16.16
   let hintDismissed = true;    // 作战目标 / 战术提示默认收起：展开会遮挡西侧部署区
+  let coachOff = false;         // 新手指引卡：首回合显示，可关闭并记住（localStorage）
+  try { coachOff = window.localStorage.getItem('qf-coach-off') === '1'; } catch (err) { coachOff = false; }
   let legendOpen = false;      // 地图图例默认收起，避免常驻遮挡地图
   let turnSnap = null;         // 本回合开始时的态势快照（支持「重来本回合」）
   let turnSnapLogLen = 0;
@@ -198,11 +200,21 @@
     });
     cv.addEventListener('contextmenu', e => { e.preventDefault(); cancelPending(); });
     // 滚轮：以光标所在格为锚点缩放（《06》§4.7）
+    // 滚轮：每帧合并为一次缩放（连续滚动不再逐事件重绘），手势停住后再按新格径重绘缓存层
     cv.addEventListener('wheel', e => {
       e.preventDefault();
+      if (!e.deltaY) return;
       const rect = cv.getBoundingClientRect();
-      const k = e.deltaY < 0 ? 1.12 : (e.deltaY > 0 ? 1 / 1.12 : 1);
-      if (k !== 1) zoomAt(e.clientX - rect.left, e.clientY - rect.top, k);
+      wheelX = e.clientX - rect.left; wheelY = e.clientY - rect.top;
+      wheelFactor *= e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomGestureUntil = performance.now() + 220;
+      if (!wheelRaf) wheelRaf = requestAnimationFrame(() => {
+        wheelRaf = 0;
+        const f = wheelFactor; wheelFactor = 1;
+        zoomAt(wheelX, wheelY, f);
+        clearTimeout(wheelSettle);
+        wheelSettle = setTimeout(() => { zoomGestureUntil = 0; draw(); }, 240);
+      });
     }, { passive: false });
     // 拖拽平移（任意键按住拖动，超过阈值才算拖拽）
     cv.addEventListener('mousedown', e => {
@@ -339,7 +351,22 @@
 
     const scen = el('div', 'scen-pick');
     scen.appendChild(el('h3', null, '战场'));
+    // 命题筛选（v1.38）：按《04》§11.1「战术命题」过滤全部战场；「随机战场」从当前筛选集里抽一个
+    let curTheme = 'all';
+    const chipRow = el('div', 'scen-filter');
+    const chipEls = [];
+    [['all', '全部']].concat(Object.keys(GC.THEMES).map(k => [k, GC.THEMES[k]])).forEach(([tid, name]) => {
+      const chip = el('button', 'theme-chip' + (tid === 'all' ? ' on' : ''), (tid === 'all' ? '✓ ' : '') + name);
+      chip.type = 'button';
+      chip.dataset.theme = tid;
+      chip.title = tid === 'all' ? '显示全部战场' : '只看「' + name + '」命题的战场';
+      chip.addEventListener('click', () => { curTheme = tid; applyTheme(); });
+      chipRow.appendChild(chip);
+      chipEls.push(chip);
+    });
+    scen.appendChild(chipRow);
     const sGrid = el('div', 'facs');
+    const scenCards = [];
     let firstScen = true;
     Object.keys(GC.SCENARIOS).forEach(sid => {
       const s = GC.SCENARIOS[sid];
@@ -350,19 +377,53 @@
       c.appendChild(el('div', 'fac-name', s.name + ' · ' + s.width + '×' + s.height));
       const objTxt = s.objectiveText ? (' · ' + s.objectiveText) : '';
       c.appendChild(el('div', 'fac-desc dim', s.maxTurns + ' 回合 · ' + s.vpCount + ' 控制点 · ' + LAYOUT_CN[s.layout || 'corridor'] + objTxt));
+      const tags = (s.themes || []).map(k => GC.THEMES[k]).filter(Boolean);
+      if (tags.length) c.appendChild(el('div', 'fac-tags', tags.join(' · ')));
       sGrid.appendChild(c);
+      scenCards.push(c);
     });
+    // 随机战场卡：不带 data-scen，与固定战场区分；选中后进入战场时抽签
+    const rndCard = el('div', 'fac-card scen-random');
+    rndCard.dataset.random = '1';
+    const rndDesc = el('div', 'fac-desc dim', '');
+    rndCard.appendChild(el('div', 'fac-name', '随机战场'));
+    rndCard.appendChild(rndDesc);
+    sGrid.appendChild(rndCard);
     scen.appendChild(sGrid);
     box.appendChild(scen);
+    function poolIds() { return GC.scenariosByTheme(curTheme); }
+    function applyTheme() {
+      const ids = poolIds();
+      chipEls.forEach(ch => {
+        const on = ch.dataset.theme === curTheme;
+        ch.classList.toggle('on', on);
+        ch.setAttribute('aria-pressed', on ? 'true' : 'false');
+        ch.textContent = (on ? '✓ ' : '') + (ch.dataset.theme === 'all' ? '全部' : GC.THEMES[ch.dataset.theme]);
+      });
+      scenCards.forEach(c => { c.style.display = ids.indexOf(c.dataset.scen) >= 0 ? '' : 'none'; });
+      // 候选不足 2 个时随机没有意义；当前选中的战场被筛掉时改选第一个可见的
+      rndCard.style.display = ids.length >= 2 ? '' : 'none';
+      const sel = box.querySelector('.fac-card.sel-scen');
+      const selVisible = sel && (sel === rndCard ? ids.length >= 2 : sel.style.display !== 'none');
+      if (!selVisible) {
+        box.querySelectorAll('.fac-card.sel-scen').forEach(c => c.classList.remove('sel-scen'));
+        const first = scenCards.find(c => c.style.display !== 'none');
+        if (first) first.classList.add('sel-scen');
+      }
+      const scope = curTheme === 'all' ? '全部' : '「' + GC.THEMES[curTheme] + '」';
+      rndDesc.textContent = '从' + scope + ' ' + ids.length + ' 个战场中随机抽一个';
+      rndCard.title = '进入战场时从' + scope + ' ' + ids.length + ' 个战场里等概率抽一个';
+      refreshSum();
+    }
     // 配置摘要：让玩家在任何时刻都看得见当前选择（难度/战场是本轮 v1.6 的重点）
     const cfgSum = el('div', 'cfg-sum');
-    box.appendChild(cfgSum);
     function refreshSum() {
       const p = box.querySelector('.fac-card.sel-p');
       const a = box.querySelector('.fac-card.sel-a');
       const d = box.querySelector('.fac-card.diff.sel');
       const sc = box.querySelector('.fac-card.sel-scen');
-      const scn = sc ? GC.SCENARIOS[sc.dataset.scen] : null;
+      const isRnd = !!(sc && sc.dataset.random);
+      const scn = sc && sc.dataset.scen ? GC.SCENARIOS[sc.dataset.scen] : null;
       cfgSum.innerHTML = '';
       const add = (k, v) => {
         const sp = el('span', 'cs-item');
@@ -373,9 +434,10 @@
       add('我方', p ? GC.FACTIONS[p.dataset.fid].name : '—');
       add('敌方', a ? GC.FACTIONS[a.dataset.fid].name : '—');
       add('AI 难度', d ? (DIFF_CN[d.dataset.diff] || d.dataset.diff) : '—');
-      add('战场', scn ? (scn.name + '（' + scn.width + '×' + scn.height + ' · ' + scn.maxTurns + ' 回合）') : '—');
+      const scTags = scn ? (scn.themes || []).map(k => GC.THEMES[k]).filter(Boolean).join(' / ') : '';
+      add('战场', scn ? (scn.name + '（' + scn.width + '×' + scn.height + ' · ' + scn.maxTurns + ' 回合' + (scTags ? ' · ' + scTags : '') + '）') : isRnd ? ('随机（' + poolIds().length + ' 选 1）') : '—');
     }
-    refreshSum();
+    applyTheme();
     const foot = el('div', 'modal-foot');
     const btn = el('button', 'primary', '进入战场');
     btn.addEventListener('click', () => {
@@ -383,16 +445,21 @@
       const a = document.querySelector('.facs .fac-card.sel-a');
       const d = document.querySelector('.fac-card.diff.sel') ;
       const sc = document.querySelector('.fac-card.sel-scen');
+      const picked = sc && sc.dataset.scen ? sc.dataset.scen : GC.pickRandomScenario(curTheme, Math.random());
       startGame({
         playerFaction: p ? p.dataset.fid : 'CN',
         aiFaction: a ? a.dataset.fid : 'RF',
         aiDifficulty: d ? d.dataset.diff : 'standard',
-        scenario: sc ? sc.dataset.scen : 'S1',
+        scenario: picked || 'S1',
         seed: 20261129
       });
     });
     foot.appendChild(btn);
-    box.appendChild(foot);
+    // 十三阵营 × 双方 + 十八战场：内容可滚动，配置摘要与「进入战场」吸底常驻（v1.39）
+    const bar = el('div', 'brief-bar');
+    bar.appendChild(cfgSum);
+    bar.appendChild(foot);
+    box.appendChild(bar);
     showOverlay('brief', box);
 
     // 选择交互
@@ -405,8 +472,8 @@
         refreshSum();
         return;
       }
-      if (card.dataset.scen) {
-        box.querySelectorAll('.fac-card[data-scen]').forEach(c => c.classList.remove('sel-scen'));
+      if (card.dataset.scen || card.dataset.random) {
+        box.querySelectorAll('.fac-card.sel-scen').forEach(c => c.classList.remove('sel-scen'));
         card.classList.add('sel-scen');
         refreshSum();
         return;
@@ -424,7 +491,7 @@
     selId = null; pending = null; logLines = []; multiSel = []; groupMode = false; casualtyLog = [];
     hintDismissed = true; legendOpen = false; turnSnap = null; turnSnapLogLen = 0;
     const hud0 = $('.maphud'); if (hud0) hud0.innerHTML = '';
-    scorch.length = 0; particles.length = 0; terrainKey = '';
+    scorch.length = 0; particles.length = 0; resetLayers();
     cam.zoom = 1; cam.panX = 0; cam.panY = 0;
     showOverlay('deploy', buildDeployBox());
     render();
@@ -456,7 +523,10 @@
     btn.addEventListener('click', () => {
       GC.startBattle(G);
       hideOverlay();
-      focusOwnDeploy();            // 开局镜头聚焦己方部署区（通行惯例：先看自己的部队）
+      focusOwnDeploy();            // 开局镜头：框住己方部署区与最近的控制点
+      const first = GC.aliveUnits(G, 'A').filter(u => u.role !== 'airbase' && u.form !== 'C')[0];
+      selId = first ? first.id : null;      // 开局即选中第一个可行动单位，让指令坞可见
+      logLines.push('部署完成：我方 ' + GC.aliveUnits(G, 'A').length + ' 个单位进入阵地，敌方集结区已在图上标出');
       snapshotTurn();              // 记录回合开始态势，支持「重来本回合」
       render();
     });
@@ -494,7 +564,7 @@
     flash('已恢复至本回合开始时的态势');
     return true;
   }
-  /** 开局镜头：放大到便于辨认棋子的档位，并尽量把己方部署区置于视野中心 */
+  /** 开局镜头：框住「己方部署区 + 最近的控制点」，并放大到便于辨认棋子的档位 */
   function focusOwnDeploy() {
     if (!G) return;
     const own = GC.aliveUnits(G, 'A');
@@ -502,11 +572,24 @@
     let sx = 0, sy = 0;
     own.forEach(u => { const p = GC.hexToPixel(u, 1); sx += p.x; sy += p.y; });
     sx /= own.length; sy /= own.length;
-    cam.zoom = 1.15;
+    // 包围盒（世界坐标，格径 = 1）：己方单位 + 离己方质心最近的控制点
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const grow = (p, pad) => { x0 = Math.min(x0, p.x - pad); y0 = Math.min(y0, p.y - pad); x1 = Math.max(x1, p.x + pad); y1 = Math.max(y1, p.y + pad); };
+    own.forEach(u => grow(GC.hexToPixel(u, 1), 1.2));
+    let best = null, bd = Infinity;
+    (G.scenario.vps || []).forEach(v => { const p = GC.hexToPixel(v, 1); const d = Math.hypot(p.x - sx, p.y - sy); if (d < bd) { bd = d; best = p; } });
+    if (best) grow(best, 1.6);
+    cam.zoom = 1;
+    computeLayout();
+    // 留出顶部工具条与底部比例尺的位置；放大档位限制在 1.15–1.35，兼顾可读与全局
+    const insetX = 28, insetT = 62, insetB = 46;
+    const availW = Math.max(200, cam.W - insetX * 2), availH = Math.max(160, cam.H - insetT - insetB);
+    const fit = Math.min(availW / ((x1 - x0) * cam.base), availH / ((y1 - y0) * cam.base));
+    cam.zoom = clamp(fit, 1.15, 1.35);
     computeLayout();
     const c = camCentered(cam.W, cam.H, hexSize);
-    cam.panX = cam.W / 2 - (c.ox + sx * hexSize);
-    cam.panY = cam.H / 2 - (c.oy + sy * hexSize);
+    cam.panX = cam.W / 2 - (c.ox + (x0 + x1) / 2 * hexSize);
+    cam.panY = insetT + availH / 2 - (c.oy + (y0 + y1) / 2 * hexSize);
     clampPan();
     computeLayout();
     draw();
@@ -523,6 +606,41 @@
     focusHex(list[idx], null);
   }
 
+  /** 战场评价区块（六维度 + S/A/B/C）：复盘与战报共用；近似口径与封顶原因随区块展示 */
+  function buildRatingBox(ev) {
+    if (!ev || !ev.dims) return el('div');
+    const box = el('div', 'rating');
+    const head = el('div', 'rating-head');
+    head.appendChild(el('div', 'rating-grade g-' + ev.grade, ev.grade));
+    const ht = el('div', 'rating-ht');
+    ht.appendChild(el('div', 'rating-title', '战场评价'));
+    ht.appendChild(el('div', 'rating-total', '总分 ' + ev.total + ' / ' + ev.max + ' · 六维度各 0–5 分'));
+    head.appendChild(ht);
+    box.appendChild(head);
+    const dims = el('div', 'rating-dims');
+    ev.dims.forEach(d => {
+      const row = el('div', 'rating-dim');
+      row.appendChild(el('div', 'rating-name', d.name));
+      const pips = el('div', 'rating-pips');
+      pips.setAttribute('role', 'img');
+      pips.setAttribute('aria-label', d.name + ' ' + d.score + ' / 5 分');
+      for (let i = 0; i < 5; i++) pips.appendChild(el('i', i < d.score ? 'on' : ''));
+      row.appendChild(pips);
+      row.appendChild(el('div', 'rating-score', d.score + '/5'));
+      row.appendChild(el('div', 'rating-text', d.text));
+      dims.appendChild(row);
+    });
+    box.appendChild(dims);
+    const notes = [];
+    if (ev.capped === 'loss') notes.push('战败封顶 C 级。');
+    else if (ev.capped === 'draw') notes.push('平局按 C 级评级结算。');
+    else if (ev.capped === 'unfinished') notes.push('对局尚未结束，暂按 C 级显示。');
+    if (ev.sBlocked === 'loss_ratio') notes.push('S 级另需损失比 ≤ 40%（己方降档 ÷ 敌方降档）。');
+    notes.push('情报效率为近似口径：当前版本侦察全自动且免费，分母改用感知行动次数。');
+    notes.push('档位按 288 局 AI 自对弈分位数校准。');
+    box.appendChild(el('div', 'rating-note', notes.join('')));
+    return box;
+  }
   function showDebrief() {
     const box = el('div', 'modal debrief');
     const r = G.result;
@@ -534,6 +652,7 @@
     [['控制点', s.A + ' : ' + s.B], ['存活单位', s.surviveA + ' : ' + s.surviveB], ['我方损失', G.units.filter(u => u.side === 'A' && !u.alive).length + ' / ' + G.units.filter(u => u.side === 'A').length], ['敌方损失', G.units.filter(u => u.side === 'B' && !u.alive).length + ' / ' + G.units.filter(u => u.side === 'B').length]]
       .forEach(([k, v]) => { const d = el('div', 'stat'); d.appendChild(el('div', 'sv', v)); d.appendChild(el('div', 'sk', k)); grid.appendChild(d); });
     box.appendChild(grid);
+    box.appendChild(buildRatingBox(GC.evaluateBattle(G)));
     const foot = el('div', 'modal-foot');
     const b1 = el('button', 'primary', '查看战报');
     b1.addEventListener('click', () => showReport());
@@ -549,6 +668,7 @@
     const box = el('div', 'modal report');
     box.appendChild(el('h2', null, '战后复盘 · ' + rep.scenario));
     box.appendChild(el('p', 'sub', rep.factions.player + ' vs ' + rep.factions.ai + ' · 难度 ' + (DIFF_CN[rep.difficulty] || rep.difficulty) + ' · ' + rep.turns + ' 回合 · ' + rep.reason));
+    box.appendChild(buildRatingBox(rep.rating || GC.evaluateBattle(G)));
     const kn = el('div', 'keynodes');
     kn.appendChild(el('h3', null, '关键决策节点'));
     const ul = el('ul');
@@ -1124,7 +1244,7 @@
     if (forced) { cb.checked = true; cb.disabled = true; pending.disengage = true; }
     else { cb.checked = pending.disengage; cb.addEventListener('change', e => { pending.disengage = e.target.checked; if (!e.target.checked) { pending.path = null; } renderNodeConfirm(); draw(); }); }
     disLine.appendChild(cb);
-    disLine.appendChild(el('span', null, '打后撤' + (forced ? '（欧阵营强制）' : '（开火后立即转移）')));
+    disLine.appendChild(el('span', null, '打后撤' + (forced ? '（英法强制）' : '（开火后立即转移）')));
     info.appendChild(disLine);
     if (pending.disengage) {
       info.appendChild(el('div', 'nc-line', pending.path ? ('转移落点 (' + pending.dest.q + ',' + pending.dest.r + ')，消耗 ' + GC.pathCost(G.map, pending.path) + ' / ' + node.nodeMp + ' 机动值') : '再点击一个格指定转移落点'));
@@ -1568,24 +1688,35 @@
     scorch.push({ q: h.q, r: h.r, big: !!big, turn: G ? G.turn : 0 });
     if (scorch.length > 60) scorch.shift();
   }
+  /* 弹坑焦痕贴图：按格径缓存，每帧只贴图，不再逐个弹坑新建径向渐变 */
+  let scorchSprites = null, scorchSpriteSize = -1;
+  function scorchSprite(big) {
+    if (scorchSpriteSize !== hexSize || !scorchSprites) { scorchSprites = {}; scorchSpriteSize = hexSize; }
+    const key = big ? 'big' : 'small';
+    if (scorchSprites[key]) return scorchSprites[key];
+    const r = hexSize * (big ? 0.9 : 0.6), dpr = window.devicePixelRatio || 1;
+    const half = r + 1, c = document.createElement('canvas');
+    c.width = c.height = Math.max(2, Math.ceil(half * 2 * dpr));
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, half * dpr, half * dpr);
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, 'rgba(16,12,9,0.62)');
+    g.addColorStop(0.55, 'rgba(30,22,16,0.34)');
+    g.addColorStop(1, 'rgba(30,22,16,0)');
+    x.fillStyle = g;
+    x.beginPath(); x.arc(0, 0, r, 0, 6.2832); x.fill();
+    x.strokeStyle = 'rgba(10,8,6,0.35)'; x.lineWidth = 1;
+    x.beginPath(); x.arc(0, 0, r * 0.42, 0, 6.2832); x.stroke();
+    return (scorchSprites[key] = { cv: c, half: half });
+  }
   function drawScorch(ctx) {
     if (!scorch.length || !G) return;
-    ctx.save();
     for (const sc of scorch) {
       if (sc.turn < G.turn - 1) continue;
       const p = GC.hexToPixel(sc, hexSize);
-      const cx = originX + p.x, cy = originY + p.y;
-      const r = hexSize * (sc.big ? 0.9 : 0.6);
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-      g.addColorStop(0, 'rgba(16,12,9,0.62)');
-      g.addColorStop(0.55, 'rgba(30,22,16,0.34)');
-      g.addColorStop(1, 'rgba(30,22,16,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
-      ctx.strokeStyle = 'rgba(10,8,6,0.35)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(cx, cy, r * 0.42, 0, 6.2832); ctx.stroke();
+      const sp = scorchSprite(sc.big);
+      ctx.drawImage(sp.cv, originX + p.x - sp.half, originY + p.y - sp.half, sp.half * 2, sp.half * 2);
     }
-    ctx.restore();
   }
   function spawnBurst(c, big, hit) {
     const n = big ? 22 : 12;
@@ -2251,7 +2382,7 @@
     p.appendChild(box);
   }
 
-  /** 战略火箭军支援状态面板（v1.35，仅中国阵营显示）：余量 / 冷却 / 呼叫入口提示 */
+  /** 战略火箭军支援状态面板（v1.35，仅种花家阵营显示）：余量 / 冷却 / 呼叫入口提示 */
   function drawRocketPanel() {
     const p = $('.left');
     if (!G || !GC.rocketHasSupport(G, 'A')) return;
@@ -2274,6 +2405,7 @@
 
   function render() {
     if (!G) { $('.topbar').innerHTML = ''; $('.left').innerHTML = ''; $('.right').innerHTML = ''; $('.logbar').innerHTML = ''; return; }
+    roadSigCache = '';                      // 对局状态可能已变（工兵开路等），下次取地形层时重算道路签名
     drawTop();
     drawLeft();
     drawRight();
@@ -2296,9 +2428,9 @@
     '装甲可「强行军」无视地形，代价是下回合整备不能开火',
     '察打一体无人机视野最大、机动最快，但很脆（DEF 35）',
     '右栏敌方列表直接给出命中与伤害，开火前先看那行数',
-    '空军半自动：选机场后每架飞机已按机型推荐任务与目标，「执行」或「一键执行推荐」即可；中美预警机 32 hex 探测、双机组无缝轮换全天候值守',
+    '空军半自动：选机场后每架飞机已按机型推荐任务与目标，「执行」或「一键执行推荐」即可；种花家与鹰酱的预警机 32 hex 探测、双机组无缝轮换全天候值守',
     '镜头：滚轮缩放 · 按住拖动平移 · F 聚焦选中 · Tab 切换单位 · 0 复位 · 点击右上小地图跳转',
-    '中国战略火箭军支援：选中指挥所 →「火箭军支援」，2 CP 呼叫 3 发齐射，可打任意已侦察目标区（每局 3 次 · 冷却 2 回合）',
+    '种花家战略火箭军支援：选中指挥所 →「火箭军支援」，2 CP 呼叫 3 发齐射，可打任意已侦察目标区（每局 3 次 · 冷却 2 回合）',
     '快捷键：H 作战目标 · L 图例 · Z 重来本回合 · G 编组 · Enter 结束回合 / 跳过回放'
   ];
   function drawHint() {
@@ -2527,6 +2659,7 @@
           }
         }
       }
+      info.querySelectorAll('.u-sub').forEach(s => { s.title = s.textContent; });   // 单行省略后，悬浮仍可看全
       row.appendChild(info);
       row.addEventListener('click', (e) => {
         if (!u.alive) return;
@@ -2645,15 +2778,59 @@
     return box;
   }
 
+  /** 新手指引卡：首回合在右栏顶部给出 3 条最关键的操作路径，可关闭并记住 */
+  function buildCoachBox() {
+    const box = el('div', 'coach-box');
+    box.appendChild(el('div', 'coach-title', '新手指引'));
+    ['① 已选中第一个单位：在下方「指令」里下达 火力打击 / 机动 / 防御',
+     '② 侦察、待机、工兵、补给、电子战 自动托管，无需下令',
+     '③ 安排好后点右上角「结束回合」；按 Z 可重来本回合'
+    ].forEach(t => box.appendChild(el('div', 'coach-line', t)));
+    const btn = el('button', 'coach-close', '不再提示');
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      coachOff = true;
+      try { window.localStorage.setItem('qf-coach-off', '1'); } catch (err) { /* 存储不可用时仅本次有效 */ }
+      render();
+    });
+    box.appendChild(btn);
+    return box;
+  }
+  /** 上回合敌方动向：把回合通报里的敌军行动压成两行常驻右栏，避免「不知道对手在干什么」 */
+  function buildFoeIntentBox() {
+    const b = lastBriefing;
+    if (!b || !b.theirs || !b.stats || !b.stats.theirs) return null;
+    const box = el('div', 'foe-box');
+    box.appendChild(el('div', 'foe-title', '上回合敌方动向 · 第 ' + b.turn + ' 回合'));
+    const acts = (b.theirs.groups || []).map(g => g.name + ' ' + g.items.length);
+    box.appendChild(el('div', 'foe-line', acts.length ? acts.join(' · ') : '未见明显行动'));
+    const t = b.stats.theirs;
+    box.appendChild(el('div', 'foe-line', '命中我方 ' + t.hits + ' 次 · 击毁我方 ' + t.kills.length + ' · 敌方损失 ' + t.losses.length));
+    return box;
+  }
+
   function drawRight() {
-    const p = $('.right');
-    p.innerHTML = '';
+    const host = $('.right');
+    host.innerHTML = '';
+    const p = el('div', 'right-scroll');      // 滚动区：任务目标、单位详情、提示与敌方列表
+    host.appendChild(p);
+    drawRightInto(p);
+    // 指令坞移出滚动区，固定在右栏底部：任何视口、任何滚动位置都看得见三个指令（v1.38）
+    const pin = p.querySelector('.dock-pin');
+    if (pin && p.isConnected) host.appendChild(pin);
+  }
+  function drawRightInto(p) {
+    const live = G.phase !== 'debrief';
+    if (live) {
+      // 任务目标与上回合敌方动向常驻右栏顶部：选中单位时也看得到
+      if (!coachOff && G.turn === 1 && G.phase === 'command') p.appendChild(buildCoachBox());
+      p.appendChild(el('h3', null, '任务目标'));
+      p.appendChild(buildObjectiveBox());
+      const foe = buildFoeIntentBox();
+      if (foe) p.appendChild(foe);
+    }
     if (!selId) {
-      if (G.phase !== 'debrief') {
-        p.appendChild(el('h3', null, '任务目标'));
-        p.appendChild(buildObjectiveBox());
-      }
-      p.appendChild(el('h3', null, G.phase === 'debrief' ? '战局结果' : '战场态势'));
+      p.appendChild(el('h3', null, live ? '战场态势' : '战局结果'));
       const known = GC.aliveUnits(G, 'B').filter(e => GC.intelOf(G, 'A', e.id) > 0);
       const sc = GC.score(G);
       const cp = GC.cpPool(G, 'A') - GC.cpSpent(G, 'A');
@@ -2814,7 +2991,7 @@
         p.appendChild(zlist);
       }
       p.appendChild(el('div', 'tip', '半自动：每架飞机按机型职能自动推荐任务、目标与突防方式，「执行」直接下达，「一键执行推荐」下达全部；「空袭」进入手动瞄准（突防方式默认自动，勾选「手动配置突防」可指定绕飞 / 防区外 / 强行突入）。'));
-      p.appendChild(el('div', 'tip', '制空权：一方空中战力 ≥ 对方 1.5 倍即掌握。掌握制空权可减少己方出击损失，并使对方地面单位暴露（情报 ≥ L2）。预警机自动侦察、指挥并带护航机伴随，无需指令；中美预警机双机组轮换，当班滞空耗尽即由备份机组无缝接替，全天候在位。'));
+      p.appendChild(el('div', 'tip', '制空权：一方空中战力 ≥ 对方 1.5 倍即掌握。掌握制空权可减少己方出击损失，并使对方地面单位暴露（情报 ≥ L2）。预警机自动侦察、指挥并带护航机伴随，无需指令；种花家与鹰酱的预警机双机组轮换，当班滞空耗尽即由备份机组无缝接替，全天候在位。'));
       p.appendChild(el('div', 'tip', '战场遮断：可划定于**我方实际控制区**、**我方有制空权的区域**（敌方空军抵近不了）或**隐身编队可抵近**处；每回合对区内敌军遮断轰炸，不耗油料。已划定的遮断区可**取消**或**重新布置**。'));
       return;
     }
@@ -2907,12 +3084,16 @@
         cb.appendChild(row);
         cb.appendChild(el('div', 'tip', '已编入集群：请用集群面板统一下达机动 / 打击 / 防御；集群指令在回合结算时执行。'));
         p.appendChild(cb);
-        p.appendChild(el('h3', null, '指令'));
-        p.appendChild(el('div', 'tip active', '该单位隶属集群 ' + cl.id + '：请到「集群指挥」统一下达指令。'));
+        const pin = el('div', 'dock-pin');
+        pin.appendChild(el('h3', null, '指令'));
+        pin.appendChild(el('div', 'tip active', '该单位隶属集群 ' + cl.id + '：请到「集群指挥」统一下达指令。'));
+        p.appendChild(pin);
         return;
       }
     }
-    p.appendChild(el('h3', null, '指令'));
+    // 指令坞吸底（v1.38）：任何视口下三个指令都可见，上方内容在它下面滚动
+    const pin = el('div', 'dock-pin');
+    pin.appendChild(el('h3', null, '指令'));
     const legal = GC.legalOrders(G, u);
     const dock = el('div', 'order-dock');
     legal.forEach((oid, i) => {
@@ -2930,7 +3111,7 @@
       dock.appendChild(b);
     });
     if (!legal.length) dock.appendChild(el('div', 'dim', '本回合指令已下达完毕'));
-    p.appendChild(dock);
+    pin.appendChild(dock);
     if (u.form !== 'C' && legal.indexOf('O15') >= 0 && G.phase === 'command') {
       const rr = el('div', 'cl-def-radii');
       rr.appendChild(el('span', 'dim', '防御半径（默认 2，单单位 1CP）：'));
@@ -2940,8 +3121,19 @@
         rb.addEventListener('click', (e) => { e.stopPropagation(); submitUnitDefend(r); });
         rr.appendChild(rb);
       }
-      p.appendChild(rr);
+      pin.appendChild(rr);
     }
+    if (pending) {
+      const hint = el('div', 'tip active');
+      hint.textContent = pending.kind === 'fire' ? '点击地图上的敌方单位或右侧敌方行直接开火'
+        : pending.kind === 'move' ? '点击目标格规划路径，再按「确认」'
+          : pending.kind === 'node_fire' ? '点击地图选择目标区域'
+            : pending.kind === 'interdict' ? '点击地图指定战场遮断区中心'
+              : pending.kind === 'rocket_support' ? '点击地图（或右侧敌方行）选择已侦察的打击目标区'
+              : '按提示在地图上选择目标';
+      pin.appendChild(hint);
+    }
+    p.appendChild(pin);
     if (u.form !== 'C') {
       // 自动托管说明与编组入口：置于指令之后，保证常用指令在首屏可见
       const duty = GC.autoDutyLabel(G, u);
@@ -2975,16 +3167,6 @@
         if (!others.length) cb.appendChild(el('div', 'tip', '编组：点击「新建集群（编组）」或左栏「编组」（快捷键 G），点选 2–4 个单位后组建。'));
         p.appendChild(cb);
       }
-    }
-    if (pending) {
-      const hint = el('div', 'tip active');
-      hint.textContent = pending.kind === 'fire' ? '点击地图上的敌方单位或右侧敌方行直接开火'
-        : pending.kind === 'move' ? '点击目标格规划路径，再按「确认」'
-          : pending.kind === 'node_fire' ? '点击地图选择目标区域'
-            : pending.kind === 'interdict' ? '点击地图指定战场遮断区中心'
-              : pending.kind === 'rocket_support' ? '点击地图（或右侧敌方行）选择已侦察的打击目标区'
-              : '按提示在地图上选择目标';
-      p.appendChild(hint);
     }
     // 敌方目标列表
     const foes = GC.aliveUnits(G, 'B').filter(e => GC.intelOf(G, 'A', e.id) >= 2);
@@ -3091,7 +3273,8 @@
     mb.appendChild(mrow);
     p.appendChild(mb);
 
-    p.appendChild(el('h3', null, '集群指令'));
+    const pin = el('div', 'dock-pin');
+    pin.appendChild(el('h3', null, '集群指令'));
     const dock = el('div', 'order-dock');
     const canCmd = G.phase === 'command';
     const mvChk = GC.clusterCanAct(G, c, 'move');
@@ -3111,7 +3294,7 @@
     dock.appendChild(cbtn('1', '集群机动', '点击地图目标格：全体成员各按自身机动前往（回合结算时执行）', pending && pending.order === 'CLMOVE', mvChk, 'CLMOVE'));
     dock.appendChild(cbtn('2', '集群打击', '点击敌方单位合力打击（需全员同格、情报 ≥2；回合结算时执行）', pending && pending.order === 'CLFIRE', atChk, 'CLFIRE'));
     dock.appendChild(cbtn('3', '集群防御', '一键下达防御（默认半径 2 hex；整队 1CP，回合结算时生效）', false, dfChk, 'CLDEF'));
-    p.appendChild(dock);
+    pin.appendChild(dock);
     if (canCmd) {
       const rr = el('div', 'cl-def-radii');
       rr.appendChild(el('span', 'dim', '防御半径（整队 1CP）：'));
@@ -3123,15 +3306,16 @@
         rb.addEventListener('click', (e) => { e.stopPropagation(); submitClusterDefend(r); });
         rr.appendChild(rb);
       }
-      p.appendChild(rr);
+      pin.appendChild(rr);
     }
     if (pending) {
       const hint = el('div', 'tip active');
       hint.textContent = pending.kind === 'cluster_move' ? '点击目标格：全体成员各按自身机动前往，回合结算时执行'
         : pending.kind === 'cluster_fire' ? '点击敌方单位（或下方敌方行）合力打击，回合结算时执行'
           : '';
-      if (hint.textContent) p.appendChild(hint);
+      if (hint.textContent) pin.appendChild(hint);
     }
+    p.appendChild(pin);
     // 可见敌方列表：点击直接下达集群打击
     const foes = GC.aliveUnits(G, 'B').filter(e => GC.intelOf(G, 'A', e.id) >= 2);
     if (foes.length) {
@@ -3160,16 +3344,22 @@
   }
 
 
+  let logExpanded = false;       // 日志历史：默认只显示最新 4 行，点「历史」展开
   function drawLog() {
     const l = $('.logbar');
     l.innerHTML = '';
+    l.classList.toggle('expanded', logExpanded);
     // 左侧固定标题，右侧只保留最新 4 行（4 × 18px + 内边距 ≤ 88px，保证不裁切）
     const lab = el('div', 'log-label');
     lab.appendChild(el('b', null, '战场日志'));
     lab.appendChild(el('span', null, logLines.length ? (logLines.length + ' 条记录') : '待记录'));
+    const tg = el('button', 'log-toggle', logExpanded ? '收起' : '历史');
+    tg.title = '展开 / 收起战场日志历史';
+    tg.addEventListener('click', e => { e.stopPropagation(); logExpanded = !logExpanded; drawLog(); });
+    lab.appendChild(tg);
     l.appendChild(lab);
     const body = el('div', 'log-lines');
-    const lines = logLines.slice(-4).reverse();
+    const lines = logLines.slice(logExpanded ? -40 : -4).reverse();
     if (!lines.length) body.appendChild(el('div', 'log-line dim', '尚无战况记录：下令、侦察与回合结算的结果将在此滚动显示。'));
     lines.forEach(t => {
       // 按阵营与关键词着色：我方 / 敌方 / 关键事件一眼可分
@@ -3191,9 +3381,13 @@
   const cam = { zoom: 1, panX: 0, panY: 0, base: 18, W: 0, H: 0 };
   const ZOOM_MIN = 0.55, ZOOM_MAX = 3.4;
   let drag = null, suppressClick = false;
+  let wheelFactor = 1, wheelRaf = 0, wheelX = 0, wheelY = 0, wheelSettle = 0;
   let showGrid = false;          // 六角格辅助线（默认关闭，《06》§4.1）
   let followFx = true;           // 战斗回放时镜头跟随动作
   const NB = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];   // 轴向六邻
+  const HEX_COS = [], HEX_SIN = [];             // 单位六边形的六个顶点方向（预计算，绘制时不再算三角函数）
+  for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); HEX_COS.push(Math.cos(a)); HEX_SIN.push(Math.sin(a)); }
+  const HEX_CORNERS = HEX_COS.map((c, i) => [c, HEX_SIN[i]]);
 
   function camCentered(W, H, hs) {
     const spec = G.scenario.spec;
@@ -3288,31 +3482,81 @@
     const p = GC.hexToPixel(c, hexSize);
     return { x: originX + p.x, y: originY + p.y };
   }
+  /* 裁剪矩形（屏幕坐标）：默认取视口；渲染缓存层时临时换成该层的范围 */
+  let cull = null;
   function onScreen(x, y, pad) {
     const m = pad === undefined ? hexSize * 2 : pad;
-    return x > -m && y > -m && x < cam.W + m && y < cam.H + m;
+    const x0 = cull ? cull.x0 : 0, y0 = cull ? cull.y0 : 0;
+    const x1 = cull ? cull.x1 : cam.W, y1 = cull ? cull.y1 : cam.H;
+    return x > x0 - m && y > y0 - m && x < x1 + m && y < y1 + m;
   }
 
-  let terrainCv = null, terrainKey = '';
-  function roadSig() {
+  /* ---------- 缓存层：视口 + 边距 ----------
+     地形与迷雾各渲染成一张比视口大一圈的位图。镜头平移时只做贴图（不重绘），
+     视口移出层的范围、或内容/格径变化时才重绘；滚轮缩放手势期间先用旧位图缩放贴图，
+     停手后再按新格径重绘，避免每次滚轮都整幅重画。 */
+  const LAYER_MARGIN = 0.55;                    // 边距占视口比例
+  const LAYER_MAX_PX = 9e6;                     // 单层像素预算（高分屏自动收窄边距，控制内存）
+  let zoomGestureUntil = 0;                     // 缩放手势窗口：期间允许用旧格径的层做缩放贴图
+  function layerCovers(L) {                     // 层在世界坐标（格径=1 的像素）里是否盖住当前视口
+    const e = 0.02;
+    return L.wx0 <= -originX / hexSize + e && L.wy0 <= -originY / hexSize + e &&
+           L.wx1 >= (cam.W - originX) / hexSize - e && L.wy1 >= (cam.H - originY) / hexSize - e;
+  }
+  function makeLayerRect() {                    // 以当前视口为中心的层范围；屏幕像素取整，贴图不重采样
+    const dpr = window.devicePixelRatio || 1;
+    let M = LAYER_MARGIN;
+    while (M > 0.15 && cam.W * (1 + 2 * M) * cam.H * (1 + 2 * M) * dpr * dpr > LAYER_MAX_PX) M -= 0.05;
+    const mx = Math.round(cam.W * M), my = Math.round(cam.H * M);
+    const R = { x: -mx, y: -my, w: cam.W + mx * 2, h: cam.H + my * 2, s: hexSize, ox: originX, oy: originY };
+    R.wx0 = (R.x - originX) / hexSize; R.wy0 = (R.y - originY) / hexSize;
+    R.wx1 = (R.x + R.w - originX) / hexSize; R.wy1 = (R.y + R.h - originY) / hexSize;
+    return R;
+  }
+  /** 取得（或重建）一层。render(ctx) 以「渲染时刻的屏幕坐标」作画，contentKey 标识内容是否变化 */
+  function fetchLayer(L, contentKey, render) {
+    if (L.cv && L.key === contentKey && (L.s === hexSize || performance.now() < zoomGestureUntil) && layerCovers(L)) return L;
+    const dpr = window.devicePixelRatio || 1;
+    const R = makeLayerRect();
+    if (!L.cv) L.cv = document.createElement('canvas');
+    L.cv.width = Math.max(1, Math.round(R.w * dpr));
+    L.cv.height = Math.max(1, Math.round(R.h * dpr));
+    const lctx = L.cv.getContext('2d');
+    lctx.setTransform(dpr, 0, 0, dpr, -R.x * dpr, -R.y * dpr);
+    const keepOx = originX, keepOy = originY, keepCull = cull;
+    originX = R.ox; originY = R.oy; cull = { x0: R.x, y0: R.y, x1: R.x + R.w, y1: R.y + R.h };
+    try { render(lctx); } finally { originX = keepOx; originY = keepOy; cull = keepCull; }
+    L.x = R.x; L.y = R.y; L.w = R.w; L.h = R.h; L.s = R.s; L.ox = R.ox; L.oy = R.oy;
+    L.wx0 = R.wx0; L.wy0 = R.wy0; L.wx1 = R.wx1; L.wy1 = R.wy1; L.key = contentKey;
+    return L;
+  }
+  function blitLayer(ctx, L) {                  // 把层贴到当前镜头：格径相同则 1:1 整张贴图，否则按比例缩放
+    // （实测：按源矩形裁剪后再贴图反而更慢，软件渲染下整张贴图走的是快速路径）
+    const k = hexSize / L.s;
+    ctx.drawImage(L.cv, originX + (L.x - L.ox) * k, originY + (L.y - L.oy) * k, L.w * k, L.h * k);
+  }
+  /** 新对局开始：清空所有渲染缓存 */
+  function resetLayers() {
+    terrainL.cv = null; terrainL.key = '';
+    fogL.cv = null; fogL.key = '';
+    visCache = null; visKey = ''; visFor = null;
+    mmBase = null; mmBaseKey = ''; mmBaseFor = null;
+    roadSigCache = ''; roadSigFor = null;
+    scorchSprites = null; scorchSpriteSize = -1;
+    sbHexSize = -1;
+  }
+  let roadSigCache = '', roadSigFor = null;
+  function roadSig() {                          // 道路网签名：随对局状态变化（render 时失效），不在每帧遍历全图
+    if (roadSigFor === G && roadSigCache) return roadSigCache;
     let n = 0, s = 0;
     for (const c of G.map.cells.values()) if (c.road) { n++; s += c.q * 31 + c.r; }
-    return n + ':' + s;
+    roadSigFor = G; roadSigCache = n + ':' + s;
+    return roadSigCache;
   }
-  /** 地形底图缓存：只在镜头/地图变化时重绘，悬停与回放帧直接贴图 */
+  const terrainL = { cv: null, key: '' };
+  /** 地形底图缓存层 */
   function terrainLayer() {
-    const dpr = window.devicePixelRatio || 1;
-    const key = [G.scenario.id, hexSize.toFixed(2), originX.toFixed(1), originY.toFixed(1), cam.W, cam.H, roadSig(), showGrid ? 1 : 0].join('|');
-    if (terrainCv && terrainKey === key) return terrainCv;
-    if (!terrainCv) terrainCv = document.createElement('canvas');
-    terrainCv.width = Math.max(1, Math.round(cam.W * dpr));
-    terrainCv.height = Math.max(1, Math.round(cam.H * dpr));
-    const tctx = terrainCv.getContext('2d');
-    tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    tctx.clearRect(0, 0, cam.W, cam.H);
-    renderTerrain(tctx);
-    terrainKey = key;
-    return terrainCv;
+    return fetchLayer(terrainL, G.scenario.id + '|' + (showGrid ? 1 : 0) + '|' + roadSig(), renderTerrain);
   }
 
   function renderTerrain(ctx) {
@@ -3588,9 +3832,25 @@
     }
     return vis;
   }
+  /* 可见集缓存：单位位置与视野没变就不重算；同时把可见格记入「已探索」（迷雾记忆） */
+  let visCache = null, visKey = '', visFor = null;
+  function currentVis() {
+    let k = '';
+    for (const u of GC.aliveUnits(G, 'A')) k += u.id + '@' + u.q + ',' + u.r + '/' + Math.ceil(GC.effectiveVision(G, u)) + ';';
+    if (visCache && visFor === G && visKey === k) return visCache;
+    visKey = k; visFor = G; visCache = visibleSet();
+    for (const h of visCache) G.explored.add(h);
+    return visCache;
+  }
+  const fogL = { cv: null, key: '' };
+  /** 迷雾缓存层：可见集、已探索范围或回合阶段变化时才重绘 */
+  function fogLayer() {
+    currentVis();
+    return fetchLayer(fogL, [visKey, G.explored.size, G.turn, G.phase].join('|'), drawFog);
+  }
   function drawFog(ctx) {
     fogPatterns(ctx);
-    const s = hexSize, vis = visibleSet();
+    const s = hexSize, vis = currentVis();
     const unknown = [], memory = [];
     for (const c of G.map.cells.values()) {
       const k = c.q + ',' + c.r;
@@ -3598,14 +3858,14 @@
       else if (!vis.has(k)) memory.push(c);
     }
     const unkSet = new Set(unknown.map(c => c.q + ',' + c.r));
-    const corners = [0, 1, 2, 3, 4, 5].map(i => [Math.cos(Math.PI / 180 * (60 * i - 30)), Math.sin(Math.PI / 180 * (60 * i - 30))]);
+    const corners = HEX_CORNERS;
     const EDGE = [[0, 1], [5, 0], [4, 5], [3, 4], [2, 3], [1, 2]];   // 六条边与 NB 邻格方向一一对应
     ctx.save();
     if (unknown.length) {
       // 未侦察区：双色调微差 + 交叉网纹 + 虚线格缘；只表现「未侦察」，不透露任何真实地形
       for (const c of unknown) {
         const q = cellPx(c); if (!onScreen(q.x, q.y)) continue;
-        ctx.fillStyle = h2(c.q, c.r) > 0.5 ? '#1a212c' : '#1e2631';
+        ctx.fillStyle = h2(c.q, c.r) > 0.5 ? '#1f2833' : '#242e3b';
         hexPath(ctx, q.x, q.y, s + 0.6); ctx.fill();
       }
       ctx.fillStyle = hatchPat;
@@ -3699,18 +3959,29 @@
     const hx = GC.pixelToHex((mx - g.ox) / g.k, (my - g.oy) / g.k, 1);
     return G.map.cells.has(hx.q + ',' + hx.r) ? hx : null;
   }
+  let mmBase = null, mmBaseKey = '', mmBaseFor = null;
   function drawMinimap() {
     const mm = document.querySelector('canvas.minimap');
     if (!mm || !G) return;
     const ctx = mm.getContext('2d'), w = mm.width, h = mm.height;
-    ctx.clearRect(0, 0, w, h);
     const g = minimapGeom(w, h);
-    for (const c of G.map.cells.values()) {
-      const p = GC.hexToPixel(c, 1);
-      const x = g.ox + p.x * g.k, y = g.oy + p.y * g.k;
-      ctx.fillStyle = G.explored.has(c.q + ',' + c.r) ? (TERRAIN_BASE[c.terrain] || ['#666666'])[0] : '#1b2028';
-      ctx.fillRect(x - g.k * 0.95, y - g.k * 0.95, g.k * 1.9, g.k * 1.9);
+    // 底图（地形着色 + 未侦察暗格）缓存：只在已探索范围变化时重画
+    const key = [G.scenario.id, w, h, G.explored.size].join('|');
+    if (!mmBase || mmBaseKey !== key || mmBaseFor !== G) {
+      if (!mmBase) mmBase = document.createElement('canvas');
+      mmBase.width = w; mmBase.height = h;
+      const b = mmBase.getContext('2d');
+      b.clearRect(0, 0, w, h);
+      for (const c of G.map.cells.values()) {
+        const p = GC.hexToPixel(c, 1);
+        const x = g.ox + p.x * g.k, y = g.oy + p.y * g.k;
+        b.fillStyle = G.explored.has(c.q + ',' + c.r) ? (TERRAIN_BASE[c.terrain] || ['#666666'])[0] : '#222b36';
+        b.fillRect(x - g.k * 0.95, y - g.k * 0.95, g.k * 1.9, g.k * 1.9);
+      }
+      mmBaseKey = key; mmBaseFor = G;
     }
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(mmBase, 0, 0);
     const dot = (u, col) => {
       const p = GC.hexToPixel(u, 1);
       ctx.fillStyle = col;
@@ -3724,9 +3995,11 @@
     ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1;
     ctx.strokeRect(g.ox + vx0 * g.k, g.oy + vy0 * g.k, (vx1 - vx0) * g.k, (vy1 - vy0) * g.k);
   }
+  let sbHexSize = -1;
   function updateScaleBar() {
     const sb = document.querySelector('.scalebar');
-    if (!sb) return;
+    if (!sb || sbHexSize === hexSize) return;          // 只在格径变化时重建
+    sbHexSize = hexSize;
     const w = hexSize * Math.sqrt(3);                  // 1 hex = 500 m（《04》§3.1）
     const n = hexSize >= 30 ? 1 : 2;
     sb.innerHTML = '';
@@ -3789,14 +4062,9 @@
     return h;
   }
   function hexPath(ctx, cx, cy, s) {
-    const pts = [];
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 180 * (60 * i - 30);
-      pts.push([cx + s * Math.cos(a), cy + s * Math.sin(a)]);
-    }
     ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < 6; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.moveTo(cx + s * HEX_COS[0], cy + s * HEX_SIN[0]);
+    for (let i = 1; i < 6; i++) ctx.lineTo(cx + s * HEX_COS[i], cy + s * HEX_SIN[i]);
     ctx.closePath();
   }
 
@@ -3815,10 +4083,6 @@
     ctx.fillRect(0, 0, W, H);
 
     const spec = G.scenario.spec;
-    // 迷雾记忆：玩家视野内的格子记为已探索
-    for (const u of GC.aliveUnits(G, 'A')) {
-      for (const h of GC.hrings(u, Math.ceil(GC.effectiveVision(G, u)))) G.explored.add(h.q + ',' + h.r);
-    }
 
     // 屏幕震动：爆炸冲击时整幅画面短促位移
     const sh = shakeOffset(now);
@@ -3826,8 +4090,8 @@
     ctx.translate(sh.x, sh.y);
 
     // 地形底图（缓存层）+ 迷雾三态（未知 / 已探索记忆 / 当前可见）
-    ctx.drawImage(terrainLayer(), 0, 0, W, H);
-    drawFog(ctx);
+    blitLayer(ctx, terrainLayer());
+    blitLayer(ctx, fogLayer());
 
     // 空战痕迹（画在地形之上、单位之下）
     drawAirCombatMarks(ctx);
@@ -4207,80 +4471,6 @@
     refreshTip();
   }
 
-  function drawTerrainMark(ctx, cx, cy, kind, s) {
-    if (!kind) return;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(0,0,0,0.42)'; ctx.fillStyle = 'rgba(0,0,0,0.34)';
-    ctx.lineWidth = Math.max(1, s * 0.08);
-    if (kind === 'tree') {
-      for (const [dx, dy] of [[-0.34, 0.2], [0.3, 0.26], [0, -0.24]]) {
-        ctx.beginPath(); ctx.arc(cx + s * dx, cy + s * dy, s * 0.19, 0, Math.PI * 2); ctx.fill();
-      }
-    } else if (kind === 'city') {
-      ctx.strokeRect(cx - s * 0.38, cy - s * 0.12, s * 0.3, s * 0.3);
-      ctx.strokeRect(cx + s * 0.04, cy - s * 0.34, s * 0.28, s * 0.26);
-    } else if (kind === 'water') {
-      ctx.beginPath();
-      ctx.moveTo(cx - s * 0.44, cy); ctx.quadraticCurveTo(cx - s * 0.15, cy - s * 0.2, cx + s * 0.1, cy);
-      ctx.quadraticCurveTo(cx + s * 0.32, cy + s * 0.18, cx + s * 0.46, cy);
-      ctx.stroke();
-    } else if (kind === 'hill') {
-      ctx.beginPath();
-      ctx.moveTo(cx - s * 0.42, cy + s * 0.26); ctx.lineTo(cx - s * 0.05, cy - s * 0.26); ctx.lineTo(cx + s * 0.3, cy + s * 0.26);
-      ctx.closePath(); ctx.stroke();
-    } else if (kind === 'road') {
-      ctx.setLineDash([s * 0.18, s * 0.16]);
-      ctx.beginPath(); ctx.moveTo(cx - s * 0.42, cy); ctx.lineTo(cx + s * 0.42, cy); ctx.stroke();
-      ctx.setLineDash([]);
-    } else if (kind === 'fort') {
-      ctx.beginPath();
-      ctx.moveTo(cx - s * 0.3, cy - s * 0.3); ctx.lineTo(cx + s * 0.3, cy + s * 0.3);
-      ctx.moveTo(cx + s * 0.3, cy - s * 0.3); ctx.lineTo(cx - s * 0.3, cy + s * 0.3);
-      ctx.stroke();
-    } else if (kind === 'sea') {
-      // 近海：双层波纹（深水）
-      ctx.strokeStyle = 'rgba(150,205,235,0.42)';
-      ctx.lineWidth = Math.max(1, s * 0.07);
-      for (const dy of [-0.16, 0.16]) {
-        ctx.beginPath();
-        ctx.moveTo(cx - s * 0.5, cy + s * dy);
-        ctx.quadraticCurveTo(cx - s * 0.16, cy + s * (dy - 0.22), cx + s * 0.08, cy + s * dy);
-        ctx.quadraticCurveTo(cx + s * 0.3, cy + s * (dy + 0.2), cx + s * 0.5, cy + s * dy);
-        ctx.stroke();
-      }
-    } else if (kind === 'surf') {
-      // 浅滩/滩涂：点状浪花 + 泡沫点
-      ctx.strokeStyle = 'rgba(200,232,245,0.5)';
-      ctx.fillStyle = 'rgba(215,238,248,0.42)';
-      ctx.lineWidth = Math.max(1, s * 0.07);
-      ctx.beginPath();
-      ctx.arc(cx - s * 0.2, cy - s * 0.06, s * 0.09, 0, Math.PI * 2); ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + s * 0.2, cy + s * 0.14, s * 0.07, 0, Math.PI * 2); ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + s * 0.02, cy - s * 0.22, s * 0.045, 0, Math.PI * 2); ctx.fill();
-    } else if (kind === 'isle') {
-      // 海岛：环形岸线
-      ctx.strokeStyle = 'rgba(225,214,160,0.6)';
-      ctx.lineWidth = Math.max(1, s * 0.09);
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, s * 0.3, s * 0.2, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(138,154,91,0.35)';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, s * 0.2, s * 0.12, 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (kind === 'airfield') {
-      // 机场工业区：跑道中线
-      ctx.strokeStyle = 'rgba(220,232,246,0.5)';
-      ctx.lineWidth = Math.max(1, s * 0.07);
-      ctx.setLineDash([s * 0.18, s * 0.16]);
-      ctx.beginPath(); ctx.moveTo(cx - s * 0.42, cy); ctx.lineTo(cx + s * 0.42, cy); ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    ctx.restore();
-  }
-
   /** 空战痕迹：在交战位置画一个逐渐淡去的交战标记 */
   function drawAirCombatMarks(ctx) {
     if (!G.airMarks || !G.airMarks.length) return;
@@ -4384,6 +4574,12 @@
       case 'hex': for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i); const px = cx + s * Math.cos(a), py = cy + s * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); break;
       case 'diamond': ctx.moveTo(cx, cy - s * 0.9); ctx.lineTo(cx + s * 0.8, cy); ctx.lineTo(cx, cy + s * 0.9); ctx.lineTo(cx - s * 0.8, cy); ctx.closePath(); break;
       case 'star': for (let i = 0; i < 10; i++) { const r = i % 2 ? s * 0.42 : s * 0.95; const a = Math.PI / 5 * i - Math.PI / 2; const px = cx + r * Math.cos(a), py = cy + r * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); break;
+      case 'pentagon': for (let i = 0; i < 5; i++) { const a = Math.PI / 180 * (72 * i - 90); const px = cx + s * 0.95 * Math.cos(a), py = cy + s * 0.95 * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); break;
+      case 'octagon': for (let i = 0; i < 8; i++) { const a = Math.PI / 180 * (45 * i + 22.5); const px = cx + s * 0.9 * Math.cos(a), py = cy + s * 0.9 * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); break;
+      case 'cross': { const a = s * 0.42, b = s * 0.9; ctx.moveTo(cx - a, cy - b); ctx.lineTo(cx + a, cy - b); ctx.lineTo(cx + a, cy - a); ctx.lineTo(cx + b, cy - a); ctx.lineTo(cx + b, cy + a); ctx.lineTo(cx + a, cy + a); ctx.lineTo(cx + a, cy + b); ctx.lineTo(cx - a, cy + b); ctx.lineTo(cx - a, cy + a); ctx.lineTo(cx - b, cy + a); ctx.lineTo(cx - b, cy - a); ctx.lineTo(cx - a, cy - a); ctx.closePath(); break; }
+      case 'chevron': ctx.moveTo(cx, cy - s * 0.9); ctx.lineTo(cx + s * 0.85, cy + s * 0.75); ctx.lineTo(cx + s * 0.35, cy + s * 0.75); ctx.lineTo(cx, cy + s * 0.1); ctx.lineTo(cx - s * 0.35, cy + s * 0.75); ctx.lineTo(cx - s * 0.85, cy + s * 0.75); ctx.closePath(); break;
+      case 'ring': ctx.arc(cx, cy, s * 0.9, 0, Math.PI * 2); ctx.moveTo(cx - s * 0.42, cy); ctx.arc(cx, cy, s * 0.42, 0, Math.PI * 2, true); break;
+      case 'shield': ctx.moveTo(cx - s * 0.78, cy - s * 0.82); ctx.lineTo(cx + s * 0.78, cy - s * 0.82); ctx.lineTo(cx + s * 0.78, cy + s * 0.05); ctx.quadraticCurveTo(cx + s * 0.55, cy + s * 0.7, cx, cy + s * 0.95); ctx.quadraticCurveTo(cx - s * 0.55, cy + s * 0.7, cx - s * 0.78, cy + s * 0.05); ctx.closePath(); break;
       default: roundRect(ctx, cx - s * 0.9, cy - s * 0.55, s * 1.8, s * 1.1, s * 0.2); break;
     }
   }

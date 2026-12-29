@@ -108,10 +108,10 @@ t('单位原型字段齐全且弹药上限为 100', () => {
   });
 });
 
-t('七阵营齐备且标签六项', () => {
+t('十三阵营齐备且标签六项', () => {
   const ids = Object.keys(GC.FACTIONS);
-  eq(ids.length, 7, '阵营数应为 7');
-  ['CN', 'US', 'RF', 'EU', 'JP', 'IN', 'IR'].forEach(id => ok(GC.FACTIONS[id], '缺少阵营 ' + id));
+  eq(ids.length, 13, '阵营数应为 13');
+  ['CN', 'US', 'RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA'].forEach(id => ok(GC.FACTIONS[id], '缺少阵营 ' + id));
   Object.keys(GC.FACTIONS).forEach(id => {
     const f = GC.FACTIONS[id];
     ['strikeChain', 'space', 'ew', 'drones', 'fires', 'ad'].forEach(k => {
@@ -640,7 +640,7 @@ t('标签机制实际生效：打击链 / 防空 / 天基 / 电子战', () => {
   ok(hUS > hIR, '强打击链标签应带来更高命中：' + hUS + ' vs ' + hIR);
 
   // 防空厚度：对空中目标命中加成
-  const g1 = duel({ playerFaction: 'EU' }); const g2 = duel({ playerFaction: 'IR' });
+  const g1 = duel({ playerFaction: 'DE' }); const g2 = duel({ playerFaction: 'IR' });
   const s1 = GC.spawnUnit(g1, 'U07', 'A', 5, 5); const t1 = GC.spawnUnit(g1, 'U10', 'B', 8, 5);
   const s2 = GC.spawnUnit(g2, 'U07', 'A', 5, 5); const t2 = GC.spawnUnit(g2, 'U10', 'B', 8, 5);
   const hE = GC.computeShot(g1, s1, t1, 'direct').H;
@@ -793,15 +793,17 @@ t('打后撤：同回合开火并转移；旧坐标打击判 NO_OP(target_moved)
   ok(res.events.some(e => e.type === 'noop' && e.reason === 'target_moved'), '旧坐标打击应判 NO_OP(target_moved)');
 });
 
-t('欧阵营强制打后撤（缺 disengage 的 O12 非法）', () => {
-  const g = duel({ playerFaction: 'EU' });
+t('英法阵营强制打后撤（缺 disengage 的 O12 非法）', () => {
+  ok(GC.K.NODE_FORCED_DISENGAGE.indexOf('UK') >= 0 && GC.K.NODE_FORCED_DISENGAGE.indexOf('FR') >= 0, '约翰牛与高卢鸡应强制打后撤');
+  ok(GC.K.NODE_FORCED_DISENGAGE.indexOf('DE') < 0, '汉斯猫不应强制打后撤');
+  const g = duel({ playerFaction: 'FR' });
   const node = GC.spawnUnit(g, 'U26', 'A', 5, 5);
   GC.spawnUnit(g, 'U01', 'B', 22, 5);
   node.nodeDeployLeft = 0; node.nodeState = 'ready';
   let r = GC.submitOrder(g, node.id, { order: 'O12', targetHex: { q: 22, r: 5 } });
-  ok(!r.ok && r.errors.join('').indexOf('打后撤') >= 0, '欧阵营节点必须带打后撤：' + r.errors.join('|'));
+  ok(!r.ok && r.errors.join('').indexOf('打后撤') >= 0, '英法阵营节点必须带打后撤：' + r.errors.join('|'));
   r = GC.submitOrder(g, node.id, { order: 'O12', targetHex: { q: 22, r: 5 }, disengage: { path: [{ q: 6, r: 5 }, { q: 7, r: 5 }] } });
-  ok(r.ok, '带打后撤的欧节点 O12 应成功：' + JSON.stringify(r.errors));
+  ok(r.ok, '带打后撤的高卢鸡节点 O12 应成功：' + JSON.stringify(r.errors));
 });
 
 t('精度链：情报 0/1/2 分别对应 no_recon / unconfirmed_coord / confirmed（v1.27：节点同样需要指挥链）', () => {
@@ -1133,7 +1135,7 @@ t('编队全失后基地可补充新编队（维护槽与容量允许）', () =>
 group('11. 接入形态 D：天基能力卡');
 
 t('能力卡按阵营「天基覆盖」标签配置：强 5 / 中 3 / 弱 1', () => {
-  const expect = { CN: 5, US: 5, RF: 3, EU: 3, JP: 5, IN: 3, IR: 1 };
+  const expect = { CN: 5, US: 5, RF: 3, UK: 3, FR: 3, DE: 1, JP: 5, IN: 3, IR: 1, PK: 1, KR: 3, KP: 1, SA: 3 };
   Object.keys(expect).forEach(fid => {
     const g = duel({ playerFaction: fid });
     eq(GC.spaceCardsOf(g, 'A').length, expect[fid], fid + ' 应有 ' + expect[fid] + ' 张能力卡');
@@ -1314,9 +1316,9 @@ t('被瘫痪的能力卡完全无效果（不提供情报增益）', () => {
  * ====================================================================== */
 group('12. 战场场景与 AI 难度');
 
-t('场景表覆盖 9 个战场，且每张地图都能建出来', () => {
+t('场景表覆盖 18 个战场，且每张地图都能建出来', () => {
   const ids = Object.keys(GC.SCENARIOS);
-  eq(ids.length, 9, '应有 9 个战场（v1.6 由 2 个扩展；v1.19 新增双桥要点 / 环城攻坚）');
+  eq(ids.length, 18, '应有 18 个战场（v1.6 七个 → v1.19 九个 → v1.39 十八个，每个命题 ≥4 张）');
   const layouts = new Set();
   ids.forEach(sid => {
     const s = GC.SCENARIOS[sid];
@@ -1338,10 +1340,10 @@ t('场景表覆盖 9 个战场，且每张地图都能建出来', () => {
     GC.aliveUnits(g, 'A').forEach(u => ok(g.map.cells.has(u.q + ',' + u.r), sid + ' A 方单位须在图内'));
     GC.aliveUnits(g, 'B').forEach(u => ok(g.map.cells.has(u.q + ',' + u.r), sid + ' B 方单位须在图内'));
   });
-  eq(layouts.size, 9, '九个战场应各有不同的建图骨架');
+  eq(layouts.size, 9, '十八个战场共用九种建图骨架（骨架齐全）');
 });
 
-t('七个战场各自能跑完整局且能分出胜负', () => {
+t('九个战场各自能跑完整局且能分出胜负', () => {
   Object.keys(GC.SCENARIOS).forEach(sid => {
     const g = GC.createGame({ scenario: sid, seed: 31415, playerFaction: 'CN', aiFaction: 'US', aiDifficulty: 'standard' });
     GC.startBattle(g);
@@ -1360,7 +1362,7 @@ t('七个战场各自能跑完整局且能分出胜负', () => {
   });
 });
 
-t('七个战场的地形骨架确实不同（河谷/城区/山隘/滨海/高原/三角洲）', () => {
+t('十八个战场的地形分布互不相同（河谷/城区/山隘/滨海/高原/三角洲等）', () => {
   const kinds = {};
   const sigs = {};
   Object.keys(GC.SCENARIOS).forEach(sid => {
@@ -1370,15 +1372,17 @@ t('七个战场的地形骨架确实不同（河谷/城区/山隘/滨海/高原/
     kinds[sid] = cnt;
     sigs[sid] = Object.keys(cnt).sort().map(k => k + ':' + cnt[k]).join('|');
   });
-  // ① 九个战场的地形分布签名互不相同
+  // ① 十八个战场的地形分布签名互不相同
   const uniq = new Set(Object.values(sigs));
-  eq(uniq.size, 9, '九个战场应各有不同的地形分布');
-  // ② 滨海：唯一含近海与滩涂的战场
+  eq(uniq.size, 18, '十八个战场应各有不同的地形分布');
+  // ② 滨海：只有滨海骨架战场（S5/S14/S15）含近海与滩涂
+  const coastalIds = Object.keys(GC.SCENARIOS).filter(sid => GC.SCENARIOS[sid].layout === 'coastal');
+  eq(coastalIds.join(','), 'S5,S14,S15', '滨海骨架战场应为 S5/S14/S15');
   Object.keys(GC.SCENARIOS).forEach(sid => {
-    if (sid === 'S5') return;
-    ok(!kinds[sid].T11, sid + ' 不应出现近海（只有 S5 是滨海战场）');
+    if (coastalIds.indexOf(sid) >= 0) return;
+    ok(!kinds[sid].T11, sid + ' 不应出现近海（只有滨海骨架战场有海岸线）');
   });
-  ok(kinds['S5'].T11 > 0, 'S5 滨海走廊应有近海');
+  coastalIds.forEach(sid => ok(kinds[sid].T11 > 0, sid + ' 滨海战场应有近海'));
   ok(kinds['S5'].T12 > 0, 'S5 滨海走廊应有滩涂');
   // ③ 河谷：存在渡口（桥）
   ok((kinds['S1'].TBR || 0) >= 2, 'S1 河谷走廊至少两处渡口');
@@ -1454,7 +1458,7 @@ t('装甲机动值大幅提升，且跨阵营同源', () => {
   eq(GC.UNITS.U04.mob, 9, '装甲侦察车机动 9');
   eq(GC.UNITS.U01.mob, 4, '步兵班机动 4');
   eq(GC.UNITS.U08.mob, 7, '自走炮机动 7（v1.20 与装甲排同机动）');
-  ['CN', 'US', 'RF', 'EU', 'JP', 'IN', 'IR'].forEach(fid => {
+  ['CN', 'US', 'RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA'].forEach(fid => {
     const g = GC.createGame({ scenario: 'S1', seed: 61, playerFaction: 'CN', aiFaction: fid, aiDifficulty: 'standard' });
     const t5 = g.units.find(u => u.uid === 'U05');
     const t6 = g.units.find(u => u.uid === 'U06');
@@ -1508,9 +1512,9 @@ t('打击链纵深：坐标确认时射程延长，未确认时不延长', () =>
   eq(GC.nodeEffectiveRange(node, 'no_recon'), node.nodeRange, '无侦察时射程不加成');
   eq(GC.nodeEffectiveRange(node, 'unconfirmed_coord'), node.nodeRange, '坐标未确认时不加成');
   eq(GC.nodeEffectiveRange(node, 'confirmed'), node.nodeRange + 8, '坐标确认时射程 +8');
-  const g2 = duel({ playerFaction: 'EU' });    // EU mid → +4
+  const g2 = duel({ playerFaction: 'FR' });    // 高卢鸡 mid → +4
   const n2 = GC.spawnUnit(g2, 'U24', 'A', 5, 5);
-  eq(GC.strikeChainBonus(n2).depth, 4, 'EU 打击链纵深 +4');
+  eq(GC.strikeChainBonus(n2).depth, 4, 'FR 打击链纵深 +4');
   const g3 = duel({ playerFaction: 'IR' });    // IR weak → 0
   const n3 = GC.spawnUnit(g3, 'U24', 'A', 5, 5);
   eq(GC.strikeChainBonus(n3).depth, 0, 'IR 打击链纵深 0');
@@ -1527,9 +1531,9 @@ t('远程火力射程与防空覆盖按阵营标签派生（≤±15%）', () => 
   eq(node2.nodeRange, 48, 'JP 火力 weak → 射程 48 hex');
   const ad2 = GC.spawnUnit(g2, 'U28', 'A', 8, 8);
   eq(ad2.adCoverage, Math.round(20 * 1.08), 'JP 防空 mid → 覆盖 22 hex');
-  const g3 = duel({ playerFaction: 'IR' });
+  const g3 = duel({ playerFaction: 'KP' });
   const ad3 = GC.spawnUnit(g3, 'U28', 'A', 8, 8);
-  eq(ad3.adCoverage, 20, 'IR 防空 weak → 覆盖 20 hex');
+  eq(ad3.adCoverage, 20, 'KP 防空 weak → 覆盖 20 hex');
 });
 
 t('依托天基预警：远程防空展开后弹道导弹命中期望减半（S15）', () => {
@@ -1750,7 +1754,7 @@ t('U31 察打一体无人机中队原型存在且属性符合基准', () => {
 });
 
 t('「无人体系」标签落地为编成规模：强 2 支 / 中 1 支 / 弱 0 支（JP 按新编制特例保留 1 支）', () => {
-  const expect = { CN: 2, US: 2, RF: 2, EU: 1, JP: 1, IN: 2, IR: 2 };
+  const expect = { CN: 2, US: 2, RF: 1, UK: 1, FR: 1, DE: 1, JP: 1, IN: 2, IR: 2, PK: 1, KR: 1, KP: 0, SA: 1 };
   Object.keys(GC.FACTIONS).forEach(fid => {
     const fac = GC.FACTIONS[fid];
     const n = fac.comp.U31 || 0;
@@ -1764,17 +1768,18 @@ t('「无人体系」标签落地为编成规模：强 2 支 / 中 1 支 / 弱 0
 
 t('无人机射程按「多域打击链」标签派生：CN 最远', () => {
   const ranges = {};
-  ['CN', 'US', 'RF', 'EU', 'IR'].forEach(fid => {
+  ['CN', 'US', 'RF', 'FR', 'DE', 'IR'].forEach(fid => {
     const g = duel({ playerFaction: fid });
     const d = GC.spawnUnit(g, 'U31', 'A', 5, 5);
     ranges[fid] = GC.directRange(g, d);
   });
   eq(ranges.CN, 8, 'CN（打击链 strong）无人机直瞄 8 hex');
   eq(ranges.US, 7, 'US（打击链 mid）无人机直瞄 7 hex');
-  eq(ranges.EU, 7, 'EU（打击链 mid）无人机直瞄 7 hex');
+  eq(ranges.FR, 7, 'FR（打击链 mid）无人机直瞄 7 hex');
+  eq(ranges.DE, 7, 'DE（打击链 mid）无人机直瞄 7 hex');
   eq(ranges.IR, 6, 'IR（打击链 weak）无人机直瞄 6 hex');
-  ok(ranges.CN > ranges.US && ranges.CN > ranges.EU && ranges.CN > ranges.IR, 'CN 的无人机距离必须最强');
-  ok(ranges.CN > ranges.IR, '中国的无人机距离应最强');
+  ok(ranges.CN > ranges.US && ranges.CN > ranges.FR && ranges.CN > ranges.IR, 'CN 的无人机距离必须最强');
+  ok(ranges.CN > ranges.IR, '种花家的无人机距离应最强');
 });
 
 t('CN 的无人机同时拿到打击链命中加成（战力最强）', () => {
@@ -1830,14 +1835,14 @@ t('有无人机的阵营必须保留「眼睛」单位（B19，v1.23 已签字�
     const r = GC.UNITS[uid].role;
     return r === 'recon' || r === 'air_assault';
   };
-  ['CN', 'US', 'RF', 'EU', 'IN', 'IR'].forEach(fid => {
+  Object.keys(GC.FACTIONS).filter(fid => (GC.FACTIONS[fid].comp.U31 || 0) > 0).forEach(fid => {
     const comp = GC.FACTIONS[fid].comp;
     const eyes = Object.keys(comp).filter(uid => comp[uid] > 0 && isEye(uid));
     ok(eyes.length > 0, fid + ' 拥有无人机但没有「眼睛」单位（侦察单位或空中突击单位）：情报是开火的门票，不能没有眼睛');
   });
 });
 
-t('v1.20 新编成：七阵营换装与新原型存在性', () => {
+t('v1.20 新编成：十三阵营换装与新原型存在性', () => {
   // 玩家诉求清单逐条核对（《04》§6.3）
   ok(GC.UNITS.U13.mob === 7, '工兵排机动应与装甲排相同（7）');
   ok(GC.UNITS.U14.mob === 8, '指挥所机动应提升到 8');
@@ -1845,16 +1850,16 @@ t('v1.20 新编成：七阵营换装与新原型存在性', () => {
   ok(GC.UNITS.U08.mob === 7, '自走炮排机动应与装甲排相同（7）');
 
   const CN = GC.FACTIONS.CN.comp, US = GC.FACTIONS.US.comp, RF = GC.FACTIONS.RF.comp;
-  const EU = GC.FACTIONS.EU.comp, IN = GC.FACTIONS.IN.comp;
-  // 中国：战术火箭炮营 + 战役导弹营 / 数字化装甲大队 / 增程自走炮营 / 中程反装甲防空连 / 突击直升机大队
-  ok((CN.U24 || 0) > 0 && (CN.U32 || 0) > 0, '中国应同时编有战术火箭炮营与战役导弹营');
+  const UK = GC.FACTIONS.UK.comp, FR = GC.FACTIONS.FR.comp, DE = GC.FACTIONS.DE.comp, IN = GC.FACTIONS.IN.comp;
+  // 种花家：战术火箭炮营 + 战役导弹营 / 数字化装甲大队 / 增程自走炮营 / 中程反装甲防空连 / 突击直升机大队
+  ok((CN.U24 || 0) > 0 && (CN.U32 || 0) > 0, '种花家应同时编有战术火箭炮营与战役导弹营');
   ok(GC.UNITS.U24.name.indexOf('战术火箭炮营') >= 0, 'U24 应更名为战术火箭炮营');
   ok(GC.UNITS.U24.indirect >= 40, '战术火箭炮营应具备全域打击（曲射 ≥40）');
   ok(GC.UNITS.U32.ap === true, '战役导弹营应具备打营级以下的能力');
   ok(GC.UNITS.U32.rounds === 2, '战役导弹营发数少（发射速率慢）');
-  ok((CN.U40 || 0) > 0, '中国应编有数字化装甲大队');
-  ok((CN.U44 || 0) > 0, '中国应编有增程自走炮营');
-  ok((CN.U42 || 0) > 0, '中国应编有中程反装甲/防空连');
+  ok((CN.U40 || 0) > 0, '种花家应编有数字化装甲大队');
+  ok((CN.U44 || 0) > 0, '种花家应编有增程自走炮营');
+  ok((CN.U42 || 0) > 0, '种花家应编有中程反装甲/防空连');
   // v1.30 组织规模调整：升格后数值同步提升
   eq(GC.UNITS.U40.name, '数字化装甲大队', 'U40 应改称数字化装甲大队');
   ok(GC.UNITS.U40.atk >= 150 && GC.UNITS.U40.def >= 125, '数字化装甲大队应为中方最强装甲力量（ATK ' + GC.UNITS.U40.atk + ' / DEF ' + GC.UNITS.U40.def + '）');
@@ -1862,22 +1867,40 @@ t('v1.20 新编成：七阵营换装与新原型存在性', () => {
   ok(GC.UNITS.U44.indirect >= 20, '增程自走炮营曲射应达 20 hex');
   eq(GC.UNITS.U42.name, '中程反装甲/防空连', 'U42 应改称中程反装甲/防空连');
   ok(GC.UNITS.U42.coverage >= 16, '中程反装甲/防空连防空覆盖应达 16 hex');
-  ok((CN.U33 || 0) > 0, '中国应编有突击直升机大队');
-  // 美国：空降机步排 + 空中突击队
-  ok((US.U39 || 0) > 0, '美国应编有空降机步排');
-  ok((US.U35 || 0) > 0, '美国应编有空中突击队');
-  // 俄罗斯：空中突击队 + 近程反装甲防空 + 强化自走炮
-  ok((RF.U35 || 0) > 0, '俄罗斯应编有空中突击队');
-  ok((RF.U43 || 0) > 0, '俄罗斯应编有近程反装甲/防空排');
-  ok((RF.U45 || 0) > 0, '俄罗斯应编有强化自走炮排');
-  // 欧洲：机步排 + 炮兵班 + 直升机大队
-  ok((EU.U38 || 0) > 0, '欧洲应编有机步排');
-  ok((EU.U41 || 0) > 0, '欧洲应编有炮兵班');
-  ok((EU.U36 || 0) > 0, '欧洲应编有直升机大队');
-  // 印度：机步排 + 空中机步班 + 机步反装甲防空
-  ok((IN.U38 || 0) > 0, '印度应编有机步排');
-  ok((IN.U37 || 0) > 0, '印度应编有空中机步班');
-  ok((IN.U46 || 0) > 0, '印度应编有机步反装甲/防空排');
+  ok((CN.U33 || 0) > 0, '种花家应编有突击直升机大队');
+  // 鹰酱：空降机步排 + 空中突击队
+  ok((US.U39 || 0) > 0, '鹰酱应编有空降机步排');
+  ok((US.U35 || 0) > 0, '鹰酱应编有空中突击队');
+  // 大毛：机步连 + 火箭炮营 + 无人机侦察班（数量·炮兵纵深）
+  ok((RF.U38 || 0) >= 2, '大毛应编有两个机步连');
+  ok((RF.U24 || 0) > 0, '大毛应编有战术火箭炮营');
+  ok((RF.U03 || 0) > 0, '大毛应编有无人机侦察班');
+  // 约翰牛：特种侦察 + 精锐机步 + 巡航导弹 + 空中突击
+  ok((UK.U54 || 0) > 0 && (UK.U26 || 0) > 0, '约翰牛应编有特种侦察组与巡航导弹连');
+  ok((UK.U04 || 0) > 0 && (UK.U36 || 0) > 0, '约翰牛应编有突击队空中突击排与直升机大队');
+  // 高卢鸡：快速反应机步 + 卡车炮 + 远程防空
+  ok((FR.U54 || 0) > 0 && (FR.U41 || 0) > 0, '高卢鸡应编有特种侦察组与卡车炮连');
+  ok((FR.U26 || 0) > 0 && (FR.U28 || 0) > 0, '高卢鸡应编有巡航导弹连与中程防空连');
+  // 汉斯猫：重甲集群 + 密集防空
+  ok((DE.U06 || 0) >= 2 && (DE.U24 || 0) > 0, '汉斯猫应编有两个装甲连与火箭炮营');
+  ok((DE.U28 || 0) >= 2, '汉斯猫应编有两个中程防空连');
+  // 巴巴羊：中械装甲 + 远火与弹道导弹
+  ok((GC.FACTIONS.PK.comp.U05 || 0) >= 2 && (GC.FACTIONS.PK.comp.U24 || 0) > 0 && (GC.FACTIONS.PK.comp.U25 || 0) > 0, '巴巴羊应编有装甲营、远程火箭炮营与弹道导弹连');
+  // 泡菜国：K2 装甲连 + K9 与火箭炮
+  ok((GC.FACTIONS.KR.comp.U06 || 0) > 0 && (GC.FACTIONS.KR.comp.U45 || 0) > 0 && (GC.FACTIONS.KR.comp.U24 || 0) > 0, '泡菜国应编有装甲连、自行火炮连与火箭炮营');
+  // 小虎：大规模炮兵与弹道导弹
+  ok((GC.FACTIONS.KP.comp.U55 || 0) > 0 && (GC.FACTIONS.KP.comp.U25 || 0) > 0 && (GC.FACTIONS.KP.comp.U01 || 0) >= 2, '小虎应编有重型火箭炮连、弹道导弹连与预备步兵营');
+  // 骆驼：昂贵装甲与防空
+  ok((GC.FACTIONS.SA.comp.U06 || 0) > 0 && (GC.FACTIONS.SA.comp.U29 || 0) > 0 && (GC.FACTIONS.SA.comp.U28 || 0) > 0, '骆驼应编有主战坦克连与远程/中程防空');
+  // v1.39 新原型：特种侦察组 / 重型火箭炮连
+  eq(GC.UNITS.U54.role, 'recon', 'U54 特种侦察组应为侦察单位');
+  ok(GC.UNITS.U54.vis >= 12, 'U54 特种侦察组视野应达 12');
+  eq(GC.UNITS.U55.art, true, 'U55 重型火箭炮连应为炮兵');
+  ok(GC.UNITS.U55.indirect >= 18, 'U55 重型火箭炮连曲射应达 18');
+  // 白象：机步排 + 空中机步班 + 机步反装甲防空
+  ok((IN.U38 || 0) > 0, '白象应编有机步排');
+  ok((IN.U37 || 0) > 0, '白象应编有空中机步班');
+  ok((IN.U46 || 0) > 0, '白象应编有机步反装甲/防空排');
   // 机动口径：机步排/机步反装甲与机步排同机动；卡车炮排（原炮兵班）改配后获得较高机动性
   eq(GC.UNITS.U38.mob, 7, '机步排机动应为 7');
   eq(GC.UNITS.U41.mob, 9, '卡车炮排机动应为 9（较高机动性）');
@@ -1991,7 +2014,7 @@ t('v1.22 战略隐身轰炸机：中美专属、全域打击、大作用半径�
   eq(strat.fuelFactor, 1 / 3, '战略轰炸机油耗应同为常规的 1/3');
   ok(GC.UNITS.U47.atk >= 280, '战略轰炸机攻击力应显著高于常规编队，实际 ' + GC.UNITS.U47.atk);
   // 其他阵营不得配备
-  const g2 = GC.createGame({ scenario: 'S1', seed: 778, playerFaction: 'RF', aiFaction: 'EU', aiDifficulty: 'standard' });
+  const g2 = GC.createGame({ scenario: 'S1', seed: 778, playerFaction: 'RF', aiFaction: 'DE', aiDifficulty: 'standard' });
   const b2 = GC.aliveUnits(g2, 'A').find(u => u.role === 'airbase');
   eq(GC.formationsOf(g2, 'A', b2.id).length, 3, '俄基地应为 3 支编队（作战编队 + 无人机队 + 预警机）');
   ok(!GC.formationsOf(g2, 'A', b2.id).some(f => f.strategic), '非中美阵营不得配备战略轰炸机');
@@ -2031,7 +2054,7 @@ t('中美空军的第二个轰炸选项油料同为常规的 1/3', () => {
   eq(fuel0 - b2.airBase.fuel, expect, '油料扣减应为常规的 1/3');
 });
 
-t('七个阵营编成总数仍为 12（含无人机后不变）', () => {
+t('十三个阵营编成总数仍为 12（含无人机后不变）', () => {
   Object.keys(GC.FACTIONS).forEach(fid => {
     const total = Object.values(GC.FACTIONS[fid].comp).reduce((a, b) => a + b, 0);
     eq(total, 12, fid + ' 编成总数应为 12，实际 ' + total);
@@ -2106,16 +2129,16 @@ t('空军能力分档表符合设计口径', () => {
   ok(!P.RF.standOff, 'RF 不应有防区外作战');
   ok(!P.RF.ewSuppress, 'RF 不应有电子压制');
   eq(P.RF.zone, 'global', 'RF 作战圈层为全域');
-  // 欧日：己方防空圈内
-  ['EU', 'JP'].forEach(fid => {
+  // 己方防空圈内：约翰牛 / 高卢鸡 / 汉斯猫 / 脚盆鸡 / 泡菜国 / 骆驼
+  ['UK', 'FR', 'DE', 'JP', 'KR', 'SA'].forEach(fid => {
     ok(!P[fid].global, fid + ' 不应有全域航程');
     ok(!P[fid].stealth, fid + ' 不应有隐身');
     ok(!P[fid].standOff, fid + ' 不应有防区外作战');
     eq(P[fid].zone, 'ownAD', fid + ' 作战圈层应为己方防空区内');
     eq(P[fid].sorties, 2, fid + ' 每波架次 2');
   });
-  // 印伊：己方侦察圈内 + 单架次
-  ['IN', 'IR'].forEach(fid => {
+  // 己方侦察圈内 + 单架次：白象 / 波斯猫 / 巴巴羊 / 小虎
+  ['IN', 'IR', 'PK', 'KP'].forEach(fid => {
     ok(!P[fid].global, fid + ' 不应有全域航程');
     ok(!P[fid].stealth, fid + ' 不应有隐身');
     ok(!P[fid].standOff, fid + ' 不应有防区外作战');
@@ -2127,7 +2150,7 @@ t('空军能力分档表符合设计口径', () => {
 
 t('覆盖半径按圈层派生：全域 > 己方防空圈内 > 己方侦察圈内', () => {
   const radius = {};
-  ['CN', 'RF', 'EU', 'JP', 'IN', 'IR'].forEach(fid => {
+  ['CN', 'RF', 'UK', 'IN', 'IR'].forEach(fid => {
     const g = duel({ playerFaction: fid });
     const base = GC.spawnAirBase(g, 'A', 2, 2);
     const f = GC.formationsOf(g, 'A', base.id)[0];
@@ -2135,7 +2158,7 @@ t('覆盖半径按圈层派生：全域 > 己方防空圈内 > 己方侦察圈�
   });
   eq(radius.CN, 99, 'CN 全域不设限');
   eq(radius.RF, 99, 'RF 全域不设限');
-  ok(radius.EU > radius.IN, '欧（己方防空圈内）半径应大于印（己方侦察圈内）：' + radius.EU + ' vs ' + radius.IN);
+  ok(radius.UK > radius.IN, '约翰牛（己方防空圈内）半径应大于白象（己方侦察圈内）：' + radius.UK + ' vs ' + radius.IN);
   ok(radius.IN <= 14, '印的空军半径应很小，实际 ' + radius.IN);
   ok(radius.IR <= 14, '伊的空军半径应很小，实际 ' + radius.IR);
 });
@@ -2187,8 +2210,8 @@ t('电子压制：仅中美可用，压制后敌方防空退出威胁图', () =>
 });
 
 t('空中侦察：目标区敌方单位情报提升', () => {
-  // 用伊朗（无预警机）验证侦察增益：中美的预警机会先把目标照成 L3，侦察增益无从体现
-  const g = duel({ playerFaction: 'IR', aiFaction: 'EU' });
+  // 用波斯猫（无预警机）验证侦察增益：中美的预警机会先把目标照成 L3，侦察增益无从体现
+  const g = duel({ playerFaction: 'IR', aiFaction: 'DE' });
   const base = GC.spawnAirBase(g, 'A', 2, 2);
   const f = GC.formationsOf(g, 'A', base.id)[0];
   const foe = GC.spawnUnit(g, 'U01', 'B', 8, 5);
@@ -2474,8 +2497,8 @@ t('遮断划定条件：实际控制区 / 制空权 / 隐身编队', () => {
   ok(!GC.airSuperiorityAt(g3, 'A', contested).ok, '敌我空军均可抵近时应无制空权');
   const st = GC.interdictionAllowed(g3, 'A', contested);
   ok(st.ok, '有隐身编队时争夺区仍可划定：' + st.reason);
-  // 三条都不满足时拒绝（用 EU：无隐身、仅己方防空圈内；对手 RF 全域）
-  const g4 = duel({ playerFaction: 'EU', aiFaction: 'RF' });
+  // 三条都不满足时拒绝（用 FR：无隐身、仅己方防空圈内；对手 RF 全域）
+  const g4 = duel({ playerFaction: 'FR', aiFaction: 'RF' });
   GC.spawnAirBase(g4, 'A', 2, 2);
   GC.spawnAirBase(g4, 'B', 14, 6);
   GC.startBattle(g4);
@@ -2607,23 +2630,30 @@ t('v1.26 W_mult 倍率表与《04》§5.3 校核示例：口径唯一（B33）',
   ok(Math.abs(0.80 / 0.55 - 1.4545) < 0.0001, '同 ATK 下高爆/标准曲射的倍率比应为 1.4545');
 });
 
-t('v1.27 电子战强度表与七阵营装备口径', () => {
+t('v1.27 电子战强度表与十三阵营装备口径', () => {
   const E = GC.K.EW_FORCE;
-  eq(E.CN.power, 100, '中国电子战为战役级 100');
-  eq(E.US.power, 100, '美国电子战为战役级 100');
-  eq(E.RF.power, 70, '俄罗斯电子战为较强 70');
-  eq(E.EU.power, 70, '欧洲电子战为较强 70');
-  eq(E.IN.power, 45, '印度电子战为一定 45');
-  eq(E.JP.power, 45, '日本电子战为一定 45');
-  eq(E.IR.power, 0, '伊朗无电子战能力');
+  eq(E.CN.power, 100, '种花家电子战为战役级 100');
+  eq(E.US.power, 100, '鹰酱电子战为战役级 100');
+  eq(E.RF.power, 70, '大毛电子战为较强 70');
+  eq(E.UK.power, 70, '约翰牛电子战为较强 70');
+  eq(E.FR.power, 45, '高卢鸡电子战为一定 45');
+  eq(E.DE.power, 45, '汉斯猫电子战为一定 45');
+  eq(E.IN.power, 45, '白象电子战为一定 45');
+  eq(E.JP.power, 45, '脚盆鸡电子战为一定 45');
+  eq(E.KR.power, 45, '泡菜国电子战为一定 45');
+  eq(E.IR.power, 0, '波斯猫无电子战能力');
+  eq(E.PK.power, 0, '巴巴羊无电子战能力');
+  eq(E.KP.power, 0, '小虎无电子战能力');
+  eq(E.SA.power, 0, '骆驼无电子战能力');
   // 装备载体
-  ok(GC.FACTIONS.CN.comp.U48 > 0, '中国应编有电子对抗营');
-  ok(GC.FACTIONS.RF.comp.U49 > 0 && GC.FACTIONS.EU.comp.U49 > 0, '俄欧应编有电子对抗连');
-  ok(GC.FACTIONS.IN.comp.U49 > 0 && GC.FACTIONS.JP.comp.U49 > 0, '印日应编有电子对抗连');
-  ok(!GC.FACTIONS.US.comp.U48 && !GC.FACTIONS.US.comp.U49, '美国不应编有地面电子战单位（只有电子战飞机）');
-  ok(!GC.FACTIONS.IR.comp.U48 && !GC.FACTIONS.IR.comp.U49, '伊朗不应编有电子战单位');
-  ok(GC.K.AIR_FORCE.CN.ewPlane && GC.K.AIR_FORCE.US.ewPlane, '中美应配备电子战飞机编队');
-  ok(!GC.K.AIR_FORCE.RF.ewPlane && !GC.K.AIR_FORCE.EU.ewPlane && !GC.K.AIR_FORCE.IN.ewPlane && !GC.K.AIR_FORCE.JP.ewPlane, '其余阵营不应配备电子战飞机');
+  ok(GC.FACTIONS.CN.comp.U48 > 0, '种花家应编有电子对抗营');
+  ok(GC.FACTIONS.RF.comp.U49 > 0 && GC.FACTIONS.FR.comp.U49 > 0, '大毛与高卢鸡应编有电子对抗连');
+  ok(GC.FACTIONS.IN.comp.U49 > 0 && GC.FACTIONS.JP.comp.U49 > 0, '白象与脚盆鸡应编有电子对抗连');
+  ok(GC.FACTIONS.UK.comp.U48 > 0 && GC.FACTIONS.DE.comp.U48 > 0 && GC.FACTIONS.KR.comp.U48 > 0, '约翰牛、汉斯猫、泡菜国应编有电子对抗营');
+  ok(!GC.FACTIONS.US.comp.U48 && !GC.FACTIONS.US.comp.U49, '鹰酱不应编有地面电子战单位（只有电子战飞机）');
+  ok(!GC.FACTIONS.IR.comp.U48 && !GC.FACTIONS.IR.comp.U49 && !GC.FACTIONS.PK.comp.U48 && !GC.FACTIONS.PK.comp.U49 && !GC.FACTIONS.KP.comp.U48 && !GC.FACTIONS.KP.comp.U49 && !GC.FACTIONS.SA.comp.U48 && !GC.FACTIONS.SA.comp.U49, '电子战为无的阵营不应编有电子战单位');
+  ok(GC.K.AIR_FORCE.CN.ewPlane && GC.K.AIR_FORCE.US.ewPlane, '种花家与鹰酱应配备电子战飞机编队');
+  ok(['RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA'].every(fid => !GC.K.AIR_FORCE[fid].ewPlane), '其余阵营不应配备电子战飞机');
   // 编成仍为 12（B8）
   Object.keys(GC.FACTIONS).forEach(fid => {
     const total = Object.keys(GC.FACTIONS[fid].comp).reduce((s, k) => s + GC.FACTIONS[fid].comp[k], 0);
@@ -2638,7 +2668,7 @@ t('v1.27 电子压制：无反制手段 → 完全失去指挥链并丧失行动
   GC.spawnUnit(g, 'U14', 'B', 2, 2);
   GC.startBattle(g);
   const st = GC.ewStatus(g, victim);
-  eq(st.suppress, 100, '应受到中国电子战的 100 压制');
+  eq(st.suppress, 100, '应受到种花家电子战的 100 压制');
   eq(st.counter, 0, '己方无反制手段');
   eq(st.ratio, 1, '影响比例应为 100%');
   eq(st.tier, 'heavy', '应为重度压制');
@@ -2678,7 +2708,7 @@ t('v1.27 电子反制：按反制能力从强到弱；对等或超过则不受�
   GC.startBattle(g2);
   const st3 = GC.ewStatus(g2, cnUnit);
   eq(st3.suppress, 70, '应受到俄方电子战 70 压制');
-  eq(st3.counter, 100, '中国自身电子战 100 即为反制');
+  eq(st3.counter, 100, '种花家自身电子战 100 即为反制');
   eq(st3.ratio, 0, '反制不低于压制 → 不受影响');
   eq(st3.tier, 'none', '不应受压制');
   eq(GC.inCommandChain(g2, cnUnit), true, '不受影响 → 指挥链正常');
@@ -2813,7 +2843,7 @@ t('v1.27 电子战飞机前推：空中「电子压制」任务在目标区展�
   ok(st.tier !== 'none', '目标区敌方单位应受到压制');
 });
 
-t('v1.29 预警机：七阵营配备档位与探测/抗干扰/指挥接管/护航反制', () => {
+t('v1.29 预警机：十三阵营配备档位与探测/抗干扰/指挥接管/护航反制', () => {
   const A = GC.K.AEW;
   // ① 档位表
   eq(A.CN.detect, 32, '中美探测半径 32（v1.34 由 18 扩程）');
@@ -2830,12 +2860,18 @@ t('v1.29 预警机：七阵营配备档位与探测/抗干扰/指挥接管/护�
   eq(A.RF.jam, 0.20, '俄抗干扰一般');
   eq(A.RF.escort, 'normal', '俄自带普通护航机');
   eq(A.RF.sead, 'partial', '俄部分反制敌方防空');
-  eq(A.EU.endurance, 2, '欧滞空时间一般（2 回合）');
-  eq(A.EU.detect, 10, '欧探测范围一般（10）');
-  eq(A.IN.detect, 12, '印探测范围一般（12）');
-  eq(A.JP.detect, 10, '日探测范围一般（10）');
-  eq(A.IR, null, '伊朗无预警机');
-  // ② 编成：中俄欧日印有、中美美俄欧日印配备预警机；伊朗没有
+  eq(A.UK.endurance, 2, '约翰牛滞空时间一般（2 回合）');
+  eq(A.UK.detect, 10, '约翰牛探测范围一般（10）');
+  eq(A.FR.endurance, 2, '高卢鸡滞空时间一般（2 回合）');
+  eq(A.DE.detect, 10, '汉斯猫探测范围一般（10）');
+  eq(A.IN.detect, 12, '白象探测范围一般（12）');
+  eq(A.JP.detect, 10, '脚盆鸡探测范围一般（10）');
+  eq(A.KR.detect, 10, '泡菜国探测范围一般（10）');
+  eq(A.SA.detect, 12, '骆驼探测范围一般（12）');
+  eq(A.PK.detect, 8, '巴巴羊探测范围偏小（8）');
+  eq(A.IR, null, '波斯猫无预警机');
+  eq(A.KP, null, '小虎无预警机');
+  // ② 编成：中俄欧日印有、中美美俄欧日印配备预警机；波斯猫没有
   const g = GC.createGame({ scenario: 'S1', seed: 555, playerFaction: 'CN', aiFaction: 'RF', aiDifficulty: 'standard' });
   GC.startBattle(g);
   const baseA = GC.aliveUnits(g, 'A').find(u => u.role === 'airbase');
@@ -3464,13 +3500,13 @@ t('v1.34 预警机：执行护航反制出击后仍保持值班，轮换不产�
 });
 
 t('v1.34 预警机：单机组阵营仍按原规则返场补充（不享有轮换）', () => {
-  const g = duel({ playerFaction: 'JP', aiFaction: 'EU' });
+  const g = duel({ playerFaction: 'JP', aiFaction: 'DE' });
   GC.clearUnits(g);
   const bB = GC.spawnAirBase(g, 'B', 25, 12);
   GC.spawnAirBase(g, 'A', 2, 2);
   GC.startBattle(g);
   const f = GC.formationsOf(g, 'B', bB.id).find(x => x.awacs);
-  eq(f.awacsCrews, 1, '欧/日预警机为单机组');
+  eq(f.awacsCrews, 1, '汉斯猫/脚盆鸡预警机为单机组');
   for (let i = 0; i < 2; i++) GC.endCommandPhase(g);
   eq(f.state, 'exhausted', '单机组 2 回合滞空耗尽后返场补充');
   eq(GC.awacsOnStation(g, 'B').length, 0, '返场补充期间不在位');
@@ -3492,7 +3528,7 @@ t('v1.34 全域天基：中美 5 张能力卡全域覆盖，过顶可洞察全�
   ok(GC.spaceCardsOf(gr, 'A').every(c => !c.global), '俄方（中档）能力卡不享全域覆盖');
   ok(GC.spaceCardsOf(gr, 'B').every(c => c.global), '对手为中方时仍为全域覆盖');
   const gj = duel({ playerFaction: 'JP', aiFaction: 'RF' });
-  ok(GC.spaceCardsOf(gj, 'A').every(c => !c.global), '日本（强档但非全域体系）不享全域覆盖');
+  ok(GC.spaceCardsOf(gj, 'A').every(c => !c.global), '脚盆鸡（强档但非全域体系）不享全域覆盖');
   // 远端敌人在第 3 回合过顶时被全域卫星发现
   const foe = GC.spawnUnit(g, 'U01', 'B', far.q, far.r);
   eq(GC.intelOf(g, 'A', foe.id), 0, '过顶前无情报');
@@ -3557,22 +3593,22 @@ t('v1.34 天基抗电子干扰：中美指挥所被重度压制时由通信卫�
  * ====================================================================== */
 group('19. 战略火箭军支援（v1.35）');
 
-t('v1.35 编制门槛：仅中国指挥所可呼叫「火箭军支援」', () => {
+t('v1.35 编制门槛：仅种花家指挥所可呼叫「火箭军支援」', () => {
   eq(GC.K.ROCKET_SUPPORT.cpCost, GC.ORDERS.O16.cp, '常量 CP 与指令表一致');
   eq(GC.K.ROCKET_SUPPORT.charges, 3, '每局 3 次');
   eq(GC.K.ROCKET_SUPPORT.cooldownTurns, 2, '冷却 2 回合');
   eq(GC.K.ROCKET_SUPPORT.rounds, 3, '每次齐射 3 发');
-  eq(GC.K.ROCKET_SUPPORT.factions.join(','), 'CN', '仅中国编设');
+  eq(GC.K.ROCKET_SUPPORT.factions.join(','), 'CN', '仅种花家编设');
   const g = duel({ playerFaction: 'CN' });
   const hq = GC.spawnUnit(g, 'U14', 'A', 3, 3);
   const inf = GC.spawnUnit(g, 'U01', 'A', 5, 5);
   GC.spawnUnit(g, 'U01', 'B', 20, 10);
   GC.startBattle(g);
-  ok(GC.legalOrders(g, hq).indexOf('O16') >= 0, '中国指挥所指令坞应含 O16');
+  ok(GC.legalOrders(g, hq).indexOf('O16') >= 0, '种花家指挥所指令坞应含 O16');
   ok(GC.legalOrders(g, inf).indexOf('O16') < 0, '非指挥所不含 O16');
   let r = GC.submitOrder(g, inf.id, { order: 'O16', targetHex: { q: 20, r: 10 } });
   ok(!r.ok && r.errors.join('|').indexOf('仅指挥所') >= 0, '非指挥所应被拒绝：' + r.errors.join('|'));
-  ['RF', 'US', 'EU', 'JP', 'IN', 'IR'].forEach(fid => {
+  ['US', 'RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA'].forEach(fid => {
     const gx = duel({ playerFaction: fid });
     const h = GC.spawnUnit(gx, 'U14', 'A', 3, 3);
     const e = GC.spawnUnit(gx, 'U01', 'B', 20, 10);
@@ -3772,7 +3808,7 @@ t('v1.35 次数上限：每局 3 次，用尽后即使冷却结束也不可再�
   ok(!r2.ok && r2.errors.join('|').indexOf('用尽') >= 0, '次数用尽后应拒绝：' + r2.errors.join('|'));
 });
 
-t('v1.35 AI：中国作为 AI 时会呼叫火箭军支援并正常结算', () => {
+t('v1.35 AI：种花家作为 AI 时会呼叫火箭军支援并正常结算', () => {
   const g = duel({ playerFaction: 'IR', aiFaction: 'CN', aiDifficulty: 'standard' });
   GC.clearUnits(g); g.formations = [];
   const hqB = GC.spawnUnit(g, 'U14', 'B', 30, 16);
@@ -3943,6 +3979,190 @@ t('v1.36 战情通报：损毁文案与死因标签保持规范', () => {
   ok(d.text.indexOf('摧毁') >= 0 && d.text.indexOf('直瞄命中') >= 0, '战损文案应含结果与死因：' + d.text);
 });
 
+/* =========================================================================
+ * 21. 命题筛选、随机战场与战场评价（v1.38）
+ * ====================================================================== */
+group('21. 命题筛选、随机战场与战场评价（v1.38）');
+
+t('v1.39 命题标签：9 个命题，每个命题至少 4 个战场，且都是已知命题', () => {
+  eq(Object.keys(GC.THEMES).length, 9, '命题数');
+  const ids = Object.keys(GC.SCENARIOS);
+  eq(ids.length, 18, '战场数');
+  ids.forEach(id => {
+    const th = GC.SCENARIOS[id].themes || [];
+    ok(th.length >= 1, id + ' 至少 1 个命题');
+    th.forEach(x => ok(GC.THEMES[x], id + ' 的命题 ' + x + ' 应在 THEMES 中'));
+  });
+  Object.keys(GC.THEMES).forEach(tid => ok(GC.scenariosByTheme(tid).length >= 4, '命题 ' + tid + ' 应至少 4 个战场，实际 ' + GC.scenariosByTheme(tid).length));
+});
+
+t('v1.38 scenariosByTheme：全部 / 单命题 / 未知命题', () => {
+  const all = Object.keys(GC.SCENARIOS);
+  eq(GC.scenariosByTheme('all').join(','), all.join(','), 'all 返回全部');
+  eq(GC.scenariosByTheme().join(','), all.join(','), '空参数返回全部');
+  eq(GC.scenariosByTheme('urban').join(','), 'S2,S4,S9,S16', '城区巷战');
+  eq(GC.scenariosByTheme('crossing').join(','), 'S1,S7,S8,S15,S17', '渡口桥梁');
+  eq(GC.scenariosByTheme('pass').join(','), 'S3,S10,S11,S18', '山隘险道');
+  eq(GC.scenariosByTheme('kill').join(','), 'S9,S11,S13,S14', '歼灭任务');
+  eq(GC.scenariosByTheme('nope').length, 0, '未知命题返回空数组');
+});
+
+t('v1.38 pickRandomScenario：等概率、确定性、边界与空池', () => {
+  const pool = GC.scenariosByTheme('urban');
+  eq(pool.length, 4, '城区巷战候选数');
+  eq(GC.pickRandomScenario('urban', 0), pool[0], 'rand=0 取首个');
+  eq(GC.pickRandomScenario('urban', 0.5), pool[2], 'rand=0.5 取中位');
+  eq(GC.pickRandomScenario('urban', 0.999), pool[3], 'rand≈1 取末个');
+  eq(GC.pickRandomScenario('urban', 1), pool[3], 'rand=1 钳制到末个');
+  eq(GC.pickRandomScenario('urban', -1), pool[0], 'rand<0 钳制到首个');
+  eq(GC.pickRandomScenario('nope', 0.5), null, '空池返回 null');
+  const all = GC.scenariosByTheme('all');
+  const hit = new Set();
+  for (let i = 0; i < all.length; i++) hit.add(GC.pickRandomScenario('all', (i + 0.5) / all.length));
+  eq(hit.size, all.length, '等概率抽样应覆盖全部战场');
+  ok(pool.indexOf(GC.pickRandomScenario('urban')) >= 0, '缺省 rand 应回落到随机数且落在池内');
+  ok(all.indexOf(GC.pickRandomScenario('all', NaN)) >= 0, '非法 rand 应回落且落在池内');
+  eq(GC.pickRandomScenario('all', 0.37), GC.pickRandomScenario('all', 0.37), '同 rand 应得同结果（可复现）');
+});
+
+t('v1.38 战场评价：六维度结构、分数范围与只读性', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U01', 'A', 5, 5);
+  GC.spawnUnit(g, 'U01', 'B', 10, 5);
+  GC.startBattle(g);
+  const ev = GC.evaluateBattle(g);
+  eq(ev.dims.map(d => d.key).join(','), 'survival,loss_ratio,speed,ammo_efficiency,objective,intel_efficiency', '六维键名与顺序（《09》§ScoreDimension）');
+  eq(ev.max, 30, '满分 30');
+  eq(ev.total, ev.dims.reduce((s, d) => s + d.score, 0), '总分 = 六维之和');
+  ev.dims.forEach(d => {
+    ok(Number.isInteger(d.score) && d.score >= 0 && d.score <= 5, d.key + ' 分值应为 0~5 整数，实际 ' + d.score);
+    ok(typeof d.name === 'string' && d.name.length > 0 && typeof d.text === 'string' && d.text.length > 0, d.key + ' 应有名称与口径文案');
+  });
+  ok(['S', 'A', 'B', 'C'].indexOf(ev.grade) >= 0, '评级应为 S/A/B/C');
+  const snap = () => JSON.stringify({ units: g.units.map(u => [u.id, u.tier, u.ammo, u.alive]), stats: g.stats, log: g.log.length, turn: g.turn });
+  const before = snap();
+  GC.evaluateBattle(g);
+  eq(snap(), before, '评价不得改动对局状态');
+});
+
+t('v1.38 战场评价：口径（存续 / 损失比 / 回合数 / 弹药 / 情报）', () => {
+  const g = duel();
+  const a1 = GC.spawnUnit(g, 'U01', 'A', 5, 5), a2 = GC.spawnUnit(g, 'U01', 'A', 6, 5);
+  const b1 = GC.spawnUnit(g, 'U01', 'B', 10, 5), b2 = GC.spawnUnit(g, 'U01', 'B', 11, 5);
+  GC.startBattle(g);
+  a1.tier = 3; b1.tier = 2; b2.tier = 0;
+  g.stats.ammoSpent.A = 100;
+  const ev = GC.evaluateBattle(g);
+  eq(ev.raw.initA, 8, '己方初始档位和 = 2 单位 × 4 档');
+  eq(ev.raw.dropsA, 1, '己方降档');
+  eq(ev.raw.dropsB, 6, '敌方降档');
+  eq(ev.dims[0].score, 4, '存续 7/8 = 87.5% → 4 分');
+  eq(ev.dims[1].score, 4, '损失比 1/6 = 0.17 → 4 分');
+  eq(ev.dims[2].score, 5, '未用回合 → 5 分');
+  eq(ev.dims[3].score, 4, '弹药 6/100 = 0.06 → 4 分');
+  near(ev.raw.ammoEff, 0.06, 1e-12, '弹药效率 = 造成敌方降档 ÷ 己方耗弹');
+  eq(ev.raw.intelUp, 0, '无情报升级');
+  eq(ev.raw.senseAct, 0, '无感知行动');
+  eq(ev.dims[5].score, 3, '无数据按 3 分计');
+  // 情报口径：分子 = intel 事件 + recon.found + air_recon.boosted + 成像/雷达过顶；分母 = 视野扫描 + 自动前探 + 空袭侦察 + 成像/雷达过顶
+  g.stats.visionScans.A = 4; g.stats.reconScans.A = 1;
+  g.log.push({ turn: 1, events: [
+    { type: 'intel', side: 'A' }, { type: 'intel', side: 'A' }, { type: 'intel', side: 'B' },
+    { type: 'recon', side: 'A', found: 2 },
+    { type: 'air_recon', side: 'A', boosted: 1 },
+    { type: 'space_pass', side: 'A', capabilityId: 'IMAGING', intelBoosted: 1 },
+    { type: 'space_pass', side: 'A', capabilityId: 'COMMS', intelBoosted: 0 }
+  ] });
+  const ev2 = GC.evaluateBattle(g);
+  eq(ev2.raw.intelUp, 6, '情报升级只计己方：intel 2 + recon 2 + 空袭侦察 1 + 成像过顶 1');
+  eq(ev2.raw.senseAct, 7, '感知行动：视野 4 + 自动前探 1 + 空袭侦察 1 + 成像过顶 1（通信卫星不计）');
+  near(ev2.raw.intelEff, 6 / 7, 1e-12, '情报效率 = 升级 ÷ 感知行动');
+  ok(ev2.dims[5].text.indexOf('感知行动') >= 0, '情报维度文案应写明口径：' + ev2.dims[5].text);
+});
+
+t('v1.38 战场评价：评级门槛与封顶（S/A/B/C、战败与平局）', () => {
+  const base = () => {
+    const g = duel();
+    for (let i = 0; i < 4; i++) GC.spawnUnit(g, 'U01', 'A', 5 + i, 5);
+    for (let i = 0; i < 2; i++) GC.spawnUnit(g, 'U01', 'B', 12 + i, 5);
+    GC.startBattle(g);
+    g.units.forEach(u => { if (u.side === 'B') u.tier = 0; });        // 敌方降档 8
+    g.roundsPlayed = 1;
+    g.stats.ammoSpent.A = 10;
+    g.stats.visionScans.A = 10;
+    g.log.push({ turn: 1, events: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(() => ({ type: 'intel', side: 'A' })) });
+    g.result = { winner: 'A', reason: '测试' };
+    return g;
+  };
+  let ev = GC.evaluateBattle(base());
+  eq(ev.total, 30, '满分局总分');
+  eq(ev.grade, 'S', '总分 30 且获胜且损失比 0 → S');
+  eq(ev.capped, null, '获胜不封顶');
+  // S 附加条件：损失比 > 40% → 降为 A
+  let g = base();
+  g.units.filter(u => u.side === 'A')[0].tier = 0;                   // 己方降档 4 ÷ 敌方 8 = 0.5
+  ev = GC.evaluateBattle(g);
+  eq(ev.raw.lossRatio, 0.5, '损失比');
+  eq(ev.lossRatioOk, false, '损失比 0.5 > 40%');
+  ok(ev.total >= 26, '总分仍 ≥26，实际 ' + ev.total);
+  eq(ev.grade, 'A', 'S 附加条件不满足 → A');
+  eq(ev.sBlocked, 'loss_ratio', '应标注 S 被损失比挡住');
+  // 21~25 → A
+  g = base(); g.log = [];
+  ev = GC.evaluateBattle(g);
+  eq(ev.total, 25, '扣掉情报 5 分');
+  eq(ev.grade, 'A', '25 分 → A');
+  // 15~20 → B
+  g = base(); g.log = []; g.stats.ammoSpent.A = 100000;
+  ev = GC.evaluateBattle(g);
+  eq(ev.total, 20, '再扣弹药 5 分');
+  eq(ev.grade, 'B', '20 分 → B');
+  // < 15 → C
+  g = base(); g.log = []; g.stats.ammoSpent.A = 100000;
+  g.roundsPlayed = g.scenario.spec.maxTurns;                          // 打满回合 → 回合数 0 分
+  g.units.filter(u => u.side === 'A')[0].tier = 0;                   // 存续 4 分、损失比 3 分
+  ev = GC.evaluateBattle(g);
+  eq(ev.total, 12, '12 分');
+  eq(ev.grade, 'C', '12 分 → C');
+  // 战败 / 平局 / 未结束：一律封顶 C
+  g = base(); g.result = { winner: 'B', reason: '测试' };
+  ev = GC.evaluateBattle(g);
+  eq(ev.grade, 'C', '战败封顶 C');
+  eq(ev.capped, 'loss', '封顶原因：战败');
+  g = base(); g.result = { winner: 'D', reason: '测试' };
+  ev = GC.evaluateBattle(g);
+  eq(ev.grade, 'C', '平局按 C 级结算');
+  eq(ev.capped, 'draw', '封顶原因：平局');
+  g = base(); g.result = null;
+  ev = GC.evaluateBattle(g);
+  eq(ev.grade, 'C', '未结束暂按 C');
+  eq(ev.capped, 'unfinished', '封顶原因：未结束');
+});
+
+t('v1.38 评分累计器：开火耗弹、视野扫描与自动侦察扫描', () => {
+  const g = duel();
+  const x = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  const y = GC.spawnUnit(g, 'U01', 'B', 6, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', y.id, 3);
+  eq(g.stats.ammoSpent.A, 0, '初始未耗弹');
+  const r = GC.submitOrder(g, x.id, { order: 'O03', targetId: y.id, mode: 'direct' });
+  ok(r.ok, '应能下达火力：' + r.errors.join('|'));
+  GC.endCommandPhase(g);
+  eq(g.stats.ammoSpent.A, GC.constants.AMMO_COST.direct, '直瞄开火耗弹 10 点');
+  eq(x.ammo, x.ammoMax - GC.constants.AMMO_COST.direct, '单位弹药仍按原规则扣减');
+  eq(g.stats.visionScans.A, 1, '每回合每个在场单位记 1 次视野扫描');
+  eq(g.stats.visionScans.B, 1, '敌方同样计数');
+  eq(g.stats.reconScans.A, 0, '无侦察单位时不记自动侦察扫描');
+  // 有侦察单位时记自动前探扫描
+  const g2 = duel();
+  GC.spawnUnit(g2, 'U03', 'A', 5, 5);
+  GC.spawnUnit(g2, 'U01', 'B', 20, 10);
+  GC.startBattle(g2);
+  GC.endCommandPhase(g2);
+  eq(g2.stats.reconScans.A, 1, '侦察单位自动前探记 1 次扫描');
+  eq(g2.stats.reconScans.B, 0, '敌方无侦察单位');
+});
 /* =========================================================================
  * 汇总
  * ====================================================================== */

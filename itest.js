@@ -146,9 +146,9 @@ function connect(wsUrl) {
         hasGame: !!window.__GAME__
       };
     })()`);
-    eq(brief.cards, 14, '七阵营 × 双方 = 14 张阵营卡片');
+    eq(brief.cards, 26, '十三阵营 × 双方 = 26 张阵营卡片');
     eq(brief.diffs, 3, '应有 3 档 AI 难度');
-    eq(brief.scens, 9, '应有 9 个战场可选');
+    eq(brief.scens, 18, '应有 18 个战场可选');
     ok(brief.title.indexOf('锋线') >= 0, '标题应含《锋线》');
     ok(brief.hasGame, '测试钩子 window.__GAME__ 应已挂载');
     await shot('01-简报');
@@ -564,6 +564,33 @@ function connect(wsUrl) {
     })()`);
     ok(debrief.modal, '应弹出结算复盘界面');
     eq(debrief.stats, 4, '结算界面应有 4 项统计');
+    const rating = await evaluate(`(function(){
+      var box = document.querySelector('.modal.debrief .rating');
+      if (!box) return { missing: true };
+      var dims = box.querySelectorAll('.rating-dim');
+      var pipOk = dims.length > 0;
+      for (var i = 0; i < dims.length; i++) {
+        var on = dims[i].querySelectorAll('.rating-pips i.on').length;
+        if (dims[i].querySelector('.rating-score').textContent !== on + '/5') pipOk = false;
+      }
+      return {
+        grade: box.querySelector('.rating-grade').textContent,
+        dims: dims.length,
+        names: Array.prototype.map.call(box.querySelectorAll('.rating-name'), function(e){ return e.textContent; }).join(','),
+        total: box.querySelector('.rating-total').textContent,
+        note: box.querySelector('.rating-note').textContent,
+        pipOk: pipOk,
+        stats: document.querySelectorAll('.stat').length
+      };
+    })()`);
+    ok(!rating.missing, '复盘应含战场评价区块');
+    eq(rating.dims, 6, '评价应含六个维度');
+    eq(rating.names, '单位存续,损失比,回合数,弹药效率,目标达成度,情报效率', '六维名称与顺序');
+    ok(['S','A','B','C'].indexOf(rating.grade) >= 0, '评级应为 S/A/B/C：' + rating.grade);
+    ok(rating.pipOk, '每维点亮格数应等于分数');
+    ok(rating.total.indexOf('/ 30') >= 0, '应显示总分 / 30：' + rating.total);
+    ok(rating.note.indexOf('近似口径') >= 0, '应标注情报效率为近似口径');
+    eq(rating.stats, 4, '原有 4 项统计保持不变');
     await shot('07-战报结算');
 
     await evaluate(`(function(){ var b=document.querySelector('.modal.debrief .modal-foot .primary'); if(b) b.click(); })()`);
@@ -585,6 +612,11 @@ function connect(wsUrl) {
     ok(rep.lines >= 10, '战报时间线应包含具体行动内容行，实际 ' + rep.lines);
     ok(rep.hasFirstTurn, '战报应包含第 1 回合标题');
     ok(rep.turnHeaders >= 2, '应有 ≥2 个回合标题，实际 ' + rep.turnHeaders);
+    const repRating = await evaluate(`(function(){
+      var box = document.querySelector('.modal.report .rating');
+      return { has: !!box, dims: box ? box.querySelectorAll('.rating-dim').length : 0 };
+    })()`);
+    ok(repRating.has && repRating.dims === 6, '战报应同样包含六维评价');
     await shot('08-战报');
 
     /* ---------------------------------------------------- 8. 无脚本错误 */
@@ -613,7 +645,7 @@ function connect(wsUrl) {
     const selBg = pick.diffs.filter(d => d.diff === 'standard')[0].bg;
     const unselBg = pick.diffs.filter(d => d.diff === 'easy')[0].bg;
     ok(selBg !== unselBg, '选中难度卡与未选中难度卡的背景色应不同（实际 ' + selBg + ' vs ' + unselBg + '）');
-    eq(pick.scens.length, 9, '应有 9 个战场');
+    eq(pick.scens.length, 18, '应有 18 个战场');
     ok(pick.scens.every(s => /×/.test(s.name)), '每个战场卡片应显示地图尺寸');
 
     // 点击难度卡应能切换选中态
@@ -634,11 +666,11 @@ function connect(wsUrl) {
     eq(clickedScen.picked, 'S5', '点击后应选中 S5 战场');
     eq(clickedScen.count, 1, '同时只能有一个战场被选中');
 
-    // 七个战场都能真正开局，且难度确实进入对局状态
+    // 十八个战场都能真正开局，且难度确实进入对局状态
     const play = await evaluate(`(function(){
       var st = window.__GAME__;
       var out = [];
-      ['S1','S2','S3','S4','S5','S6','S7'].forEach(function(sid){
+      ['S1','S2','S3','S4','S5','S6','S7','S8','S9','S10','S11','S12','S13','S14','S15','S16','S17','S18'].forEach(function(sid){
         st.newGame({scenario:sid, seed:20261130, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'expert'});
         var g = st.game;
         out.push({ sid: sid, name: g.scenario.name, turns: g.scenario.spec.maxTurns,
@@ -647,7 +679,7 @@ function connect(wsUrl) {
       });
       return out;
     })()`);
-    eq(play.length, 7, '应逐个开出 7 局');
+    eq(play.length, 18, '应逐个开出 18 局');
     play.forEach(p => {
       ok(!!p.name, p.sid + ' 应有战场名');
       ok(p.cells === p.mapW * p.mapH, p.sid + ' 地图格子数应为 ' + p.mapW + '×' + p.mapH + '，实际 ' + p.cells);
@@ -789,7 +821,7 @@ function connect(wsUrl) {
     ok(rangeUi.ok, '应能选中火力节点：' + (rangeUi.reason || ''));
     ok(rangeUi.nodeText.indexOf('打击链闭合') >= 0, '节点详情应显示打击链纵深加成');
     ok(rangeUi.adText.indexOf('防空覆盖') >= 0, '防空单位详情应显示防空覆盖半径');
-    eq(rangeUi.adUid, 'U29', '中国应已换装远程防空（U29）');
+    eq(rangeUi.adUid, 'U29', '种花家应已换装远程防空（U29）');
     ok(rangeUi.adCoverage >= 40, 'CN 远程防空覆盖应 ≥40 hex，实际 ' + rangeUi.adCoverage);
     await shot('16-射程与打击链');
 
@@ -1258,7 +1290,7 @@ function connect(wsUrl) {
     group("20. 电子战模式 · 指挥链（v1.27）");
     const ewUi = await evaluate(`(function(){
       var st = window.__GAME__, GC = window.GameCore;
-      // 玩家用伊朗（无电子战载体）→ 己方单位无反制手段，便于验证重度压制
+      // 玩家用波斯猫（无电子战载体）→ 己方单位无反制手段，便于验证重度压制
       st.newGame({scenario:'S1', seed:20261212, playerFaction:'IR', aiFaction:'RF', aiDifficulty:'standard'});
       var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
       var g = st.game;
@@ -1286,7 +1318,7 @@ function connect(wsUrl) {
     eq(ewUi.tier, 'heavy', '无反制手段时应为重度压制');
     eq(ewUi.ratio, 1, '无反制时影响比例应为 100%');
     eq(ewUi.suppress, 70, '应受到俄方电子战 70 压制');
-    eq(ewUi.counter, 0, '伊朗无电子战载体 → 无反制');
+    eq(ewUi.counter, 0, '波斯猫无电子战载体 → 无反制');
     ok(ewUi.rightTxt.indexOf('电子战') >= 0, '右栏应显示电子战状态行');
     ok(ewUi.rightTxt.indexOf('重度压制') >= 0, '右栏应显示压制分级');
     ok(ewUi.rightTxt.indexOf('指挥链') >= 0, '右栏应显示指挥链状态行');
@@ -1705,7 +1737,7 @@ function connect(wsUrl) {
       if (!hqRow) return { ok:false, reason:'无指挥所行' };
       hqRow.click();
       var dockNames = Array.prototype.map.call(document.querySelectorAll('.right .order-dock .obtn .oname'), function(n){ return n.textContent.trim(); });
-      var foe = GC.aliveUnits(g, 'B').filter(function(x){ return !x.proto.air && x.role !== 'airbase'; })[0];
+      var foe = GC.aliveUnits(g, 'B').filter(function(x){ return !x.proto.air && x.role !== 'airbase'; }).sort(function(x,y){ return y.def - x.def; })[0];
       GC.setIntel(g, 'A', foe.id, 3);
       var btns = document.querySelectorAll('.order-dock .obtn');
       var hit = false;
@@ -1764,7 +1796,7 @@ function connect(wsUrl) {
 
     const rocketResolve = await evaluate(`(function(){
       var st = window.__GAME__, GC = window.GameCore, g = st.game;
-      var foe = GC.aliveUnits(g, 'B').filter(function(x){ return !x.proto.air && x.role !== 'airbase'; })[0];
+      var foe = GC.aliveUnits(g, 'B').filter(function(x){ return !x.proto.air && x.role !== 'airbase'; }).sort(function(x,y){ return y.def - x.def; })[0];
       var dmg0 = foe ? foe.dmgAcc : 0, tier0 = foe ? foe.tier : 4;
       st.endTurn();
       st.skipFx();
@@ -1808,8 +1840,8 @@ function connect(wsUrl) {
       var dockNames = Array.prototype.map.call(document.querySelectorAll('.right .order-dock .obtn .oname'), function(n){ return n.textContent.trim(); });
       return { ok:true, box: !!document.querySelector('.left .rocket-box'), dock: dockNames.join('|') };
     })()`);
-    ok(!noRocket.box, '非中国阵营左栏不应显示战略火箭军支援面板');
-    ok(noRocket.dock.indexOf('火箭军支援') < 0, '非中国阵营指挥所不应出现火箭军支援指令，实际 ' + noRocket.dock);
+    ok(!noRocket.box, '非种花家阵营左栏不应显示战略火箭军支援面板');
+    ok(noRocket.dock.indexOf('火箭军支援') < 0, '非种花家阵营指挥所不应出现火箭军支援指令，实际 ' + noRocket.dock);
     eq(consoleErrors.length, 0, '战略火箭军支援流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
 
     /* ---------------------------------------------------- 23. 战情通报军语化（v1.36） */
@@ -1933,6 +1965,60 @@ function connect(wsUrl) {
       };
     })()`);
     ok(layout.scrollW <= layout.clientW + 1, '横向无溢出：' + layout.scrollW + ' / ' + layout.clientW);
+
+    /* ---------------------------------------------------- 17. 命题筛选与随机战场（v1.38） */
+    group("15. 命题筛选与随机战场（v1.39）");
+    await evaluate(`(function(){ window.__GAME__.showBrief(); return true; })()`);
+    await sleep(300);
+    const filt = await evaluate(`(function(){
+      var st = window.__GAME__;
+      var chips = document.querySelectorAll('.scen-filter .theme-chip');
+      var urban = null, pass = null;
+      for (var i = 0; i < chips.length; i++) {
+        if (chips[i].getAttribute('data-theme') === 'urban') urban = chips[i];
+        if (chips[i].getAttribute('data-theme') === 'pass') pass = chips[i];
+      }
+      var vis = function(){
+        var out = [], cs = document.querySelectorAll('.fac-card[data-scen]');
+        for (var j = 0; j < cs.length; j++) if (cs[j].style.display !== 'none') out.push(cs[j].getAttribute('data-scen'));
+        return out.join(',');
+      };
+      var rndCard = document.querySelector('.fac-card.scen-random');
+      var out = { chips: chips.length, tags: document.querySelectorAll('.fac-card[data-scen] .fac-tags').length };
+      urban.click();
+      out.urban = vis();
+      var sel1 = document.querySelector('.fac-card.sel-scen');
+      out.urbanSel = sel1 && sel1.getAttribute ? sel1.getAttribute('data-scen') : '';
+      out.urbanRnd = rndCard.style.display !== 'none';
+      out.urbanRndText = rndCard.querySelector('.fac-desc').textContent;
+      out.urbanPressed = urban.getAttribute('aria-pressed');
+      pass.click();
+      out.pass = vis();
+      out.passRnd = rndCard.style.display !== 'none';
+      document.querySelector('.scen-filter .theme-chip[data-theme="all"]').click();
+      out.all = vis();
+      out.allPressed = document.querySelector('.scen-filter .theme-chip[data-theme="all"]').getAttribute('aria-pressed');
+      rndCard.click();
+      out.selRandom = rndCard.classList.contains('sel-scen');
+      out.sumRandom = document.querySelector('.cfg-sum').textContent;
+      document.querySelector('.modal.brief .modal-foot .primary').click();
+      out.scen = st.game && st.game.scenario ? st.game.scenario.id : '';
+      return out;
+    })()`);
+    eq(filt.chips, 10, '命题 chip 应为 10 个（全部 + 9 命题）');
+    eq(filt.tags, 18, '每张战场卡应有命题标签行');
+    eq(filt.urban, 'S2,S4,S9,S16', '「城区巷战」候选');
+    eq(filt.urbanSel, 'S2', '原选中战场被筛掉时应改选候选集首个');
+    ok(filt.urbanRnd && filt.urbanRndText.indexOf('4 个战场') >= 0, '随机卡应说明候选数：' + filt.urbanRndText);
+    eq(filt.urbanPressed, 'true', '选中 chip 应有 aria-pressed');
+    eq(filt.pass, 'S3,S10,S11,S18', '「山隘险道」候选');
+    ok(filt.passRnd, '候选 4 个时随机卡应显示');
+    eq(filt.all, 'S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S12,S13,S14,S15,S16,S17,S18', '「全部」应显示 18 个战场');
+    eq(filt.allPressed, 'true', '回「全部」后 aria-pressed 应为 true');
+    ok(filt.selRandom && filt.sumRandom.indexOf('18 选 1') >= 0, '选中随机卡后摘要应显示 18 选 1：' + filt.sumRandom);
+    ok(['S1','S2','S3','S4','S5','S6','S7','S8','S9','S10','S11','S12','S13','S14','S15','S16','S17','S18'].indexOf(filt.scen) >= 0, '随机抽到的战场应在候选集内：' + filt.scen);
+    await shot('36-命题筛选与随机战场');
+    eq(consoleErrors.length, 0, '命题筛选与随机战场流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
 
     console.log('\n' + '═'.repeat(56));
     console.log('通过 ' + pass + ' / ' + (pass + fail) + (fail ? '   失败 ' + fail : '   全部通过'));

@@ -7,7 +7,7 @@
 <style>
 :root{
   --bg:#0c1016; --bg2:#131922; --bg3:#1a212c; --line:#27323f; --line2:#34404e;
-  --fg:#e2e8f0; --fg2:#a3afbf; --fg3:#7b8798;
+  --fg:#e2e8f0; --fg2:#a3afbf; --fg3:#93a0b1;
   --accent:#5aa9d6; --accent2:#2c6d8f; --gold:#d8b45a; --red:#c8604e; --green:#6fbf8e;
   --olive:#8a9a66;
   --panel:#131a23;
@@ -522,6 +522,76 @@ button:focus-visible,.obtn:focus-visible,.hint-toggle:focus-visible{outline:2px 
 .panel h3{margin:12px 0 6px}
 @media (max-width:1250px){.tb-fac{display:none};.scen-pick .facs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:900px){.pick-grid .facs,.pick-grid .facs.diff-grid,.scen-pick .facs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* ── v1.38 可读性：左栏行压缩 / 对比度与最小字号 / 扁平收敛 / 新手指引 / 敌方动向 / 日志历史 ── */
+.panel::after{display:none}
+.unit-list{gap:2px}
+.unit-row{padding:3px 6px}
+.u-name{line-height:1.3}
+.u-sub{font-size:10.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unit-row.air .u-name{white-space:nowrap}
+.unit-row.air .u-sub{word-break:normal}
+.u-bars{margin-top:2px}
+.meter,.ml{font-size:10px}
+.fac-desc,.lg-title,.log-label span,.foe-go,.cl-m-stat,.cas-turn,.sc-meta,.sc-badge,.rb-badge,
+.space-box h4,.rocket-box h4,.air-auto .dim,.kind-tag,.cl-flag,.auto-pill,.hint-no{font-size:10.5px}
+button.lg-close{font-size:10.5px;padding:1px 6px}
+.modal{background:#141b24;border-color:var(--line2);box-shadow:0 0 0 3px rgba(90,169,214,.22)}
+.maptip{box-shadow:none}
+.coach-box{background:rgba(90,169,214,.08);border:1px solid var(--accent2);border-radius:4px;padding:6px 9px;margin-bottom:2px}
+.coach-title{font-size:11.5px;font-weight:700;color:var(--accent);letter-spacing:.5px;margin-bottom:3px}
+.coach-line{font-size:11.5px;color:var(--fg);line-height:1.55;padding:1px 0}
+button.coach-close{margin-top:5px;padding:2px 8px;font-size:10.5px}
+.foe-box{background:rgba(10,15,22,.5);border:1px solid var(--line);border-left:2px solid var(--red);border-radius:4px;padding:5px 9px;margin-top:2px}
+.foe-title{font-size:11px;color:#f0a898;font-weight:600;letter-spacing:.5px}
+.foe-line{font-size:11.5px;color:var(--fg2);line-height:1.5;word-break:keep-all}
+/* 敌方行：长单位名不再把命中预估挤成竖排——放不下时整块换行 */
+.unit-row.foe{flex-wrap:wrap;row-gap:1px}
+.unit-row.foe .dv{flex:0 0 auto;white-space:nowrap}
+.logbar{position:relative}
+button.log-toggle{margin-top:3px;padding:1px 5px;font-size:10.5px;line-height:1.3;background:var(--bg2);color:var(--fg3);border:1px solid var(--line);border-radius:3px;cursor:pointer;align-self:flex-start}
+button.log-toggle:hover{color:var(--fg);border-color:var(--accent2)}
+.logbar.expanded{overflow:visible}
+.logbar.expanded .log-lines{position:absolute;left:0;right:0;bottom:88px;height:300px;max-height:56vh;z-index:30;background:var(--panel);border-top:1px solid var(--line2);padding:8px 14px;overflow-y:auto}
+/* 右栏改为「滚动区 + 固定指令坞」：指令坞固定在底部，任何视口、任何滚动位置都看得见三个指令 */
+.panel.right{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.right-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 10px 16px;position:relative}
+.dock-pin{flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line2);padding:0 10px 10px}
+.dock-pin > h3:first-child{margin-top:10px}
+/* 简报：命题筛选 chip、战场命题标签、随机战场卡 */
+.scen-filter{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
+button.theme-chip{padding:2px 9px;font-size:11.5px;line-height:18px;background:var(--bg2);border:1px solid var(--line);color:var(--fg2);border-radius:3px;cursor:pointer}
+button.theme-chip:hover{border-color:var(--accent2);color:var(--fg)}
+button.theme-chip.on{background:#17324a;border-color:var(--accent);color:#d6ecff;font-weight:700}
+.fac-tags{font-size:10.5px;color:#7fb8d8;line-height:1.4;margin-top:2px}
+.fac-card.scen-random{border-style:dashed}
+/* 战场卡名称原用左侧色条色（#3a4655，对比度约 1.8:1），改为正文色；选中时金色，与边框和「已选」徽标一致 */
+.fac-card[data-scen] .fac-name,.fac-card.scen-random .fac-name{color:var(--fg)}
+.fac-card.sel-scen .fac-name{color:var(--gold)}
+/* ── v1.38 战场评价：六维度 + S/A/B/C（复盘与战报共用，扁平：仅底色与 1px 描边） ── */
+.rating{border:1px solid var(--line);border-radius:5px;background:var(--bg2);padding:12px 14px;margin:14px 0 4px}
+.rating-head{display:flex;align-items:center;gap:12px;margin-bottom:9px}
+.rating-grade{width:38px;height:38px;flex:0 0 38px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;border:1px solid var(--line2);border-radius:5px;background:var(--bg3);color:var(--fg2)}
+.rating-grade.g-S{color:var(--gold);border-color:var(--gold)}
+.rating-grade.g-A{color:var(--green);border-color:#3f6b52}
+.rating-grade.g-B{color:var(--accent);border-color:var(--accent2)}
+.rating-title{font-size:13px;font-weight:700;letter-spacing:.5px}
+.rating-total{font-size:12px;color:var(--fg2);font-variant-numeric:tabular-nums}
+.rating-dims{display:grid;grid-template-columns:1fr;gap:0}
+.rating-dim{display:grid;grid-template-columns:74px 46px 30px minmax(0,1fr);align-items:center;gap:8px;padding:4px 0;border-top:1px solid rgba(255,255,255,.05)}
+.rating-dim:first-child{border-top:none}
+.rating-name{color:var(--fg);font-size:12px}
+.rating-pips{display:flex;gap:2px}
+.rating-pips i{width:7px;height:11px;border:1px solid var(--line2);border-radius:1px;background:transparent}
+.rating-pips i.on{background:var(--fg2);border-color:var(--fg2)}
+.rating-score{color:var(--fg3);font-size:11px;font-variant-numeric:tabular-nums;text-align:right}
+.rating-text{color:var(--fg2);font-size:11.5px;line-height:1.45}
+.rating-note{margin-top:8px;padding-top:7px;border-top:1px solid var(--line);font-size:11px;color:var(--fg3);line-height:1.55}
+
+/* ── v1.39 十三阵营与十八战场：简报吸底操作栏 ───────────────────── */
+.modal.brief .brief-bar{position:sticky;bottom:-16px;margin:10px -24px -16px;padding:8px 24px 12px;background:#141b24;border-top:1px solid var(--line);z-index:3}
+.modal.brief .brief-bar .cfg-sum{margin-top:0}
+.modal.brief .brief-bar .modal-foot{margin-top:8px}
+@media (max-width:1250px){.modal.brief .brief-bar{margin-left:-20px;margin-right:-20px;padding-left:20px;padding-right:20px}}
 </style>
 </head>
 <body>
@@ -605,58 +675,102 @@ U49: { id: 'U49', name: '电子对抗连', cat: 'ew', atk: 10, def: 40, mob: 7, 
 U27: { id: 'U27', name: '近程防空', cat: 'ad', atk: 60, def: 55, mob: 5, vis: 6, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 9 },
 U28: { id: 'U28', name: '中程防空', cat: 'ad', atk: 110, def: 60, mob: 5, vis: 10, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 20 },
 U29: { id: 'U29', name: '远程防空/反导', cat: 'ad', atk: 160, def: 70, mob: 4, vis: 14, direct: 12, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 38 },
-U34: { id: 'U34', name: '前沿机场', cat: 'airbase', atk: 0, def: 40, mob: 0, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'airbase', form: 'B' }
+U34: { id: 'U34', name: '前沿机场', cat: 'airbase', atk: 0, def: 40, mob: 0, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'airbase', form: 'B' },
+U54: { id: 'U54', name: '特种侦察组', cat: 'recon', atk: 40, def: 30, mob: 10, vis: 12, direct: 2, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'recon' },
+U55: { id: 'U55', name: '重型火箭炮连', cat: 'artillery', atk: 160, def: 42, mob: 4, vis: 2, direct: 0, indirect: 18, ammo: 100, tiers: 4, weapon: 'he', deploy: 3, art: true, air: false, role: 'artillery', falloff: { from: 6, per: 0.05, min: 0.45 } },
 };
 const TAG_POWER = { strong: 1.15, mid: 1.08, weak: 1.00 };
 const FACTIONS = {
 CN: {
-id: 'CN', name: '中国', short: '中', color: '#3FA9C9', color2: '#1B4F63', shape: 'circle',
+id: 'CN', name: '种花家', short: '花', color: '#3FA9C9', color2: '#1B4F63', shape: 'circle',
 title: '系统化 · 多域精确', advantage: '多域打击链完整、无人体系规模、远程火力纵深', weakness: '后勤与夜战、基层数字化落地不均',
 tags: { strikeChain: 'strong', space: 'strong', ew: 'mid', drones: 'strong', fires: 'strong', ad: 'strong' },
 comp: { U31: 2, U40: 1, U24: 1, U32: 1, U44: 1, U42: 1, U33: 1, U48: 1, U14: 1, U15: 1, U29: 1 },
 doctrine: '先瘫痪雷达/防空/指挥节点，再歼灭部队'
 },
 US: {
-id: 'US', name: '美国', short: '美', color: '#6E86A8', color2: '#2E3D52', shape: 'square',
+id: 'US', name: '鹰酱', short: '鹰', color: '#6E86A8', color2: '#2E3D52', shape: 'square',
 title: '分布式 · 传感器优先', advantage: '情报/后勤/精确打击/指挥控制', weakness: '基层规模小、拦截弹昂贵导致弹药经济脆弱',
 tags: { strikeChain: 'mid', space: 'strong', ew: 'strong', drones: 'strong', fires: 'strong', ad: 'strong' },
 comp: { U31: 2, U06: 1, U05: 1, U39: 2, U25: 1, U35: 1, U07: 1, U14: 1, U15: 1, U29: 1 },
 doctrine: '传感器前推 + 精确火力，靠后勤维持节奏'
 },
 RF: {
-id: 'RF', name: '俄罗斯', short: '俄', color: '#A8763F', color2: '#4A3018', shape: 'triangle',
-title: '数量 · 炮兵纵深', advantage: '炮兵与火箭炮密度、坦克数量、无人系统化', weakness: '情报与后勤、防空消耗战、指挥链脆弱',
-tags: { strikeChain: 'mid', space: 'mid', ew: 'strong', drones: 'strong', fires: 'strong', ad: 'mid' },
-comp: { U31: 2, U05: 2, U24: 1, U45: 1, U35: 1, U43: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
+id: 'RF', name: '大毛', short: '毛', color: '#A8763F', color2: '#4A3018', shape: 'triangle',
+title: '数量 · 炮兵纵深', advantage: '炮兵与火箭炮密度、装甲数量、电子战压制', weakness: '情报与后勤、防空消耗战、指挥链脆弱',
+tags: { strikeChain: 'mid', space: 'mid', ew: 'strong', drones: 'mid', fires: 'strong', ad: 'mid' },
+comp: { U31: 1, U03: 1, U05: 1, U38: 2, U01: 1, U24: 1, U07: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
 doctrine: '炮兵前推 + 无人机前沿，密集弹幕消耗对手弹药池'
 },
-EU: {
-id: 'EU', name: '欧洲', short: '欧', color: '#7E8CB8', color2: '#333C5C', shape: 'hex',
-title: '多国协同 · 精确纵深', advantage: '多国互操作、精确弹药、联合防空与太空', weakness: '兵力规模、产能爬坡、体制分散、决策周期长',
-tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'mid', fires: 'mid', ad: 'strong' },
-comp: { U31: 1, U05: 2, U38: 1, U26: 1, U41: 1, U36: 1, U07: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
-doctrine: '旅属合成 + 精确火力连打后撤，多国协同令牌'
+UK: {
+id: 'UK', name: '约翰牛', short: '牛', color: '#C06A7A', color2: '#5A2C36', shape: 'pentagon',
+title: '精干职业 · 海空联动', advantage: '职业化精锐、电子战与预警、远程防空', weakness: '陆军规模小、远程火力存量薄、久战依赖盟友',
+tags: { strikeChain: 'mid', space: 'mid', ew: 'strong', drones: 'mid', fires: 'weak', ad: 'mid' },
+comp: { U31: 1, U54: 1, U38: 1, U05: 1, U07: 1, U26: 1, U04: 1, U36: 1, U48: 1, U14: 1, U15: 1, U29: 1 },
+doctrine: '特种侦察引导 + 电子压制致盲，远火点穴后由精锐突击收口'
+},
+FR: {
+id: 'FR', name: '高卢鸡', short: '鸡', color: '#7A8FE0', color2: '#2E3B6B', shape: 'octagon',
+title: '独立军工 · 快速反应', advantage: '自成体系的军工、远程精确火力、快速投送', weakness: '兵力规模有限、后勤依赖海外节点、体系协同偏慢',
+tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'mid', fires: 'strong', ad: 'strong' },
+comp: { U31: 1, U54: 1, U05: 1, U38: 2, U41: 1, U26: 1, U07: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
+doctrine: '快速反应部队前推 + 远程精确火力与分层防空，独立遂行打击'
+},
+DE: {
+id: 'DE', name: '汉斯猫', short: '猫', color: '#9AA3AD', color2: '#3A3F47', shape: 'cross',
+title: '重甲 · 严密防空', advantage: '重型装甲集群、密集防空网、工程与后勤组织', weakness: '兵力规模小、无战略纵深、远程投送与太空侦察薄弱',
+tags: { strikeChain: 'mid', space: 'weak', ew: 'mid', drones: 'mid', fires: 'mid', ad: 'strong' },
+comp: { U06: 2, U38: 1, U45: 1, U24: 1, U48: 1, U28: 2, U31: 1, U54: 1, U14: 1, U15: 1 },
+doctrine: '装甲集群正面突击 + 密集防空掩护，工兵开路、逐点碾压'
 },
 JP: {
-id: 'JP', name: '日本', short: '日', color: '#D8DCE4', color2: '#4A5260', shape: 'diamond',
+id: 'JP', name: '脚盆鸡', short: '脚', color: '#D8DCE4', color2: '#4A5260', shape: 'diamond',
 title: '离岛链式 · 反击', advantage: '离岛部署与火控、反舰与防空纵深', weakness: '兵源薄弱、阵地固定脆弱、政治授权闸门',
 tags: { strikeChain: 'mid', space: 'strong', ew: 'mid', drones: 'weak', fires: 'weak', ad: 'mid' },
-comp: { U05: 2, U49: 1, U02: 1, U26: 1, U03: 1, U04: 1, U07: 1, U14: 1, U15: 1, U28: 1, U31: 1 },
+comp: { U05: 1, U49: 1, U02: 1, U26: 2, U03: 1, U04: 1, U07: 1, U14: 1, U15: 1, U28: 1, U31: 1 },
 doctrine: '岸基导弹封锁岛链，航空快速反应'
 },
 IN: {
-id: 'IN', name: '印度', short: '印', color: '#C08A3C', color2: '#5A3B14', shape: 'star',
+id: 'IN', name: '白象', short: '象', color: '#C08A3C', color2: '#5A3B14', shape: 'star',
 title: '数量 · 国产化纵深', advantage: '兵力规模、战略纵深、高原山地作战', weakness: '多源后勤割裂、尖端缺位、战斗机中队缺口',
 tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'strong', fires: 'strong', ad: 'strong' },
-comp: { U31: 2, U05: 2, U24: 1, U38: 1, U37: 1, U46: 1, U49: 1, U14: 1, U15: 1, U29: 1 },
+comp: { U31: 2, U05: 1, U01: 1, U24: 1, U38: 1, U37: 1, U46: 1, U49: 1, U14: 1, U15: 1, U29: 1 },
 doctrine: '高原据守 + 远程炮火覆盖 + 分层拦截'
 },
 IR: {
-id: 'IR', name: '伊朗', short: '伊', color: '#8B9A5B', color2: '#3B4426', shape: 'stripe',
-title: '非对称 · 廉价蜂群', advantage: '弹道导弹与无人机规模、成本不对称、岸基 A2/AD', weakness: '装备老旧且来源混杂、防空脆弱、制空缺失',
-tags: { strikeChain: 'weak', space: 'weak', ew: 'weak', drones: 'strong', fires: 'strong', ad: 'weak' },
-comp: { U31: 2, U05: 1, U01: 1, U25: 1, U08: 1, U03: 1, U07: 1, U13: 1, U14: 1, U15: 1, U27: 1 },
+id: 'IR', name: '波斯猫', short: '波', color: '#8B9A5B', color2: '#3B4426', shape: 'stripe',
+title: '非对称 · 廉价蜂群', advantage: '弹道导弹与无人机规模、成本不对称、岸基拒止', weakness: '装备老旧且来源混杂、防空脆弱、制空缺失',
+tags: { strikeChain: 'weak', space: 'weak', ew: 'weak', drones: 'strong', fires: 'strong', ad: 'mid' },
+comp: { U31: 2, U05: 1, U28: 1, U25: 1, U24: 1, U03: 1, U07: 1, U13: 1, U14: 1, U15: 1, U27: 1 },
 doctrine: '廉价蜂群 + 简易工事 + 岸基拒止，拖垮对手拦截弹药池'
+},
+PK: {
+id: 'PK', name: '巴巴羊', short: '羊', color: '#6FB05A', color2: '#2C4A22', shape: 'chevron',
+title: '中械体系 · 敢战', advantage: '成体系中械装备、弹道导弹与远火、实战经验', weakness: '规模与纵深有限、经济与后勤承压、海空力量偏弱',
+tags: { strikeChain: 'mid', space: 'weak', ew: 'weak', drones: 'mid', fires: 'mid', ad: 'mid' },
+comp: { U05: 2, U38: 1, U07: 1, U24: 1, U25: 1, U41: 1, U28: 1, U03: 1, U31: 1, U14: 1, U15: 1 },
+doctrine: '远火与弹道导弹压制 + 装甲机动防御，擅长在劣势中周旋'
+},
+KR: {
+id: 'KR', name: '泡菜国', short: '菜', color: '#4FB3A5', color2: '#1E4A44', shape: 'hex',
+title: '现代化重兵 · 快反', advantage: '大规模现代化陆军、自行火炮与火箭炮密度、分层防空', weakness: '纵深浅、核心区暴露在远程火力下、战时体系依赖外部',
+tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'mid', fires: 'mid', ad: 'strong' },
+comp: { U06: 1, U03: 1, U38: 2, U45: 1, U24: 1, U07: 1, U28: 1, U31: 1, U48: 1, U14: 1, U15: 1 },
+doctrine: '重兵集团正面抗击 + 炮兵与远程火力反制，快打快收'
+},
+KP: {
+id: 'KP', name: '小虎', short: '虎', color: '#9E3F3F', color2: '#3E1616', shape: 'ring',
+title: '超大规模炮兵 · 非对称', advantage: '炮兵与火箭炮数量庞大、特战精锐、弹道导弹', weakness: '装备老旧缺油缺弹、制空与电子战近乎空白、后勤脆弱',
+tags: { strikeChain: 'weak', space: 'weak', ew: 'weak', drones: 'weak', fires: 'mid', ad: 'weak' },
+comp: { U01: 2, U55: 1, U24: 1, U25: 3, U07: 1, U28: 1, U54: 1, U14: 1, U15: 1 },
+doctrine: '炮兵先声夺人 + 工事与预备队消耗，导弹与特战撕开缺口'
+},
+SA: {
+id: 'SA', name: '骆驼', short: '驼', color: '#C9B37E', color2: '#57492A', shape: 'shield',
+title: '昂贵精锐 · 空中与防空', advantage: '高端进口装备、远程防空与空中力量、财力雄厚', weakness: '兵力密度低、维护与协同短板、地面作战意志薄弱',
+tags: { strikeChain: 'weak', space: 'mid', ew: 'weak', drones: 'mid', fires: 'mid', ad: 'mid' },
+comp: { U06: 2, U38: 1, U45: 1, U24: 1, U29: 1, U28: 2, U31: 1, U03: 1, U14: 1, U15: 1 },
+doctrine: '防空与空中力量撑起保护伞，精锐装甲在火力支援下有限反击'
 }
 };
 const ORDERS = {
@@ -750,10 +864,10 @@ NODE_COORD_INTEL: 2,              // 坐标确认所需情报等级
 NODE_RECON_INTEL: 1,              // 侦察环所需情报等级
 NODE_EXPOSURE_INTEL_DELTA: 0.05,  // 暴露后按"已确认"处理的 Δintel
 NODE_STUCK_HIT_MULT: 1.5,         // 暴露且未打后撤 → 敌方对其命中倍率
-NODE_STUCK_HIT_MULT_EU: 2.0,      // 欧阵营专属强化（《04》§17.3）
-NODE_FORCED_DISENGAGE: ['EU'],    // 强制打后撤的阵营
+NODE_STUCK_HIT_MULT_EU: 2.0,      // 英法阵营专属强化（《04》§17.3）
+NODE_FORCED_DISENGAGE: ['UK', 'FR'],    // 强制打后撤的阵营（英法：精确远程打击后脱离）
 ROCKET_SUPPORT: {
-factions: ['CN'],         // 仅中国编设战略火箭军支援
+factions: ['CN'],         // 仅种花家编设战略火箭军支援
 callerUid: 'U14',         // 由指挥所呼叫
 cpCost: 2,                // 每次呼叫消耗指挥点（与 ORDERS.O16.cp 一致）
 charges: 3,               // 每局可呼叫次数
@@ -842,33 +956,60 @@ FACTION_UNIT_NAME: {
 CN: { U31: '察打一体无人机大队' },
 US: { U05: '空降装甲连', U06: '装甲营' },
 RF: { U05: '装甲营', U45: '强化自走炮连' },
-EU: { U05: '装甲连', U38: '机步连' },
+UK: { U05: '挑战者2 主战坦克排', U38: '皇家机步营', U26: '风暴阴影巡航导弹连', U29: '天空之剑远程防空连', U04: '突击队空中突击排', U36: '阿帕奇直升机大队', U48: '电子对抗营', U54: '特别空勤侦察组' },
+FR: { U05: '勒克莱尔主战坦克排', U38: '外籍军团机步营', U41: '凯撒卡车炮连', U26: '风暴阴影巡航导弹连', U29: '紫菀远程防空连', U49: '电子对抗连', U54: '特种侦察引导组' },
+DE: { U06: '豹2 主战坦克连', U38: '美洲狮机步营', U45: 'PzH2000 自行火炮连', U24: 'MARS II 火箭炮营', U28: '中程防空导弹连', U48: '电子对抗营', U31: '苍鹭察打无人机队', U54: '特种侦察组' },
+JP: { U05: '装甲连' },
 IN: { U05: '装甲营', U38: '机步营' },
 IR: { U05: '装甲营' },
-JP: { U05: '装甲连' }
+PK: { U05: '哈立德主战坦克营', U38: '机步营', U24: '远程火箭炮营', U25: '沙欣弹道导弹连', U41: 'SH-15 卡车炮连', U28: '中程防空导弹连' },
+KR: { U06: 'K2 主战坦克连', U05: 'K1 主战坦克排', U38: 'K21 机步营', U45: 'K9 自行火炮连', U24: '天舞火箭炮营', U28: '天弓中程防空连', U48: '电子对抗营' },
+KP: { U01: '预备步兵营', U08: '自行火炮连', U55: '重型火箭炮连', U24: '火箭炮群', U25: '弹道导弹连', U54: '侦察总局特战组', U28: '中程防空导弹连' },
+SA: { U06: 'M1A2S 主战坦克连', U38: '国民卫队机步营', U45: 'M109 自行火炮连', U24: '火箭炮营', U29: '远程防空反导连', U28: '中程防空导弹连', U31: '翼龙察打无人机队' }
 },
 FACTION_UNIT_MOD: {
 US: { U05: { atk: 135, def: 100, airdrop: true } },      // 空降装甲连：机动同空降机步排、战斗力强悍、可空降
-IR: { U03: { mob: 11, vis: 7 } },                        // 无人机侦察班：大幅提高机动性
-JP: { U03: { mob: 11, vis: 7 } }                         // 无人机侦察班：大幅提高机动性
+RF: { U24: { atk: 128 } },                               // 火箭炮营密度高但火控与自动化一般（−15%）
+IN: { U24: { atk: 138 }, U31: { atk: 118 } },            // 多源后勤与弹药保障承压（U24 −8% / U31 −9%）
+IR: { U03: { mob: 11, vis: 7 }, U24: { atk: 172, def: 57 }, U25: { atk: 298, def: 46 }, U31: { atk: 149 }, U28: { def: 66 } }, // 导弹与无人机规模、分散隐蔽（≤±15%）
+JP: { U03: { mob: 11, vis: 7 }, U26: { atk: 215, def: 50 } }, // 岸基导弹火控与防护（≤+11%）
+UK: { U04: { atk: 105, def: 44 }, U38: { def: 66 } },    // 突击队与职业化步兵：精锐加成
+FR: { U05: { atk: 126 }, U41: { atk: 78 } },             // 勒克莱尔火力 / 凯撒快打
+DE: { U06: { atk: 168, def: 138 }, U05: { atk: 128, def: 108 } }, // 豹2 重甲重炮（≤+15%）
+PK: { U05: { atk: 126 }, U41: { atk: 75 } },             // 中械装甲与卡车炮
+KR: { U06: { atk: 158, def: 126 }, U45: { atk: 142 } },  // K2 火力防护 / K9 火力
+KP: { U01: { atk: 68, def: 33 }, U55: { atk: 180 }, U07: { atk: 106, def: 60 }, U28: { atk: 120, def: 66 } }, // 预备队、炮兵火力与防空（≤+15%）
+SA: { U06: { atk: 168, def: 132 }, U29: { atk: 168 } }   // 昂贵精锐装备（≤+15%）
 },
 AEW: {
 CN: { name: '大型预警机（先进）', detect: 32, area: 'global', endurance: 6, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90, crews: 2, shiftRest: 2 },
 US: { name: '大型预警机（先进）', detect: 32, area: 'global', endurance: 6, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90, crews: 2, shiftRest: 2 },
 RF: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
-IN: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
-EU: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+UK: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+FR: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+DE: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
 JP: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
-IR: null
+IN: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+IR: null,
+PK: { name: '中型预警机（标准）', detect: 8, area: 'ownControl', endurance: 2, jam: 0.15, escort: 'normal', sead: 'partial', escortAtk: 60 },
+KR: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+KP: null,
+SA: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 }
 },
 EW_FORCE: {
 CN: { power: 100, radius: 10, tier: '战役级' },
 US: { power: 100, radius: 10, tier: '战役级' },
 RF: { power: 70, radius: 8, tier: '较强' },
-EU: { power: 70, radius: 8, tier: '较强' },
-IN: { power: 45, radius: 6, tier: '一定' },
+UK: { power: 70, radius: 8, tier: '较强' },
+FR: { power: 45, radius: 6, tier: '一定' },
+DE: { power: 45, radius: 6, tier: '一定' },
 JP: { power: 45, radius: 6, tier: '一定' },
-IR: { power: 0, radius: 0, tier: '无' }
+IN: { power: 45, radius: 6, tier: '一定' },
+IR: { power: 0, radius: 0, tier: '无' },
+PK: { power: 0, radius: 0, tier: '无' },
+KR: { power: 45, radius: 6, tier: '一定' },
+KP: { power: 0, radius: 0, tier: '无' },
+SA: { power: 0, radius: 0, tier: '无' }
 },
 EW_TIER_HEAVY: 0.60,       // 重度压制阈值：完全失去指挥链 + 丧失行动/侦察/作战
 EW_TIER_MODERATE: 0.30,    // 中度压制阈值：失去指挥链 + 命中/视野折减
@@ -879,10 +1020,16 @@ AIR_FORCE: {
 CN: { stealth: true, global: true, standOff: true, ewSuppress: true, zone: 'global', sorties: 2, waves: 3, fuelFactor: 1 / 3, strategic: true, formations: 5, fuelCap: 200, ewPlane: true, awacs: true, label: '隐身 · 全域 · 防区外空战/侦察/精确轰炸/电子压制 · 战略隐身轰炸机 · 电子战飞机 · 先进大型预警机 · 油耗 1/3 · 油储 ×2' },
 US: { stealth: true, global: true, standOff: true, ewSuppress: true, zone: 'global', sorties: 2, waves: 3, fuelFactor: 1 / 3, strategic: true, formations: 5, fuelCap: 200, ewPlane: true, awacs: true, label: '隐身 · 全域 · 防区外空战/侦察/精确轰炸/电子压制 · 战略隐身轰炸机 · 电子战飞机 · 先进大型预警机 · 油耗 1/3 · 油储 ×2' },
 RF: { stealth: false, global: true, standOff: false, ewSuppress: false, zone: 'global', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '全域航程与作战，无隐身、无防区外 · 预警机（标准型）' },
-EU: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（中型）' },
+UK: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
+FR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
+DE: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
 JP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（中型）' },
 IN: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方侦察区域内小范围轰炸 · 预警机（标准型）' },
-IR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, label: '仅在己方侦察区域内小范围轰炸（无预警机）' }
+IR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, label: '仅在己方侦察区域内小范围轰炸（无预警机）' },
+PK: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方侦察区域内小范围轰炸 · 预警机（标准型）' },
+KR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
+KP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, formations: 2, label: '仅在己方侦察区域内小范围轰炸（无预警机，可用编队少）' },
+SA: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（标准型）' }
 },
 AIR_STEALTH_INTERCEPT: 0.4,   // 隐身编队被拦截时的等效拦截弹量系数
 AIR_EW_SUPPRESS_ROUNDS: 3,     // 电子压制持续回合
@@ -979,57 +1126,126 @@ S1: {
 id: 'S1', name: '河谷走廊', brief: '一条纵贯南北的河谷走廊连接两侧高地，中部有两处渡口与一座铁路枢纽。谁先控制枢纽并切断对方补给，谁就掌握主动。',
 layout: 'corridor', width: 36, height: 22, maxTurns: 22, vpCount: 4,
 terrainWeights: { T01: 30, T02: 8, T03: 18, T04: 14, T05: 8, T06: 5, T07: 6, T08: 11 },
-objective: 'T1'
+objective: 'T1', themes: ['crossing', 'supply']
 },
 S2: {
 id: 'S2', name: '铁路枢纽', brief: '工业区的中央车站是双方后勤的心脏。枢纽四周是开阔地与残破街区，正面推进代价极高。',
 layout: 'urban', width: 40, height: 24, maxTurns: 24, vpCount: 6,
 terrainWeights: { T01: 14, T02: 24, T03: 6, T04: 8, T05: 34, T06: 6, T07: 2, T08: 6 },
-objective: 'T1'
+objective: 'T1', themes: ['urban', 'siege']
 },
 S3: {
 id: 'S3', name: '山隘走廊', brief: '两侧山体夹出一条南北隘道，只有三条路能过车。山脊上的观察哨让任何机动都暴露在对方视野里。',
 layout: 'mountain', width: 36, height: 22, maxTurns: 22, vpCount: 4,
 terrainWeights: { T01: 18, T02: 4, T03: 26, T04: 16, T05: 5, T06: 7, T07: 3, T08: 21 },
-objective: 'T1'
+objective: 'T1', themes: ['pass']
 },
 S4: {
 id: 'S4', name: '城区巷战', brief: '老城区的街巷把战场切成无数短射程口袋。步战优势在这里被放大，但补给线一旦被切断，谁也撑不过三个回合。',
 layout: 'city', width: 36, height: 22, maxTurns: 20, vpCount: 5,
 terrainWeights: { T01: 10, T02: 20, T03: 4, T04: 4, T05: 46, T06: 8, T07: 2, T08: 6 },
-objective: 'T1'
+objective: 'T1', themes: ['urban', 'supply']
 },
 S5: {
 id: 'S5', name: '滨海走廊', brief: '沿海公路串起滩头、机场与后方工业园。北面是海，任何侧翼机动都会把自己送进滩涂；内陆丘陵能俯瞰整条公路。',
 layout: 'coastal', width: 42, height: 26, maxTurns: 26, vpCount: 5,
 terrainWeights: { T01: 26, T02: 10, T03: 18, T04: 12, T05: 8, T06: 5, T07: 4, T08: 10, T09: 4, T10: 3 },
-objective: 'T1'
+objective: 'T1', themes: ['coast']
 },
 S6: {
 id: 'S6', name: '高原争夺', brief: '起伏的高原几乎没有天然屏障，双方都能看到彼此。机动距离被地形吃掉，谁先把部队铺开谁就先挨打。',
 layout: 'highland', width: 40, height: 24, maxTurns: 24, vpCount: 5,
 terrainWeights: { T01: 18, T02: 4, T03: 30, T04: 16, T05: 4, T06: 6, T07: 2, T08: 20 },
-objective: 'T1'
+objective: 'T1', themes: ['open']
 },
 S7: {
 id: 'S7', name: '三角洲水网', brief: '河汊把战区切成一片片岛。没有桥的地方过不去，有桥的地方就是绞肉机——控制桥梁比控制地面更重要。',
 layout: 'delta', width: 42, height: 26, maxTurns: 28, vpCount: 6,
 terrainWeights: { T01: 24, T02: 8, T03: 12, T04: 24, T05: 8, T06: 5, T07: 14, T08: 5 },
-objective: 'T1'
+objective: 'T1', themes: ['crossing', 'supply']
 },
 S8: {
 id: 'S8', name: '双桥要点', brief: '一条贯穿南北的宽河把战区切成东西两块，只有两座桥能过。桥头就是战场——夺桥、守桥、还是绕过去抢要点，全看你怎么下决心。',
 layout: 'bridges', width: 40, height: 24, maxTurns: 24, vpCount: 5,
 terrainWeights: { T01: 26, T02: 8, T03: 20, T04: 16, T05: 8, T06: 4, T07: 12, T08: 6, T10: 4 },
-objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：24 回合内占领 3 个据点'
+objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：24 回合内占领 3 个据点', themes: ['crossing', 'timed']
 },
 S9: {
 id: 'S9', name: '环城攻坚', brief: '中央要塞被一圈开阔地包住，四个城区入口各成一路。开阔地利于机动，城区利于固守——是围点打援，还是四面强攻？',
 layout: 'ring', width: 38, height: 24, maxTurns: 26, vpCount: 5,
 terrainWeights: { T01: 22, T02: 8, T03: 14, T04: 18, T05: 22, T06: 8, T08: 8 },
-objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位'
+objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位', themes: ['urban', 'siege', 'kill']
+},
+S10: {
+id: 'S10', name: '雪线隘口', brief: '终年积雪的隘口两侧都是陡坡，只有三条盘山道路能通过。隘口中央筑有永备工事，正面强攻代价高昂；谁能先拿下两侧高地，谁就能压制整个隘口。',
+layout: 'mountain', width: 36, height: 22, maxTurns: 24, vpCount: 4,
+terrainWeights: { T01: 12, T02: 6, T03: 22, T04: 12, T05: 4, T06: 12, T07: 3, T08: 29 },
+objective: 'T1', themes: ['pass', 'siege']
+},
+S11: {
+id: 'S11', name: '峡谷急袭', brief: '狭长峡谷把两支部队逼进同一条通道。没有绕行的余地，也没有体面的撤退——只有把对方彻底打光，峡谷才会安静下来。',
+layout: 'mountain', width: 38, height: 22, maxTurns: 22, vpCount: 4,
+terrainWeights: { T01: 16, T02: 5, T03: 20, T04: 20, T05: 5, T06: 6, T07: 4, T08: 24 },
+objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位', themes: ['pass', 'kill']
+},
+S12: {
+id: 'S12', name: '高原奔袭', brief: '高原上没有遮蔽，机动距离被起伏地形拉长。限时拿下 3 个据点——比的是谁先把部队展开到位，而不是谁的炮更密。',
+layout: 'highland', width: 40, height: 24, maxTurns: 20, vpCount: 5,
+terrainWeights: { T01: 20, T02: 5, T03: 30, T04: 12, T05: 3, T06: 5, T07: 2, T08: 23 },
+objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：20 回合内占领 3 个据点', themes: ['open', 'timed']
+},
+S13: {
+id: 'S13', name: '丘陵合围', brief: '连绵起伏的丘陵让双方都能看见彼此，也让任何一侧都无法隐藏兵力。开阔地适合装甲展开，但只有把对手合围歼灭才算结束。',
+layout: 'highland', width: 40, height: 24, maxTurns: 24, vpCount: 5,
+terrainWeights: { T01: 26, T02: 6, T03: 26, T04: 14, T05: 5, T06: 5, T07: 2, T08: 16 },
+objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位', themes: ['open', 'kill']
+},
+S14: {
+id: 'S14', name: '滩头决战', brief: '一侧是海，一侧是低丘，滩头是唯一的通道。背水一战的登陆方没有退路，防守方也退无可退——这一仗只能打到一方彻底失去战斗力。',
+layout: 'coastal', width: 42, height: 26, maxTurns: 26, vpCount: 5,
+terrainWeights: { T01: 24, T02: 10, T03: 16, T04: 12, T05: 6, T06: 8, T07: 4, T08: 10, T09: 7, T10: 3 },
+objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位', themes: ['coast', 'kill']
+},
+S15: {
+id: 'S15', name: '群岛登陆', brief: '海岸线被河汊与浅滩切碎，渡口和登陆点就是补给线的咽喉。谁控制了渡口，谁就掐住了对方的后勤——这是一场围绕补给线展开的登陆战。',
+layout: 'coastal', width: 44, height: 26, maxTurns: 28, vpCount: 6,
+terrainWeights: { T01: 20, T02: 8, T03: 14, T04: 14, T05: 8, T06: 6, T07: 12, T08: 8, T09: 7, T10: 3 },
+objective: 'T1', themes: ['coast', 'crossing', 'supply']
+},
+S16: {
+id: 'S16', name: '港城闪击', brief: '港口城市把街区、码头与仓库挤在一起，每一栋楼都是防御支点。限时拿下 3 个据点——巷战打的是速度，也是耐心。',
+layout: 'city', width: 38, height: 24, maxTurns: 22, vpCount: 5,
+terrainWeights: { T01: 8, T02: 22, T03: 4, T04: 4, T05: 42, T06: 12, T07: 2, T08: 6 },
+objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：22 回合内占领 3 个据点', themes: ['urban', 'timed', 'siege']
+},
+S17: {
+id: 'S17', name: '跨海大桥', brief: '海峡上只有两座跨海大桥，桥的另一端就是滨海城区。限时夺点，绕不过去也拖不起——要么抢下桥头，要么被堵在大桥上。',
+layout: 'bridges', width: 42, height: 24, maxTurns: 24, vpCount: 5,
+terrainWeights: { T01: 22, T02: 10, T03: 16, T04: 12, T05: 10, T06: 6, T07: 12, T08: 8, T10: 4 },
+objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：24 回合内占领 3 个据点', themes: ['coast', 'crossing', 'timed']
+},
+S18: {
+id: 'S18', name: '高原隘口', brief: '高原上的开阔台地被一道隘口切开：隘口内是险道，隘口外是毫无遮蔽的荒原。守方想守住隘口，攻方想绕到荒原上——视野与机动比火力更重要。',
+layout: 'mountain', width: 40, height: 24, maxTurns: 24, vpCount: 5,
+terrainWeights: { T01: 20, T02: 5, T03: 24, T04: 8, T05: 4, T06: 8, T07: 2, T08: 29 },
+objective: 'T1', themes: ['pass', 'open']
 }
 };
+const THEMES = {
+urban: '城区巷战', crossing: '渡口桥梁', pass: '山隘险道', open: '开阔机动',
+coast: '海岸侧翼', siege: '攻坚要点', supply: '补给线', timed: '限时夺点', kill: '歼灭任务'
+};
+function scenariosByTheme(themeId) {
+const ids = Object.keys(SCENARIOS);
+if (!themeId || themeId === 'all') return ids;
+return ids.filter(id => (SCENARIOS[id].themes || []).indexOf(themeId) >= 0);
+}
+function pickRandomScenario(themeId, rand) {
+const ids = scenariosByTheme(themeId);
+if (!ids.length) return null;
+const x = (typeof rand === 'number' && isFinite(rand)) ? rand : Math.random();
+return ids[Math.min(ids.length - 1, Math.max(0, Math.floor(x * ids.length)))];
+}
 function createMap(spec, rng) {
 const map = { w: spec.width, h: spec.height, cells: new Map(), vps: [], spec };
 const keys = Object.keys(spec.terrainWeights);
@@ -1513,6 +1729,7 @@ detectFromSource(game, side, foe, s, changed);
 return changed;
 }
 function detectFromSource(game, side, foe, src, changed) {
+countVisionScan(game, side);          // 记一次视野扫描（评分用）
 for (const h of hrings(src, Math.ceil(src.radius))) game.explored.add(hkey(h.q, h.r));
 for (const e of aliveUnits(game, foe)) {
 if (hdist(src, e) > src.radius) continue;
@@ -1605,7 +1822,7 @@ if (apAny) H += 0.15;                        // 精确制导：命中期望提�
 if (apKill) H += 0.25;                       // 营级以下：毁灭打击
 H = clamp(H, K.H_MIN, K.H_MAX);
 if (target.form === 'C' && target.nodeStuck) {
-H *= (target.faction === 'EU') ? K.NODE_STUCK_HIT_MULT_EU : K.NODE_STUCK_HIT_MULT;
+H *= (K.NODE_FORCED_DISENGAGE.indexOf(target.faction) >= 0) ? K.NODE_STUCK_HIT_MULT_EU : K.NODE_STUCK_HIT_MULT;
 H = clamp(H, K.H_MIN, K.H_MAX);
 }
 if (losPenalty > 0) H = 0;           // 直瞄无 LOS：无法命中
@@ -2641,6 +2858,21 @@ if (step.length) return step;
 }
 return [];
 }
+function spendAmmo(game, u, amount) {
+const st = game && game.stats;
+if (!st || !st.ammoSpent || !(amount > 0)) return;
+st.ammoSpent[u.side] = (st.ammoSpent[u.side] || 0) + amount;
+}
+function countReconScan(game, side) {
+const st = game && game.stats;
+if (!st || !st.reconScans) return;
+st.reconScans[side] = (st.reconScans[side] || 0) + 1;
+}
+function countVisionScan(game, side) {
+const st = game && game.stats;
+if (!st || !st.visionScans) return;
+st.visionScans[side] = (st.visionScans[side] || 0) + 1;
+}
 function autoReconPhase(game, events) {
 for (const side of ['A', 'B']) {
 const foe = side === 'A' ? 'B' : 'A';
@@ -2648,6 +2880,7 @@ for (const u of aliveUnits(game, side)) {
 if (!isAutoReconUnit(u) || ewStatus(game, u).tier === 'heavy') continue;
 const path = autoReconPath(game, u);
 if (!path.length) continue;
+countReconScan(game, side);          // 无论是否发现目标都记一次侦察行动（评分用）
 const foundIds = new Set();
 for (const step of path) {
 for (const h of hrings(step, K.AUTO_RECON_RADIUS)) game.explored.add(hkey(h.q, h.r));
@@ -3589,7 +3822,8 @@ if (!shooters.length) {
 events.push({ type: 'noop', side: c.side, cluster: c.id, reason: 'no_ammo', text: '集群 ' + c.id + ' 弹药耗尽，无法实施打击' });
 return;
 }
-for (const u of shooters) u.ammo = Math.max(0, u.ammo - AMMO_COST[kind === 'direct' ? 'direct' : 'indirect']);
+const clusterCost = AMMO_COST[kind === 'direct' ? 'direct' : 'indirect'];
+for (const u of shooters) { spendAmmo(game, u, Math.min(u.ammo, clusterCost)); u.ammo = Math.max(0, u.ammo - clusterCost); }
 const shooter = {
 id: 'CLS' + c.id, proto: { weapon: 'standard', air: false }, side: c.side, name: '集群',
 q: st.anchor.q, r: st.anchor.r, atk: shooters.reduce((s, u) => s + u.atk, 0), def: st.def, mob: st.mob, vis: st.vis,
@@ -3804,6 +4038,7 @@ if (u.ammo < cost) {
 events.push({ type: 'fire_noammo', side: u.side, unit: u.id, text: u.name + ' 弹药不足，无法实施射击' });
 return;
 }
+spendAmmo(game, u, cost);
 u.ammo -= cost;
 }
 const shot = rollShot(game, u, t, kind);
@@ -3867,6 +4102,7 @@ u.movedThisTurn = true;
 events.push({ type: 'cmdchain_broken', side: u.side, unit: u.id, text: u.name + ' 转移指挥位置，本回合指挥链中断，下回合自动恢复', key: true });
 }
 const cost = jumper ? 0 : pathCost(game.map, o.path, moveIsFlat(u, forced));
+spendAmmo(game, u, Math.min(u.ammo, cost * K.AMMO_MOVE_PER_MP));
 u.ammo = Math.max(0, u.ammo - cost * K.AMMO_MOVE_PER_MP);
 if (u.proto.clearing) {
 const opened = [];
@@ -4301,38 +4537,9 @@ if (!cands.length) return null;
 cands.sort((a, b) => b.score - a.score);
 return cands[0].path;
 }
-function nearestUnownedVP(game, from) {
-let best = null, bd = 1e9;
-const origin = from || { q: 0, r: 0 };
-for (const vp of game.scenario.vps) {
-if (vp.owner === 'B') continue;
-const d = hdist(vp, origin);
-if (d < bd) { bd = d; best = vp; }
-}
-return best;
-}
 function pathToward(game, u, goal, budget) {
 const path = findPath(game.map, u, goal, budget, moveIsFlat(u, false));
 return path && path.length ? path : null;
-}
-function aiMoveOrder(game, u, goal) {
-const normal = pathToward(game, u, goal, u.mob);
-const canForce = u.forceMove && (u.forcedRest || 0) === 0;
-if (canForce) {
-const flat = findPath(game.map, u, goal, u.mob, true);
-if (flat && flat.length) {
-if (!normal || !normal.length) {
-return { unitId: u.id, order: 'O01', path: flat, forced: true };
-}
-const normalCost = pathCost(game.map, normal);
-const flatCost = pathCost(game.map, flat, true);
-if (normalCost >= flatCost * 1.6 && flat.length > normal.length + 1) {
-return { unitId: u.id, order: 'O01', path: flat, forced: true };
-}
-}
-}
-if (normal && normal.length) return { unitId: u.id, order: 'O01', path: normal };
-return null;
 }
 function randomWalk(game, u) {
 for (let i = 0; i < 6; i++) {
@@ -4385,6 +4592,7 @@ A: { left: K.ROCKET_SUPPORT.charges, max: K.ROCKET_SUPPORT.charges, readyTurn: 0
 B: { left: K.ROCKET_SUPPORT.charges, max: K.ROCKET_SUPPORT.charges, readyTurn: 0, used: 0, lastTarget: null }
 },
 log: [],
+stats: { ammoSpent: { A: 0, B: 0 }, reconScans: { A: 0, B: 0 }, visionScans: { A: 0, B: 0 } },   // 评分用累计器（不影响规则）
 result: null,
 ewEffect: null,
 ewTemp: [],                  // 临时电子压制区（O06 展开，v1.27）
@@ -4585,9 +4793,117 @@ turns: game.roundsPlayed,
 winner: game.result ? game.result.winner : null,
 reason: game.result ? game.result.reason : '进行中',
 score: s,
+rating: evaluateBattle(game),
 lossRatio: { player: ratio(playerUnits), ai: ratio(aiUnits) },
 keyNodes: keyNodes.slice(0, 5),
 timeline: turns
+};
+}
+const RATING_BANDS = {
+lossRatio: [0.05, 0.2, 0.55, 1.5, 3.5],      // 己方降档 ÷ 敌方降档（越低越好）
+ammo: [0.12, 0.06, 0.022, 0.008, 0.002],    // 敌方降档 ÷ 耗弹（越高越好）
+intel: [0.26, 0.185, 0.125, 0.075, 0.034],  // 情报升级 ÷ 感知行动（越高越好）
+sLossRatio: 0.4                             // S 级附加条件：损失比 ≤ 40%（《05》§2.3）
+};
+function toScore5(x) { return Math.max(0, Math.min(5, Math.round(x))); }
+function scoreLowerBetter(v, bands) { for (let i = 0; i < bands.length; i++) if (v <= bands[i]) return 5 - i; return 0; }
+function scoreHigherBetter(v, bands) { for (let i = 0; i < bands.length; i++) if (v >= bands[i]) return 5 - i; return 0; }
+function evaluateBattle(game) {
+const sc = score(game);
+const maxTurns = game.scenario.spec.maxTurns;
+const rounds = game.roundsPlayed || 0;
+const winner = game.result ? game.result.winner : null;
+const obj = game.scenario.objective || 'T1';
+const tierOf = side => {
+let cur = 0, drops = 0;
+game.units.forEach(u => {
+if (u.side !== side || u.form === 'C' || u.role === 'airbase') return;
+const t = Math.max(0, Math.min(4, u.tier || 0));
+cur += t; drops += 4 - t;
+});
+return { cur: cur, drops: drops, init: cur + drops };
+};
+const tA = tierOf('A'), tB = tierOf('B');
+const survival = tA.init > 0 ? tA.cur / tA.init : 1;
+const survivalScore = toScore5(5 * survival);
+let lossRatioScore, lossRatioText, lossRatio = null;
+if (!tA.drops && !tB.drops) { lossRatioScore = 5; lossRatio = 0; lossRatioText = '双方均无降档'; }
+else if (!tB.drops) { lossRatioScore = 0; lossRatioText = '我方降档 ' + tA.drops + ' · 敌方无降档'; }
+else {
+lossRatio = tA.drops / tB.drops;
+lossRatioScore = scoreLowerBetter(lossRatio, RATING_BANDS.lossRatio);
+lossRatioText = '我方降档 ' + tA.drops + ' ÷ 敌方降档 ' + tB.drops + ' = ' + lossRatio.toFixed(2);
+}
+const speedRatio = maxTurns > 0 ? rounds / maxTurns : 1;
+const speedScore = toScore5(5 * clamp(1 - speedRatio, 0, 1));
+let intelUp = 0;
+let senseAct = ((game.stats && game.stats.visionScans && game.stats.visionScans.A) || 0)
++ ((game.stats && game.stats.reconScans && game.stats.reconScans.A) || 0);
+(game.log || []).forEach(entry => (entry.events || []).forEach(e => {
+if (e.side !== 'A') return;
+if (e.type === 'intel') intelUp++;                                   // 视野接触带来的情报升级
+else if (e.type === 'recon') intelUp += (e.found || 0);              // 自动前探扫描
+else if (e.type === 'air_recon') { senseAct++; intelUp += (e.boosted || 0); }
+else if (e.type === 'space_pass' && (e.capabilityId === 'IMAGING' || e.capabilityId === 'SAR')) { senseAct++; intelUp += (e.intelBoosted || 0); }
+}));
+const spent = (game.stats && game.stats.ammoSpent && game.stats.ammoSpent.A) || 0;
+let ammoScore, ammoText, ammoEff = null;
+if (spent <= 0) {
+if (tB.drops > 0) { ammoScore = 5; ammoText = '未耗弹即造成敌方 ' + tB.drops + ' 次降档'; }
+else { ammoScore = 3; ammoText = '本局未开火（无数据，按 3 分计）'; }
+} else {
+ammoEff = tB.drops / spent;
+ammoScore = scoreHigherBetter(ammoEff, RATING_BANDS.ammo);
+ammoText = '敌方降档 ' + tB.drops + ' ÷ 耗弹 ' + Math.round(spent) + ' = 每 100 弹药 ' + (ammoEff * 100).toFixed(1) + ' 次降档';
+}
+let intelScore, intelText, intelEff = null;
+if (senseAct <= 0) { intelScore = 3; intelText = '本局无感知行动（无数据，按 3 分计）'; }
+else {
+intelEff = intelUp / senseAct;
+intelScore = scoreHigherBetter(intelEff, RATING_BANDS.intel);
+intelText = '情报升级 ' + intelUp + ' 次 ÷ 感知行动 ' + senseAct + ' 次 = ' + intelEff.toFixed(2);
+}
+let prog = 1, objText;
+if (obj === 'KILL') {
+const line = game.units.filter(u => u.side === 'B' && u.form !== 'C' && u.role !== 'airbase' && u.uid !== 'U14');
+const killed = line.filter(u => !u.alive).length;
+prog = line.length ? killed / line.length : 1;
+objText = '歼灭敌方一线单位 ' + killed + ' / ' + line.length;
+} else if (obj === 'TIMED') {
+const need = game.scenario.needVPs || 3;
+prog = Math.min(1, sc.A / need);
+objText = '占领据点 ' + sc.A + ' / ' + need;
+} else {
+const total = game.scenario.vps.length;
+prog = total ? sc.A / total : 1;
+objText = '控制点 ' + sc.A + ' / ' + total;
+}
+if (winner === 'A') { prog = 1; objText += ' · 任务达成'; }
+const objScore = toScore5(5 * prog);
+const total = survivalScore + lossRatioScore + speedScore + ammoScore + objScore + intelScore;
+const lossPct = tA.init > 0 ? tA.drops / tA.init : 0;
+const lossRatioOk = tB.drops > 0 ? (tA.drops / tB.drops) <= RATING_BANDS.sLossRatio : tA.drops === 0;
+let grade, capped = null, sBlocked = null;
+if (winner !== 'A') { grade = 'C'; capped = winner === 'B' ? 'loss' : winner === 'D' ? 'draw' : 'unfinished'; }
+else if (total >= 26 && lossRatioOk) grade = 'S';
+else if (total >= 21) { grade = 'A'; if (total >= 26) sBlocked = 'loss_ratio'; }
+else if (total >= 15) grade = 'B';
+else grade = 'C';
+return {
+total: total, max: 30, grade: grade, capped: capped, sBlocked: sBlocked, lossRatioOk: lossRatioOk, lossPct: lossPct,
+dims: [
+{ key: 'survival', name: '单位存续', score: survivalScore, text: '存续 ' + tA.cur + ' / ' + tA.init + ' 档（' + Math.round(survival * 100) + '%）' },
+{ key: 'loss_ratio', name: '损失比', score: lossRatioScore, text: lossRatioText },
+{ key: 'speed', name: '回合数', score: speedScore, text: '用时 ' + rounds + ' / ' + maxTurns + ' 回合（' + Math.round(speedRatio * 100) + '%）' },
+{ key: 'ammo_efficiency', name: '弹药效率', score: ammoScore, text: ammoText },
+{ key: 'objective', name: '目标达成度', score: objScore, text: objText },
+{ key: 'intel_efficiency', name: '情报效率', score: intelScore, text: intelText }
+],
+raw: {
+survival: survival, lossRatio: lossRatio, speedRatio: speedRatio, ammoEff: ammoEff, objective: prog, intelEff: intelEff,
+dropsA: tA.drops, dropsB: tB.drops, initA: tA.init, initB: tB.init, spent: spent, intelUp: intelUp, senseAct: senseAct,
+rounds: rounds, maxTurns: maxTurns
+}
 };
 }
 function spawnUnit(game, uid, side, q, r) {
@@ -4723,11 +5039,12 @@ text: node.name + ' 对对方' + spaceCapName(target.capabilityId) + '实施反�
 });
 }
 return {
-TERRAIN, UNITS, FACTIONS, ORDERS, SCENARIOS, K, TAG_POWER, WEAPON_WMULT, wMultFor,
+TERRAIN, UNITS, FACTIONS, ORDERS, SCENARIOS, THEMES, scenariosByTheme, pickRandomScenario, K, TAG_POWER, WEAPON_WMULT, wMultFor,
 hkey, hdist, hneighbors, hline, hrings, hexToPixel, pixelToHex,
 createMap, cellAt, terrainAt, cellTerrainId,
 createGame, startBattle, endCommandPhase, submitOrder, clearOrders, legalOrders, validateOrder,
 cpPool, cpSpent, inCommandChain, supplyPhase, score, checkEnd, buildReport, buildTurnBriefing, hitGrade, BRIEF_GROUPS,
+evaluateBattle, RATING_BANDS,
 ewZones, ewStatus, ewMoveBudget, commandChainState, EW_TIER_LABEL,
 awacsSources, awacsOnStation, awacsCovers, awacsJamAt, adCoverageOf,
 aliveUnits, unitById, unitAt, intelOf, intelPos, computeShot, rollShot, applyDamage,
@@ -4958,6 +5275,8 @@ let overlayKind = 'brief';
 let logLines = [];
 let casualtyLog = [];     // 战损通报（我方损失 / 敌方战果）——《04》§16.16
 let hintDismissed = true;    // 作战目标 / 战术提示默认收起：展开会遮挡西侧部署区
+let coachOff = false;         // 新手指引卡：首回合显示，可关闭并记住（localStorage）
+try { coachOff = window.localStorage.getItem('qf-coach-off') === '1'; } catch (err) { coachOff = false; }
 let legendOpen = false;      // 地图图例默认收起，避免常驻遮挡地图
 let turnSnap = null;         // 本回合开始时的态势快照（支持「重来本回合」）
 let turnSnapLogLen = 0;
@@ -5077,9 +5396,18 @@ const h = screenToHex(e); if (h) onMapClick(h.q, h.r);
 cv.addEventListener('contextmenu', e => { e.preventDefault(); cancelPending(); });
 cv.addEventListener('wheel', e => {
 e.preventDefault();
+if (!e.deltaY) return;
 const rect = cv.getBoundingClientRect();
-const k = e.deltaY < 0 ? 1.12 : (e.deltaY > 0 ? 1 / 1.12 : 1);
-if (k !== 1) zoomAt(e.clientX - rect.left, e.clientY - rect.top, k);
+wheelX = e.clientX - rect.left; wheelY = e.clientY - rect.top;
+wheelFactor *= e.deltaY < 0 ? 1.12 : 1 / 1.12;
+zoomGestureUntil = performance.now() + 220;
+if (!wheelRaf) wheelRaf = requestAnimationFrame(() => {
+wheelRaf = 0;
+const f = wheelFactor; wheelFactor = 1;
+zoomAt(wheelX, wheelY, f);
+clearTimeout(wheelSettle);
+wheelSettle = setTimeout(() => { zoomGestureUntil = 0; draw(); }, 240);
+});
 }, { passive: false });
 cv.addEventListener('mousedown', e => {
 drag = { x: e.clientX, y: e.clientY, panX: cam.panX, panY: cam.panY, moved: false };
@@ -5201,7 +5529,21 @@ grid.appendChild(pWrap); grid.appendChild(aWrap); grid.appendChild(diffWrap);
 box.appendChild(grid);
 const scen = el('div', 'scen-pick');
 scen.appendChild(el('h3', null, '战场'));
+let curTheme = 'all';
+const chipRow = el('div', 'scen-filter');
+const chipEls = [];
+[['all', '全部']].concat(Object.keys(GC.THEMES).map(k => [k, GC.THEMES[k]])).forEach(([tid, name]) => {
+const chip = el('button', 'theme-chip' + (tid === 'all' ? ' on' : ''), (tid === 'all' ? '✓ ' : '') + name);
+chip.type = 'button';
+chip.dataset.theme = tid;
+chip.title = tid === 'all' ? '显示全部战场' : '只看「' + name + '」命题的战场';
+chip.addEventListener('click', () => { curTheme = tid; applyTheme(); });
+chipRow.appendChild(chip);
+chipEls.push(chip);
+});
+scen.appendChild(chipRow);
 const sGrid = el('div', 'facs');
+const scenCards = [];
 let firstScen = true;
 Object.keys(GC.SCENARIOS).forEach(sid => {
 const s = GC.SCENARIOS[sid];
@@ -5212,18 +5554,50 @@ c.title = s.brief;
 c.appendChild(el('div', 'fac-name', s.name + ' · ' + s.width + '×' + s.height));
 const objTxt = s.objectiveText ? (' · ' + s.objectiveText) : '';
 c.appendChild(el('div', 'fac-desc dim', s.maxTurns + ' 回合 · ' + s.vpCount + ' 控制点 · ' + LAYOUT_CN[s.layout || 'corridor'] + objTxt));
+const tags = (s.themes || []).map(k => GC.THEMES[k]).filter(Boolean);
+if (tags.length) c.appendChild(el('div', 'fac-tags', tags.join(' · ')));
 sGrid.appendChild(c);
+scenCards.push(c);
 });
+const rndCard = el('div', 'fac-card scen-random');
+rndCard.dataset.random = '1';
+const rndDesc = el('div', 'fac-desc dim', '');
+rndCard.appendChild(el('div', 'fac-name', '随机战场'));
+rndCard.appendChild(rndDesc);
+sGrid.appendChild(rndCard);
 scen.appendChild(sGrid);
 box.appendChild(scen);
+function poolIds() { return GC.scenariosByTheme(curTheme); }
+function applyTheme() {
+const ids = poolIds();
+chipEls.forEach(ch => {
+const on = ch.dataset.theme === curTheme;
+ch.classList.toggle('on', on);
+ch.setAttribute('aria-pressed', on ? 'true' : 'false');
+ch.textContent = (on ? '✓ ' : '') + (ch.dataset.theme === 'all' ? '全部' : GC.THEMES[ch.dataset.theme]);
+});
+scenCards.forEach(c => { c.style.display = ids.indexOf(c.dataset.scen) >= 0 ? '' : 'none'; });
+rndCard.style.display = ids.length >= 2 ? '' : 'none';
+const sel = box.querySelector('.fac-card.sel-scen');
+const selVisible = sel && (sel === rndCard ? ids.length >= 2 : sel.style.display !== 'none');
+if (!selVisible) {
+box.querySelectorAll('.fac-card.sel-scen').forEach(c => c.classList.remove('sel-scen'));
+const first = scenCards.find(c => c.style.display !== 'none');
+if (first) first.classList.add('sel-scen');
+}
+const scope = curTheme === 'all' ? '全部' : '「' + GC.THEMES[curTheme] + '」';
+rndDesc.textContent = '从' + scope + ' ' + ids.length + ' 个战场中随机抽一个';
+rndCard.title = '进入战场时从' + scope + ' ' + ids.length + ' 个战场里等概率抽一个';
+refreshSum();
+}
 const cfgSum = el('div', 'cfg-sum');
-box.appendChild(cfgSum);
 function refreshSum() {
 const p = box.querySelector('.fac-card.sel-p');
 const a = box.querySelector('.fac-card.sel-a');
 const d = box.querySelector('.fac-card.diff.sel');
 const sc = box.querySelector('.fac-card.sel-scen');
-const scn = sc ? GC.SCENARIOS[sc.dataset.scen] : null;
+const isRnd = !!(sc && sc.dataset.random);
+const scn = sc && sc.dataset.scen ? GC.SCENARIOS[sc.dataset.scen] : null;
 cfgSum.innerHTML = '';
 const add = (k, v) => {
 const sp = el('span', 'cs-item');
@@ -5234,9 +5608,10 @@ cfgSum.appendChild(sp);
 add('我方', p ? GC.FACTIONS[p.dataset.fid].name : '—');
 add('敌方', a ? GC.FACTIONS[a.dataset.fid].name : '—');
 add('AI 难度', d ? (DIFF_CN[d.dataset.diff] || d.dataset.diff) : '—');
-add('战场', scn ? (scn.name + '（' + scn.width + '×' + scn.height + ' · ' + scn.maxTurns + ' 回合）') : '—');
+const scTags = scn ? (scn.themes || []).map(k => GC.THEMES[k]).filter(Boolean).join(' / ') : '';
+add('战场', scn ? (scn.name + '（' + scn.width + '×' + scn.height + ' · ' + scn.maxTurns + ' 回合' + (scTags ? ' · ' + scTags : '') + '）') : isRnd ? ('随机（' + poolIds().length + ' 选 1）') : '—');
 }
-refreshSum();
+applyTheme();
 const foot = el('div', 'modal-foot');
 const btn = el('button', 'primary', '进入战场');
 btn.addEventListener('click', () => {
@@ -5244,16 +5619,20 @@ const p = document.querySelector('.facs .fac-card.sel-p');
 const a = document.querySelector('.facs .fac-card.sel-a');
 const d = document.querySelector('.fac-card.diff.sel') ;
 const sc = document.querySelector('.fac-card.sel-scen');
+const picked = sc && sc.dataset.scen ? sc.dataset.scen : GC.pickRandomScenario(curTheme, Math.random());
 startGame({
 playerFaction: p ? p.dataset.fid : 'CN',
 aiFaction: a ? a.dataset.fid : 'RF',
 aiDifficulty: d ? d.dataset.diff : 'standard',
-scenario: sc ? sc.dataset.scen : 'S1',
+scenario: picked || 'S1',
 seed: 20261129
 });
 });
 foot.appendChild(btn);
-box.appendChild(foot);
+const bar = el('div', 'brief-bar');
+bar.appendChild(cfgSum);
+bar.appendChild(foot);
+box.appendChild(bar);
 showOverlay('brief', box);
 box.addEventListener('click', e => {
 const card = e.target.closest('.fac-card');
@@ -5264,8 +5643,8 @@ card.classList.add('sel');
 refreshSum();
 return;
 }
-if (card.dataset.scen) {
-box.querySelectorAll('.fac-card[data-scen]').forEach(c => c.classList.remove('sel-scen'));
+if (card.dataset.scen || card.dataset.random) {
+box.querySelectorAll('.fac-card.sel-scen').forEach(c => c.classList.remove('sel-scen'));
 card.classList.add('sel-scen');
 refreshSum();
 return;
@@ -5282,7 +5661,7 @@ G = GC.createGame(opts || {});
 selId = null; pending = null; logLines = []; multiSel = []; groupMode = false; casualtyLog = [];
 hintDismissed = true; legendOpen = false; turnSnap = null; turnSnapLogLen = 0;
 const hud0 = $('.maphud'); if (hud0) hud0.innerHTML = '';
-scorch.length = 0; particles.length = 0; terrainKey = '';
+scorch.length = 0; particles.length = 0; resetLayers();
 cam.zoom = 1; cam.panX = 0; cam.panY = 0;
 showOverlay('deploy', buildDeployBox());
 render();
@@ -5313,7 +5692,10 @@ const btn = el('button', 'primary', '开始推演');
 btn.addEventListener('click', () => {
 GC.startBattle(G);
 hideOverlay();
-focusOwnDeploy();            // 开局镜头聚焦己方部署区（通行惯例：先看自己的部队）
+focusOwnDeploy();            // 开局镜头：框住己方部署区与最近的控制点
+const first = GC.aliveUnits(G, 'A').filter(u => u.role !== 'airbase' && u.form !== 'C')[0];
+selId = first ? first.id : null;      // 开局即选中第一个可行动单位，让指令坞可见
+logLines.push('部署完成：我方 ' + GC.aliveUnits(G, 'A').length + ' 个单位进入阵地，敌方集结区已在图上标出');
 snapshotTurn();              // 记录回合开始态势，支持「重来本回合」
 render();
 });
@@ -5353,11 +5735,22 @@ if (!own.length) { resetCam(); return; }
 let sx = 0, sy = 0;
 own.forEach(u => { const p = GC.hexToPixel(u, 1); sx += p.x; sy += p.y; });
 sx /= own.length; sy /= own.length;
-cam.zoom = 1.15;
+let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+const grow = (p, pad) => { x0 = Math.min(x0, p.x - pad); y0 = Math.min(y0, p.y - pad); x1 = Math.max(x1, p.x + pad); y1 = Math.max(y1, p.y + pad); };
+own.forEach(u => grow(GC.hexToPixel(u, 1), 1.2));
+let best = null, bd = Infinity;
+(G.scenario.vps || []).forEach(v => { const p = GC.hexToPixel(v, 1); const d = Math.hypot(p.x - sx, p.y - sy); if (d < bd) { bd = d; best = p; } });
+if (best) grow(best, 1.6);
+cam.zoom = 1;
+computeLayout();
+const insetX = 28, insetT = 62, insetB = 46;
+const availW = Math.max(200, cam.W - insetX * 2), availH = Math.max(160, cam.H - insetT - insetB);
+const fit = Math.min(availW / ((x1 - x0) * cam.base), availH / ((y1 - y0) * cam.base));
+cam.zoom = clamp(fit, 1.15, 1.35);
 computeLayout();
 const c = camCentered(cam.W, cam.H, hexSize);
-cam.panX = cam.W / 2 - (c.ox + sx * hexSize);
-cam.panY = cam.H / 2 - (c.oy + sy * hexSize);
+cam.panX = cam.W / 2 - (c.ox + (x0 + x1) / 2 * hexSize);
+cam.panY = insetT + availH / 2 - (c.oy + (y0 + y1) / 2 * hexSize);
 clampPan();
 computeLayout();
 draw();
@@ -5372,6 +5765,40 @@ selId = list[idx].id; pending = null;
 render();
 focusHex(list[idx], null);
 }
+function buildRatingBox(ev) {
+if (!ev || !ev.dims) return el('div');
+const box = el('div', 'rating');
+const head = el('div', 'rating-head');
+head.appendChild(el('div', 'rating-grade g-' + ev.grade, ev.grade));
+const ht = el('div', 'rating-ht');
+ht.appendChild(el('div', 'rating-title', '战场评价'));
+ht.appendChild(el('div', 'rating-total', '总分 ' + ev.total + ' / ' + ev.max + ' · 六维度各 0–5 分'));
+head.appendChild(ht);
+box.appendChild(head);
+const dims = el('div', 'rating-dims');
+ev.dims.forEach(d => {
+const row = el('div', 'rating-dim');
+row.appendChild(el('div', 'rating-name', d.name));
+const pips = el('div', 'rating-pips');
+pips.setAttribute('role', 'img');
+pips.setAttribute('aria-label', d.name + ' ' + d.score + ' / 5 分');
+for (let i = 0; i < 5; i++) pips.appendChild(el('i', i < d.score ? 'on' : ''));
+row.appendChild(pips);
+row.appendChild(el('div', 'rating-score', d.score + '/5'));
+row.appendChild(el('div', 'rating-text', d.text));
+dims.appendChild(row);
+});
+box.appendChild(dims);
+const notes = [];
+if (ev.capped === 'loss') notes.push('战败封顶 C 级。');
+else if (ev.capped === 'draw') notes.push('平局按 C 级评级结算。');
+else if (ev.capped === 'unfinished') notes.push('对局尚未结束，暂按 C 级显示。');
+if (ev.sBlocked === 'loss_ratio') notes.push('S 级另需损失比 ≤ 40%（己方降档 ÷ 敌方降档）。');
+notes.push('情报效率为近似口径：当前版本侦察全自动且免费，分母改用感知行动次数。');
+notes.push('档位按 288 局 AI 自对弈分位数校准。');
+box.appendChild(el('div', 'rating-note', notes.join('')));
+return box;
+}
 function showDebrief() {
 const box = el('div', 'modal debrief');
 const r = G.result;
@@ -5383,6 +5810,7 @@ const grid = el('div', 'stat-grid');
 [['控制点', s.A + ' : ' + s.B], ['存活单位', s.surviveA + ' : ' + s.surviveB], ['我方损失', G.units.filter(u => u.side === 'A' && !u.alive).length + ' / ' + G.units.filter(u => u.side === 'A').length], ['敌方损失', G.units.filter(u => u.side === 'B' && !u.alive).length + ' / ' + G.units.filter(u => u.side === 'B').length]]
 .forEach(([k, v]) => { const d = el('div', 'stat'); d.appendChild(el('div', 'sv', v)); d.appendChild(el('div', 'sk', k)); grid.appendChild(d); });
 box.appendChild(grid);
+box.appendChild(buildRatingBox(GC.evaluateBattle(G)));
 const foot = el('div', 'modal-foot');
 const b1 = el('button', 'primary', '查看战报');
 b1.addEventListener('click', () => showReport());
@@ -5397,6 +5825,7 @@ const rep = GC.buildReport(G);
 const box = el('div', 'modal report');
 box.appendChild(el('h2', null, '战后复盘 · ' + rep.scenario));
 box.appendChild(el('p', 'sub', rep.factions.player + ' vs ' + rep.factions.ai + ' · 难度 ' + (DIFF_CN[rep.difficulty] || rep.difficulty) + ' · ' + rep.turns + ' 回合 · ' + rep.reason));
+box.appendChild(buildRatingBox(rep.rating || GC.evaluateBattle(G)));
 const kn = el('div', 'keynodes');
 kn.appendChild(el('h3', null, '关键决策节点'));
 const ul = el('ul');
@@ -5943,7 +6372,7 @@ const forced = GC.K.NODE_FORCED_DISENGAGE.indexOf(node.faction) >= 0;
 if (forced) { cb.checked = true; cb.disabled = true; pending.disengage = true; }
 else { cb.checked = pending.disengage; cb.addEventListener('change', e => { pending.disengage = e.target.checked; if (!e.target.checked) { pending.path = null; } renderNodeConfirm(); draw(); }); }
 disLine.appendChild(cb);
-disLine.appendChild(el('span', null, '打后撤' + (forced ? '（欧阵营强制）' : '（开火后立即转移）')));
+disLine.appendChild(el('span', null, '打后撤' + (forced ? '（英法强制）' : '（开火后立即转移）')));
 info.appendChild(disLine);
 if (pending.disengage) {
 info.appendChild(el('div', 'nc-line', pending.path ? ('转移落点 (' + pending.dest.q + ',' + pending.dest.r + ')，消耗 ' + GC.pathCost(G.map, pending.path) + ' / ' + node.nodeMp + ' 机动值') : '再点击一个格指定转移落点'));
@@ -6351,24 +6780,34 @@ if (!h) return;
 scorch.push({ q: h.q, r: h.r, big: !!big, turn: G ? G.turn : 0 });
 if (scorch.length > 60) scorch.shift();
 }
-function drawScorch(ctx) {
-if (!scorch.length || !G) return;
-ctx.save();
-for (const sc of scorch) {
-if (sc.turn < G.turn - 1) continue;
-const p = GC.hexToPixel(sc, hexSize);
-const cx = originX + p.x, cy = originY + p.y;
-const r = hexSize * (sc.big ? 0.9 : 0.6);
-const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+let scorchSprites = null, scorchSpriteSize = -1;
+function scorchSprite(big) {
+if (scorchSpriteSize !== hexSize || !scorchSprites) { scorchSprites = {}; scorchSpriteSize = hexSize; }
+const key = big ? 'big' : 'small';
+if (scorchSprites[key]) return scorchSprites[key];
+const r = hexSize * (big ? 0.9 : 0.6), dpr = window.devicePixelRatio || 1;
+const half = r + 1, c = document.createElement('canvas');
+c.width = c.height = Math.max(2, Math.ceil(half * 2 * dpr));
+const x = c.getContext('2d');
+x.setTransform(dpr, 0, 0, dpr, half * dpr, half * dpr);
+const g = x.createRadialGradient(0, 0, 0, 0, 0, r);
 g.addColorStop(0, 'rgba(16,12,9,0.62)');
 g.addColorStop(0.55, 'rgba(30,22,16,0.34)');
 g.addColorStop(1, 'rgba(30,22,16,0)');
-ctx.fillStyle = g;
-ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
-ctx.strokeStyle = 'rgba(10,8,6,0.35)'; ctx.lineWidth = 1;
-ctx.beginPath(); ctx.arc(cx, cy, r * 0.42, 0, 6.2832); ctx.stroke();
+x.fillStyle = g;
+x.beginPath(); x.arc(0, 0, r, 0, 6.2832); x.fill();
+x.strokeStyle = 'rgba(10,8,6,0.35)'; x.lineWidth = 1;
+x.beginPath(); x.arc(0, 0, r * 0.42, 0, 6.2832); x.stroke();
+return (scorchSprites[key] = { cv: c, half: half });
 }
-ctx.restore();
+function drawScorch(ctx) {
+if (!scorch.length || !G) return;
+for (const sc of scorch) {
+if (sc.turn < G.turn - 1) continue;
+const p = GC.hexToPixel(sc, hexSize);
+const sp = scorchSprite(sc.big);
+ctx.drawImage(sp.cv, originX + p.x - sp.half, originY + p.y - sp.half, sp.half * 2, sp.half * 2);
+}
 }
 function spawnBurst(c, big, hit) {
 const n = big ? 22 : 12;
@@ -7002,6 +7441,7 @@ p.appendChild(box);
 }
 function render() {
 if (!G) { $('.topbar').innerHTML = ''; $('.left').innerHTML = ''; $('.right').innerHTML = ''; $('.logbar').innerHTML = ''; return; }
+roadSigCache = '';                      // 对局状态可能已变（工兵开路等），下次取地形层时重算道路签名
 drawTop();
 drawLeft();
 drawRight();
@@ -7023,9 +7463,9 @@ const HINT_TIPS = [
 '装甲可「强行军」无视地形，代价是下回合整备不能开火',
 '察打一体无人机视野最大、机动最快，但很脆（DEF 35）',
 '右栏敌方列表直接给出命中与伤害，开火前先看那行数',
-'空军半自动：选机场后每架飞机已按机型推荐任务与目标，「执行」或「一键执行推荐」即可；中美预警机 32 hex 探测、双机组无缝轮换全天候值守',
+'空军半自动：选机场后每架飞机已按机型推荐任务与目标，「执行」或「一键执行推荐」即可；种花家与鹰酱的预警机 32 hex 探测、双机组无缝轮换全天候值守',
 '镜头：滚轮缩放 · 按住拖动平移 · F 聚焦选中 · Tab 切换单位 · 0 复位 · 点击右上小地图跳转',
-'中国战略火箭军支援：选中指挥所 →「火箭军支援」，2 CP 呼叫 3 发齐射，可打任意已侦察目标区（每局 3 次 · 冷却 2 回合）',
+'种花家战略火箭军支援：选中指挥所 →「火箭军支援」，2 CP 呼叫 3 发齐射，可打任意已侦察目标区（每局 3 次 · 冷却 2 回合）',
 '快捷键：H 作战目标 · L 图例 · Z 重来本回合 · G 编组 · Enter 结束回合 / 跳过回放'
 ];
 function drawHint() {
@@ -7239,6 +7679,7 @@ nameEl.appendChild(ap);
 }
 }
 }
+info.querySelectorAll('.u-sub').forEach(s => { s.title = s.textContent; });   // 单行省略后，悬浮仍可看全
 row.appendChild(info);
 row.addEventListener('click', (e) => {
 if (!u.alive) return;
@@ -7350,15 +7791,54 @@ box.appendChild(el('div', 'obj-title', title));
 box.appendChild(el('div', 'obj-prog', prog));
 return box;
 }
+function buildCoachBox() {
+const box = el('div', 'coach-box');
+box.appendChild(el('div', 'coach-title', '新手指引'));
+['① 已选中第一个单位：在下方「指令」里下达 火力打击 / 机动 / 防御',
+'② 侦察、待机、工兵、补给、电子战 自动托管，无需下令',
+'③ 安排好后点右上角「结束回合」；按 Z 可重来本回合'
+].forEach(t => box.appendChild(el('div', 'coach-line', t)));
+const btn = el('button', 'coach-close', '不再提示');
+btn.addEventListener('click', e => {
+e.stopPropagation();
+coachOff = true;
+try { window.localStorage.setItem('qf-coach-off', '1'); } catch (err) { /* 存储不可用时仅本次有效 */ }
+render();
+});
+box.appendChild(btn);
+return box;
+}
+function buildFoeIntentBox() {
+const b = lastBriefing;
+if (!b || !b.theirs || !b.stats || !b.stats.theirs) return null;
+const box = el('div', 'foe-box');
+box.appendChild(el('div', 'foe-title', '上回合敌方动向 · 第 ' + b.turn + ' 回合'));
+const acts = (b.theirs.groups || []).map(g => g.name + ' ' + g.items.length);
+box.appendChild(el('div', 'foe-line', acts.length ? acts.join(' · ') : '未见明显行动'));
+const t = b.stats.theirs;
+box.appendChild(el('div', 'foe-line', '命中我方 ' + t.hits + ' 次 · 击毁我方 ' + t.kills.length + ' · 敌方损失 ' + t.losses.length));
+return box;
+}
 function drawRight() {
-const p = $('.right');
-p.innerHTML = '';
-if (!selId) {
-if (G.phase !== 'debrief') {
+const host = $('.right');
+host.innerHTML = '';
+const p = el('div', 'right-scroll');      // 滚动区：任务目标、单位详情、提示与敌方列表
+host.appendChild(p);
+drawRightInto(p);
+const pin = p.querySelector('.dock-pin');
+if (pin && p.isConnected) host.appendChild(pin);
+}
+function drawRightInto(p) {
+const live = G.phase !== 'debrief';
+if (live) {
+if (!coachOff && G.turn === 1 && G.phase === 'command') p.appendChild(buildCoachBox());
 p.appendChild(el('h3', null, '任务目标'));
 p.appendChild(buildObjectiveBox());
+const foe = buildFoeIntentBox();
+if (foe) p.appendChild(foe);
 }
-p.appendChild(el('h3', null, G.phase === 'debrief' ? '战局结果' : '战场态势'));
+if (!selId) {
+p.appendChild(el('h3', null, live ? '战场态势' : '战局结果'));
 const known = GC.aliveUnits(G, 'B').filter(e => GC.intelOf(G, 'A', e.id) > 0);
 const sc = GC.score(G);
 const cp = GC.cpPool(G, 'A') - GC.cpSpent(G, 'A');
@@ -7513,7 +7993,7 @@ zlist.appendChild(row);
 p.appendChild(zlist);
 }
 p.appendChild(el('div', 'tip', '半自动：每架飞机按机型职能自动推荐任务、目标与突防方式，「执行」直接下达，「一键执行推荐」下达全部；「空袭」进入手动瞄准（突防方式默认自动，勾选「手动配置突防」可指定绕飞 / 防区外 / 强行突入）。'));
-p.appendChild(el('div', 'tip', '制空权：一方空中战力 ≥ 对方 1.5 倍即掌握。掌握制空权可减少己方出击损失，并使对方地面单位暴露（情报 ≥ L2）。预警机自动侦察、指挥并带护航机伴随，无需指令；中美预警机双机组轮换，当班滞空耗尽即由备份机组无缝接替，全天候在位。'));
+p.appendChild(el('div', 'tip', '制空权：一方空中战力 ≥ 对方 1.5 倍即掌握。掌握制空权可减少己方出击损失，并使对方地面单位暴露（情报 ≥ L2）。预警机自动侦察、指挥并带护航机伴随，无需指令；种花家与鹰酱的预警机双机组轮换，当班滞空耗尽即由备份机组无缝接替，全天候在位。'));
 p.appendChild(el('div', 'tip', '战场遮断：可划定于**我方实际控制区**、**我方有制空权的区域**（敌方空军抵近不了）或**隐身编队可抵近**处；每回合对区内敌军遮断轰炸，不耗油料。已划定的遮断区可**取消**或**重新布置**。'));
 return;
 }
@@ -7604,12 +8084,15 @@ row.appendChild(ds);
 cb.appendChild(row);
 cb.appendChild(el('div', 'tip', '已编入集群：请用集群面板统一下达机动 / 打击 / 防御；集群指令在回合结算时执行。'));
 p.appendChild(cb);
-p.appendChild(el('h3', null, '指令'));
-p.appendChild(el('div', 'tip active', '该单位隶属集群 ' + cl.id + '：请到「集群指挥」统一下达指令。'));
+const pin = el('div', 'dock-pin');
+pin.appendChild(el('h3', null, '指令'));
+pin.appendChild(el('div', 'tip active', '该单位隶属集群 ' + cl.id + '：请到「集群指挥」统一下达指令。'));
+p.appendChild(pin);
 return;
 }
 }
-p.appendChild(el('h3', null, '指令'));
+const pin = el('div', 'dock-pin');
+pin.appendChild(el('h3', null, '指令'));
 const legal = GC.legalOrders(G, u);
 const dock = el('div', 'order-dock');
 legal.forEach((oid, i) => {
@@ -7627,7 +8110,7 @@ b.addEventListener('click', () => pickOrder(oid));
 dock.appendChild(b);
 });
 if (!legal.length) dock.appendChild(el('div', 'dim', '本回合指令已下达完毕'));
-p.appendChild(dock);
+pin.appendChild(dock);
 if (u.form !== 'C' && legal.indexOf('O15') >= 0 && G.phase === 'command') {
 const rr = el('div', 'cl-def-radii');
 rr.appendChild(el('span', 'dim', '防御半径（默认 2，单单位 1CP）：'));
@@ -7637,8 +8120,19 @@ rb.title = '一键下达防御：半径 ' + r + ' hex，回合结算时生效';
 rb.addEventListener('click', (e) => { e.stopPropagation(); submitUnitDefend(r); });
 rr.appendChild(rb);
 }
-p.appendChild(rr);
+pin.appendChild(rr);
 }
+if (pending) {
+const hint = el('div', 'tip active');
+hint.textContent = pending.kind === 'fire' ? '点击地图上的敌方单位或右侧敌方行直接开火'
+: pending.kind === 'move' ? '点击目标格规划路径，再按「确认」'
+: pending.kind === 'node_fire' ? '点击地图选择目标区域'
+: pending.kind === 'interdict' ? '点击地图指定战场遮断区中心'
+: pending.kind === 'rocket_support' ? '点击地图（或右侧敌方行）选择已侦察的打击目标区'
+: '按提示在地图上选择目标';
+pin.appendChild(hint);
+}
+p.appendChild(pin);
 if (u.form !== 'C') {
 const duty = GC.autoDutyLabel(G, u);
 if (duty) {
@@ -7671,16 +8165,6 @@ cb.appendChild(row);
 if (!others.length) cb.appendChild(el('div', 'tip', '编组：点击「新建集群（编组）」或左栏「编组」（快捷键 G），点选 2–4 个单位后组建。'));
 p.appendChild(cb);
 }
-}
-if (pending) {
-const hint = el('div', 'tip active');
-hint.textContent = pending.kind === 'fire' ? '点击地图上的敌方单位或右侧敌方行直接开火'
-: pending.kind === 'move' ? '点击目标格规划路径，再按「确认」'
-: pending.kind === 'node_fire' ? '点击地图选择目标区域'
-: pending.kind === 'interdict' ? '点击地图指定战场遮断区中心'
-: pending.kind === 'rocket_support' ? '点击地图（或右侧敌方行）选择已侦察的打击目标区'
-: '按提示在地图上选择目标';
-p.appendChild(hint);
 }
 const foes = GC.aliveUnits(G, 'B').filter(e => GC.intelOf(G, 'A', e.id) >= 2);
 if (foes.length) {
@@ -7779,7 +8263,8 @@ dis.addEventListener('click', (e) => { e.stopPropagation(); disbandClusterUI(c.i
 mrow.appendChild(dis);
 mb.appendChild(mrow);
 p.appendChild(mb);
-p.appendChild(el('h3', null, '集群指令'));
+const pin = el('div', 'dock-pin');
+pin.appendChild(el('h3', null, '集群指令'));
 const dock = el('div', 'order-dock');
 const canCmd = G.phase === 'command';
 const mvChk = GC.clusterCanAct(G, c, 'move');
@@ -7799,7 +8284,7 @@ return b;
 dock.appendChild(cbtn('1', '集群机动', '点击地图目标格：全体成员各按自身机动前往（回合结算时执行）', pending && pending.order === 'CLMOVE', mvChk, 'CLMOVE'));
 dock.appendChild(cbtn('2', '集群打击', '点击敌方单位合力打击（需全员同格、情报 ≥2；回合结算时执行）', pending && pending.order === 'CLFIRE', atChk, 'CLFIRE'));
 dock.appendChild(cbtn('3', '集群防御', '一键下达防御（默认半径 2 hex；整队 1CP，回合结算时生效）', false, dfChk, 'CLDEF'));
-p.appendChild(dock);
+pin.appendChild(dock);
 if (canCmd) {
 const rr = el('div', 'cl-def-radii');
 rr.appendChild(el('span', 'dim', '防御半径（整队 1CP）：'));
@@ -7811,15 +8296,16 @@ else rb.title = '一键下达集群防御：半径 ' + r + ' hex（整队 1CP）
 rb.addEventListener('click', (e) => { e.stopPropagation(); submitClusterDefend(r); });
 rr.appendChild(rb);
 }
-p.appendChild(rr);
+pin.appendChild(rr);
 }
 if (pending) {
 const hint = el('div', 'tip active');
 hint.textContent = pending.kind === 'cluster_move' ? '点击目标格：全体成员各按自身机动前往，回合结算时执行'
 : pending.kind === 'cluster_fire' ? '点击敌方单位（或下方敌方行）合力打击，回合结算时执行'
 : '';
-if (hint.textContent) p.appendChild(hint);
+if (hint.textContent) pin.appendChild(hint);
 }
+p.appendChild(pin);
 const foes = GC.aliveUnits(G, 'B').filter(e => GC.intelOf(G, 'A', e.id) >= 2);
 if (foes.length) {
 p.appendChild(el('h3', null, '可见敌方单位 (' + foes.length + ')'));
@@ -7845,15 +8331,21 @@ p.appendChild(fl);
 }
 p.appendChild(el('div', 'tip', '集群合并成员特点：攻击力合计、防御合计、机动取最高、直瞄/曲射取最高；攻坚特性有成员具备即生效。集群指令每回合限 1 次并在回合结算时统一执行；集群打击需全员位于同一格，分散时先用「集群机动」集结。'));
 }
+let logExpanded = false;       // 日志历史：默认只显示最新 4 行，点「历史」展开
 function drawLog() {
 const l = $('.logbar');
 l.innerHTML = '';
+l.classList.toggle('expanded', logExpanded);
 const lab = el('div', 'log-label');
 lab.appendChild(el('b', null, '战场日志'));
 lab.appendChild(el('span', null, logLines.length ? (logLines.length + ' 条记录') : '待记录'));
+const tg = el('button', 'log-toggle', logExpanded ? '收起' : '历史');
+tg.title = '展开 / 收起战场日志历史';
+tg.addEventListener('click', e => { e.stopPropagation(); logExpanded = !logExpanded; drawLog(); });
+lab.appendChild(tg);
 l.appendChild(lab);
 const body = el('div', 'log-lines');
-const lines = logLines.slice(-4).reverse();
+const lines = logLines.slice(logExpanded ? -40 : -4).reverse();
 if (!lines.length) body.appendChild(el('div', 'log-line dim', '尚无战况记录：下令、侦察与回合结算的结果将在此滚动显示。'));
 lines.forEach(t => {
 const cls = t.indexOf('我｜') === 0 ? ' mine' : t.indexOf('敌｜') === 0 ? ' foe' : '';
@@ -7872,9 +8364,13 @@ let hexSize = 18, originX = 0, originY = 0;
 const cam = { zoom: 1, panX: 0, panY: 0, base: 18, W: 0, H: 0 };
 const ZOOM_MIN = 0.55, ZOOM_MAX = 3.4;
 let drag = null, suppressClick = false;
+let wheelFactor = 1, wheelRaf = 0, wheelX = 0, wheelY = 0, wheelSettle = 0;
 let showGrid = false;          // 六角格辅助线（默认关闭，《06》§4.1）
 let followFx = true;           // 战斗回放时镜头跟随动作
 const NB = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];   // 轴向六邻
+const HEX_COS = [], HEX_SIN = [];             // 单位六边形的六个顶点方向（预计算，绘制时不再算三角函数）
+for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); HEX_COS.push(Math.cos(a)); HEX_SIN.push(Math.sin(a)); }
+const HEX_CORNERS = HEX_COS.map((c, i) => [c, HEX_SIN[i]]);
 function camCentered(W, H, hs) {
 const spec = G.scenario.spec;
 const mapW = (spec.width + spec.height / 2) * Math.sqrt(3) * hs;
@@ -7962,29 +8458,71 @@ function cellPx(c) {
 const p = GC.hexToPixel(c, hexSize);
 return { x: originX + p.x, y: originY + p.y };
 }
+let cull = null;
 function onScreen(x, y, pad) {
 const m = pad === undefined ? hexSize * 2 : pad;
-return x > -m && y > -m && x < cam.W + m && y < cam.H + m;
+const x0 = cull ? cull.x0 : 0, y0 = cull ? cull.y0 : 0;
+const x1 = cull ? cull.x1 : cam.W, y1 = cull ? cull.y1 : cam.H;
+return x > x0 - m && y > y0 - m && x < x1 + m && y < y1 + m;
 }
-let terrainCv = null, terrainKey = '';
-function roadSig() {
+const LAYER_MARGIN = 0.55;                    // 边距占视口比例
+const LAYER_MAX_PX = 9e6;                     // 单层像素预算（高分屏自动收窄边距，控制内存）
+let zoomGestureUntil = 0;                     // 缩放手势窗口：期间允许用旧格径的层做缩放贴图
+function layerCovers(L) {                     // 层在世界坐标（格径=1 的像素）里是否盖住当前视口
+const e = 0.02;
+return L.wx0 <= -originX / hexSize + e && L.wy0 <= -originY / hexSize + e &&
+L.wx1 >= (cam.W - originX) / hexSize - e && L.wy1 >= (cam.H - originY) / hexSize - e;
+}
+function makeLayerRect() {                    // 以当前视口为中心的层范围；屏幕像素取整，贴图不重采样
+const dpr = window.devicePixelRatio || 1;
+let M = LAYER_MARGIN;
+while (M > 0.15 && cam.W * (1 + 2 * M) * cam.H * (1 + 2 * M) * dpr * dpr > LAYER_MAX_PX) M -= 0.05;
+const mx = Math.round(cam.W * M), my = Math.round(cam.H * M);
+const R = { x: -mx, y: -my, w: cam.W + mx * 2, h: cam.H + my * 2, s: hexSize, ox: originX, oy: originY };
+R.wx0 = (R.x - originX) / hexSize; R.wy0 = (R.y - originY) / hexSize;
+R.wx1 = (R.x + R.w - originX) / hexSize; R.wy1 = (R.y + R.h - originY) / hexSize;
+return R;
+}
+function fetchLayer(L, contentKey, render) {
+if (L.cv && L.key === contentKey && (L.s === hexSize || performance.now() < zoomGestureUntil) && layerCovers(L)) return L;
+const dpr = window.devicePixelRatio || 1;
+const R = makeLayerRect();
+if (!L.cv) L.cv = document.createElement('canvas');
+L.cv.width = Math.max(1, Math.round(R.w * dpr));
+L.cv.height = Math.max(1, Math.round(R.h * dpr));
+const lctx = L.cv.getContext('2d');
+lctx.setTransform(dpr, 0, 0, dpr, -R.x * dpr, -R.y * dpr);
+const keepOx = originX, keepOy = originY, keepCull = cull;
+originX = R.ox; originY = R.oy; cull = { x0: R.x, y0: R.y, x1: R.x + R.w, y1: R.y + R.h };
+try { render(lctx); } finally { originX = keepOx; originY = keepOy; cull = keepCull; }
+L.x = R.x; L.y = R.y; L.w = R.w; L.h = R.h; L.s = R.s; L.ox = R.ox; L.oy = R.oy;
+L.wx0 = R.wx0; L.wy0 = R.wy0; L.wx1 = R.wx1; L.wy1 = R.wy1; L.key = contentKey;
+return L;
+}
+function blitLayer(ctx, L) {                  // 把层贴到当前镜头：格径相同则 1:1 整张贴图，否则按比例缩放
+const k = hexSize / L.s;
+ctx.drawImage(L.cv, originX + (L.x - L.ox) * k, originY + (L.y - L.oy) * k, L.w * k, L.h * k);
+}
+function resetLayers() {
+terrainL.cv = null; terrainL.key = '';
+fogL.cv = null; fogL.key = '';
+visCache = null; visKey = ''; visFor = null;
+mmBase = null; mmBaseKey = ''; mmBaseFor = null;
+roadSigCache = ''; roadSigFor = null;
+scorchSprites = null; scorchSpriteSize = -1;
+sbHexSize = -1;
+}
+let roadSigCache = '', roadSigFor = null;
+function roadSig() {                          // 道路网签名：随对局状态变化（render 时失效），不在每帧遍历全图
+if (roadSigFor === G && roadSigCache) return roadSigCache;
 let n = 0, s = 0;
 for (const c of G.map.cells.values()) if (c.road) { n++; s += c.q * 31 + c.r; }
-return n + ':' + s;
+roadSigFor = G; roadSigCache = n + ':' + s;
+return roadSigCache;
 }
+const terrainL = { cv: null, key: '' };
 function terrainLayer() {
-const dpr = window.devicePixelRatio || 1;
-const key = [G.scenario.id, hexSize.toFixed(2), originX.toFixed(1), originY.toFixed(1), cam.W, cam.H, roadSig(), showGrid ? 1 : 0].join('|');
-if (terrainCv && terrainKey === key) return terrainCv;
-if (!terrainCv) terrainCv = document.createElement('canvas');
-terrainCv.width = Math.max(1, Math.round(cam.W * dpr));
-terrainCv.height = Math.max(1, Math.round(cam.H * dpr));
-const tctx = terrainCv.getContext('2d');
-tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-tctx.clearRect(0, 0, cam.W, cam.H);
-renderTerrain(tctx);
-terrainKey = key;
-return terrainCv;
+return fetchLayer(terrainL, G.scenario.id + '|' + (showGrid ? 1 : 0) + '|' + roadSig(), renderTerrain);
 }
 function renderTerrain(ctx) {
 const cells = G.map.cells, s = hexSize, spec = G.scenario.spec;
@@ -8249,9 +8787,23 @@ for (const h of GC.hrings(u, vr)) vis.add(h.q + ',' + h.r);
 }
 return vis;
 }
+let visCache = null, visKey = '', visFor = null;
+function currentVis() {
+let k = '';
+for (const u of GC.aliveUnits(G, 'A')) k += u.id + '@' + u.q + ',' + u.r + '/' + Math.ceil(GC.effectiveVision(G, u)) + ';';
+if (visCache && visFor === G && visKey === k) return visCache;
+visKey = k; visFor = G; visCache = visibleSet();
+for (const h of visCache) G.explored.add(h);
+return visCache;
+}
+const fogL = { cv: null, key: '' };
+function fogLayer() {
+currentVis();
+return fetchLayer(fogL, [visKey, G.explored.size, G.turn, G.phase].join('|'), drawFog);
+}
 function drawFog(ctx) {
 fogPatterns(ctx);
-const s = hexSize, vis = visibleSet();
+const s = hexSize, vis = currentVis();
 const unknown = [], memory = [];
 for (const c of G.map.cells.values()) {
 const k = c.q + ',' + c.r;
@@ -8259,13 +8811,13 @@ if (!G.explored.has(k)) unknown.push(c);
 else if (!vis.has(k)) memory.push(c);
 }
 const unkSet = new Set(unknown.map(c => c.q + ',' + c.r));
-const corners = [0, 1, 2, 3, 4, 5].map(i => [Math.cos(Math.PI / 180 * (60 * i - 30)), Math.sin(Math.PI / 180 * (60 * i - 30))]);
+const corners = HEX_CORNERS;
 const EDGE = [[0, 1], [5, 0], [4, 5], [3, 4], [2, 3], [1, 2]];   // 六条边与 NB 邻格方向一一对应
 ctx.save();
 if (unknown.length) {
 for (const c of unknown) {
 const q = cellPx(c); if (!onScreen(q.x, q.y)) continue;
-ctx.fillStyle = h2(c.q, c.r) > 0.5 ? '#1a212c' : '#1e2631';
+ctx.fillStyle = h2(c.q, c.r) > 0.5 ? '#1f2833' : '#242e3b';
 hexPath(ctx, q.x, q.y, s + 0.6); ctx.fill();
 }
 ctx.fillStyle = hatchPat;
@@ -8354,18 +8906,28 @@ const g = minimapGeom(w, h);
 const hx = GC.pixelToHex((mx - g.ox) / g.k, (my - g.oy) / g.k, 1);
 return G.map.cells.has(hx.q + ',' + hx.r) ? hx : null;
 }
+let mmBase = null, mmBaseKey = '', mmBaseFor = null;
 function drawMinimap() {
 const mm = document.querySelector('canvas.minimap');
 if (!mm || !G) return;
 const ctx = mm.getContext('2d'), w = mm.width, h = mm.height;
-ctx.clearRect(0, 0, w, h);
 const g = minimapGeom(w, h);
+const key = [G.scenario.id, w, h, G.explored.size].join('|');
+if (!mmBase || mmBaseKey !== key || mmBaseFor !== G) {
+if (!mmBase) mmBase = document.createElement('canvas');
+mmBase.width = w; mmBase.height = h;
+const b = mmBase.getContext('2d');
+b.clearRect(0, 0, w, h);
 for (const c of G.map.cells.values()) {
 const p = GC.hexToPixel(c, 1);
 const x = g.ox + p.x * g.k, y = g.oy + p.y * g.k;
-ctx.fillStyle = G.explored.has(c.q + ',' + c.r) ? (TERRAIN_BASE[c.terrain] || ['#666666'])[0] : '#1b2028';
-ctx.fillRect(x - g.k * 0.95, y - g.k * 0.95, g.k * 1.9, g.k * 1.9);
+b.fillStyle = G.explored.has(c.q + ',' + c.r) ? (TERRAIN_BASE[c.terrain] || ['#666666'])[0] : '#222b36';
+b.fillRect(x - g.k * 0.95, y - g.k * 0.95, g.k * 1.9, g.k * 1.9);
 }
+mmBaseKey = key; mmBaseFor = G;
+}
+ctx.clearRect(0, 0, w, h);
+ctx.drawImage(mmBase, 0, 0);
 const dot = (u, col) => {
 const p = GC.hexToPixel(u, 1);
 ctx.fillStyle = col;
@@ -8378,9 +8940,11 @@ const vx1 = (cam.W - originX) / hexSize, vy1 = (cam.H - originY) / hexSize;
 ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1;
 ctx.strokeRect(g.ox + vx0 * g.k, g.oy + vy0 * g.k, (vx1 - vx0) * g.k, (vy1 - vy0) * g.k);
 }
+let sbHexSize = -1;
 function updateScaleBar() {
 const sb = document.querySelector('.scalebar');
-if (!sb) return;
+if (!sb || sbHexSize === hexSize) return;          // 只在格径变化时重建
+sbHexSize = hexSize;
 const w = hexSize * Math.sqrt(3);                  // 1 hex = 500 m（《04》§3.1）
 const n = hexSize >= 30 ? 1 : 2;
 sb.innerHTML = '';
@@ -8442,14 +9006,9 @@ if (!G.map.cells.has(h.q + ',' + h.r)) return null;
 return h;
 }
 function hexPath(ctx, cx, cy, s) {
-const pts = [];
-for (let i = 0; i < 6; i++) {
-const a = Math.PI / 180 * (60 * i - 30);
-pts.push([cx + s * Math.cos(a), cy + s * Math.sin(a)]);
-}
 ctx.beginPath();
-ctx.moveTo(pts[0][0], pts[0][1]);
-for (let i = 1; i < 6; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+ctx.moveTo(cx + s * HEX_COS[0], cy + s * HEX_SIN[0]);
+for (let i = 1; i < 6; i++) ctx.lineTo(cx + s * HEX_COS[i], cy + s * HEX_SIN[i]);
 ctx.closePath();
 }
 function draw() {
@@ -8466,14 +9025,11 @@ ctx.clearRect(0, 0, W, H);
 ctx.fillStyle = '#0d1117';
 ctx.fillRect(0, 0, W, H);
 const spec = G.scenario.spec;
-for (const u of GC.aliveUnits(G, 'A')) {
-for (const h of GC.hrings(u, Math.ceil(GC.effectiveVision(G, u)))) G.explored.add(h.q + ',' + h.r);
-}
 const sh = shakeOffset(now);
 ctx.save();
 ctx.translate(sh.x, sh.y);
-ctx.drawImage(terrainLayer(), 0, 0, W, H);
-drawFog(ctx);
+blitLayer(ctx, terrainLayer());
+blitLayer(ctx, fogLayer());
 drawAirCombatMarks(ctx);
 drawScorch(ctx, now);
 const dz = G.deployZone && G.deployZone.B;
@@ -8806,75 +9362,6 @@ drawMinimap();
 updateScaleBar();
 refreshTip();
 }
-function drawTerrainMark(ctx, cx, cy, kind, s) {
-if (!kind) return;
-ctx.save();
-ctx.strokeStyle = 'rgba(0,0,0,0.42)'; ctx.fillStyle = 'rgba(0,0,0,0.34)';
-ctx.lineWidth = Math.max(1, s * 0.08);
-if (kind === 'tree') {
-for (const [dx, dy] of [[-0.34, 0.2], [0.3, 0.26], [0, -0.24]]) {
-ctx.beginPath(); ctx.arc(cx + s * dx, cy + s * dy, s * 0.19, 0, Math.PI * 2); ctx.fill();
-}
-} else if (kind === 'city') {
-ctx.strokeRect(cx - s * 0.38, cy - s * 0.12, s * 0.3, s * 0.3);
-ctx.strokeRect(cx + s * 0.04, cy - s * 0.34, s * 0.28, s * 0.26);
-} else if (kind === 'water') {
-ctx.beginPath();
-ctx.moveTo(cx - s * 0.44, cy); ctx.quadraticCurveTo(cx - s * 0.15, cy - s * 0.2, cx + s * 0.1, cy);
-ctx.quadraticCurveTo(cx + s * 0.32, cy + s * 0.18, cx + s * 0.46, cy);
-ctx.stroke();
-} else if (kind === 'hill') {
-ctx.beginPath();
-ctx.moveTo(cx - s * 0.42, cy + s * 0.26); ctx.lineTo(cx - s * 0.05, cy - s * 0.26); ctx.lineTo(cx + s * 0.3, cy + s * 0.26);
-ctx.closePath(); ctx.stroke();
-} else if (kind === 'road') {
-ctx.setLineDash([s * 0.18, s * 0.16]);
-ctx.beginPath(); ctx.moveTo(cx - s * 0.42, cy); ctx.lineTo(cx + s * 0.42, cy); ctx.stroke();
-ctx.setLineDash([]);
-} else if (kind === 'fort') {
-ctx.beginPath();
-ctx.moveTo(cx - s * 0.3, cy - s * 0.3); ctx.lineTo(cx + s * 0.3, cy + s * 0.3);
-ctx.moveTo(cx + s * 0.3, cy - s * 0.3); ctx.lineTo(cx - s * 0.3, cy + s * 0.3);
-ctx.stroke();
-} else if (kind === 'sea') {
-ctx.strokeStyle = 'rgba(150,205,235,0.42)';
-ctx.lineWidth = Math.max(1, s * 0.07);
-for (const dy of [-0.16, 0.16]) {
-ctx.beginPath();
-ctx.moveTo(cx - s * 0.5, cy + s * dy);
-ctx.quadraticCurveTo(cx - s * 0.16, cy + s * (dy - 0.22), cx + s * 0.08, cy + s * dy);
-ctx.quadraticCurveTo(cx + s * 0.3, cy + s * (dy + 0.2), cx + s * 0.5, cy + s * dy);
-ctx.stroke();
-}
-} else if (kind === 'surf') {
-ctx.strokeStyle = 'rgba(200,232,245,0.5)';
-ctx.fillStyle = 'rgba(215,238,248,0.42)';
-ctx.lineWidth = Math.max(1, s * 0.07);
-ctx.beginPath();
-ctx.arc(cx - s * 0.2, cy - s * 0.06, s * 0.09, 0, Math.PI * 2); ctx.stroke();
-ctx.beginPath();
-ctx.arc(cx + s * 0.2, cy + s * 0.14, s * 0.07, 0, Math.PI * 2); ctx.stroke();
-ctx.beginPath();
-ctx.arc(cx + s * 0.02, cy - s * 0.22, s * 0.045, 0, Math.PI * 2); ctx.fill();
-} else if (kind === 'isle') {
-ctx.strokeStyle = 'rgba(225,214,160,0.6)';
-ctx.lineWidth = Math.max(1, s * 0.09);
-ctx.beginPath();
-ctx.ellipse(cx, cy, s * 0.3, s * 0.2, 0, 0, Math.PI * 2);
-ctx.stroke();
-ctx.fillStyle = 'rgba(138,154,91,0.35)';
-ctx.beginPath();
-ctx.ellipse(cx, cy, s * 0.2, s * 0.12, 0, 0, Math.PI * 2);
-ctx.fill();
-} else if (kind === 'airfield') {
-ctx.strokeStyle = 'rgba(220,232,246,0.5)';
-ctx.lineWidth = Math.max(1, s * 0.07);
-ctx.setLineDash([s * 0.18, s * 0.16]);
-ctx.beginPath(); ctx.moveTo(cx - s * 0.42, cy); ctx.lineTo(cx + s * 0.42, cy); ctx.stroke();
-ctx.setLineDash([]);
-}
-ctx.restore();
-}
 function drawAirCombatMarks(ctx) {
 if (!G.airMarks || !G.airMarks.length) return;
 ctx.save();
@@ -8968,6 +9455,12 @@ case 'triangle': ctx.moveTo(cx, cy - s * 0.85); ctx.lineTo(cx + s * 0.8, cy + s 
 case 'hex': for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i); const px = cx + s * Math.cos(a), py = cy + s * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); break;
 case 'diamond': ctx.moveTo(cx, cy - s * 0.9); ctx.lineTo(cx + s * 0.8, cy); ctx.lineTo(cx, cy + s * 0.9); ctx.lineTo(cx - s * 0.8, cy); ctx.closePath(); break;
 case 'star': for (let i = 0; i < 10; i++) { const r = i % 2 ? s * 0.42 : s * 0.95; const a = Math.PI / 5 * i - Math.PI / 2; const px = cx + r * Math.cos(a), py = cy + r * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); break;
+case 'pentagon': for (let i = 0; i < 5; i++) { const a = Math.PI / 180 * (72 * i - 90); const px = cx + s * 0.95 * Math.cos(a), py = cy + s * 0.95 * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); break;
+case 'octagon': for (let i = 0; i < 8; i++) { const a = Math.PI / 180 * (45 * i + 22.5); const px = cx + s * 0.9 * Math.cos(a), py = cy + s * 0.9 * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); break;
+case 'cross': { const a = s * 0.42, b = s * 0.9; ctx.moveTo(cx - a, cy - b); ctx.lineTo(cx + a, cy - b); ctx.lineTo(cx + a, cy - a); ctx.lineTo(cx + b, cy - a); ctx.lineTo(cx + b, cy + a); ctx.lineTo(cx + a, cy + a); ctx.lineTo(cx + a, cy + b); ctx.lineTo(cx - a, cy + b); ctx.lineTo(cx - a, cy + a); ctx.lineTo(cx - b, cy + a); ctx.lineTo(cx - b, cy - a); ctx.lineTo(cx - a, cy - a); ctx.closePath(); break; }
+case 'chevron': ctx.moveTo(cx, cy - s * 0.9); ctx.lineTo(cx + s * 0.85, cy + s * 0.75); ctx.lineTo(cx + s * 0.35, cy + s * 0.75); ctx.lineTo(cx, cy + s * 0.1); ctx.lineTo(cx - s * 0.35, cy + s * 0.75); ctx.lineTo(cx - s * 0.85, cy + s * 0.75); ctx.closePath(); break;
+case 'ring': ctx.arc(cx, cy, s * 0.9, 0, Math.PI * 2); ctx.moveTo(cx - s * 0.42, cy); ctx.arc(cx, cy, s * 0.42, 0, Math.PI * 2, true); break;
+case 'shield': ctx.moveTo(cx - s * 0.78, cy - s * 0.82); ctx.lineTo(cx + s * 0.78, cy - s * 0.82); ctx.lineTo(cx + s * 0.78, cy + s * 0.05); ctx.quadraticCurveTo(cx + s * 0.55, cy + s * 0.7, cx, cy + s * 0.95); ctx.quadraticCurveTo(cx - s * 0.55, cy + s * 0.7, cx - s * 0.78, cy + s * 0.05); ctx.closePath(); break;
 default: roundRect(ctx, cx - s * 0.9, cy - s * 0.55, s * 1.8, s * 1.1, s * 0.2); break;
 }
 }

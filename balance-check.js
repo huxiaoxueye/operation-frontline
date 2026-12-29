@@ -12,10 +12,15 @@ const GC = require('./src/game-core.js');
 
 const N = parseInt(process.argv[2], 10) || 6;   // 每对每手向的局数
 const pairs = [
-  ['CN', 'US'], ['CN', 'RF'], ['CN', 'IR'], ['CN', 'JP'],
-  ['US', 'RF'], ['US', 'IR'], ['US', 'EU'], ['US', 'IN'],
-  ['RF', 'EU'], ['RF', 'JP'], ['RF', 'IN'],
-  ['EU', 'JP'], ['EU', 'IN'], ['JP', 'IN'], ['IR', 'EU'], ['IR', 'JP'], ['IR', 'IN']
+  // 十一个非超级大国阵营（种花家 CN / 鹰酱 US 作为超级大国不参与 B10 区间判定）
+  ['RF', 'UK'], ['RF', 'FR'], ['RF', 'DE'], ['RF', 'PK'], ['RF', 'KP'],
+  ['UK', 'FR'], ['UK', 'DE'], ['UK', 'KR'], ['UK', 'JP'],
+  ['FR', 'DE'], ['FR', 'SA'], ['FR', 'IN'],
+  ['DE', 'KR'], ['DE', 'IN'],
+  ['JP', 'IN'], ['JP', 'KR'],
+  ['IN', 'PK'], ['IN', 'KR'], ['IN', 'IR'],
+  ['IR', 'SA'], ['IR', 'PK'],
+  ['KP', 'KR'], ['KP', 'SA']
 ];
 const scenarios = ['S1', 'S2', 'S6'];
 const diffs = ['easy', 'standard', 'expert'];

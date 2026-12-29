@@ -110,62 +110,107 @@
     U28: { id: 'U28', name: '中程防空', cat: 'ad', atk: 110, def: 60, mob: 5, vis: 10, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 20 },
     U29: { id: 'U29', name: '远程防空/反导', cat: 'ad', atk: 160, def: 70, mob: 4, vis: 14, direct: 12, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 38 },
     // ── 空中基地载体（形态 B 的来源，不可移动/不可主动开火）───────────
-    U34: { id: 'U34', name: '前沿机场', cat: 'airbase', atk: 0, def: 40, mob: 0, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'airbase', form: 'B' }
+    U34: { id: 'U34', name: '前沿机场', cat: 'airbase', atk: 0, def: 40, mob: 0, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'airbase', form: 'B' },
+    // ── 十三阵营扩展（v1.39）：特种侦察组 / 重型火箭炮连 ─────────────────
+    U54: { id: 'U54', name: '特种侦察组', cat: 'recon', atk: 40, def: 30, mob: 10, vis: 12, direct: 2, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'recon' },
+    U55: { id: 'U55', name: '重型火箭炮连', cat: 'artillery', atk: 160, def: 42, mob: 4, vis: 2, direct: 0, indirect: 18, ammo: 100, tiers: 4, weapon: 'he', deploy: 3, art: true, air: false, role: 'artillery', falloff: { from: 6, per: 0.05, min: 0.45 } },
   };
 
-  // 《04》§17.2 七阵营标签矩阵（strong/mid/weak）
+  // 《04》§17.2 十三阵营标签矩阵（strong/mid/weak）
   // 属性类偏移严格限制在 ±15% 以内（《04》§18 B7）
   const TAG_POWER = { strong: 1.15, mid: 1.08, weak: 1.00 };
 
   const FACTIONS = {
     CN: {
-      id: 'CN', name: '中国', short: '中', color: '#3FA9C9', color2: '#1B4F63', shape: 'circle',
+      id: 'CN', name: '种花家', short: '花', color: '#3FA9C9', color2: '#1B4F63', shape: 'circle',
       title: '系统化 · 多域精确', advantage: '多域打击链完整、无人体系规模、远程火力纵深', weakness: '后勤与夜战、基层数字化落地不均',
       tags: { strikeChain: 'strong', space: 'strong', ew: 'mid', drones: 'strong', fires: 'strong', ad: 'strong' },
       comp: { U31: 2, U40: 1, U24: 1, U32: 1, U44: 1, U42: 1, U33: 1, U48: 1, U14: 1, U15: 1, U29: 1 },
       doctrine: '先瘫痪雷达/防空/指挥节点，再歼灭部队'
     },
     US: {
-      id: 'US', name: '美国', short: '美', color: '#6E86A8', color2: '#2E3D52', shape: 'square',
+      id: 'US', name: '鹰酱', short: '鹰', color: '#6E86A8', color2: '#2E3D52', shape: 'square',
       title: '分布式 · 传感器优先', advantage: '情报/后勤/精确打击/指挥控制', weakness: '基层规模小、拦截弹昂贵导致弹药经济脆弱',
       tags: { strikeChain: 'mid', space: 'strong', ew: 'strong', drones: 'strong', fires: 'strong', ad: 'strong' },
       comp: { U31: 2, U06: 1, U05: 1, U39: 2, U25: 1, U35: 1, U07: 1, U14: 1, U15: 1, U29: 1 },
       doctrine: '传感器前推 + 精确火力，靠后勤维持节奏'
     },
     RF: {
-      id: 'RF', name: '俄罗斯', short: '俄', color: '#A8763F', color2: '#4A3018', shape: 'triangle',
-      title: '数量 · 炮兵纵深', advantage: '炮兵与火箭炮密度、坦克数量、无人系统化', weakness: '情报与后勤、防空消耗战、指挥链脆弱',
-      tags: { strikeChain: 'mid', space: 'mid', ew: 'strong', drones: 'strong', fires: 'strong', ad: 'mid' },
-      comp: { U31: 2, U05: 2, U24: 1, U45: 1, U35: 1, U43: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
+      id: 'RF', name: '大毛', short: '毛', color: '#A8763F', color2: '#4A3018', shape: 'triangle',
+      title: '数量 · 炮兵纵深', advantage: '炮兵与火箭炮密度、装甲数量、电子战压制', weakness: '情报与后勤、防空消耗战、指挥链脆弱',
+      tags: { strikeChain: 'mid', space: 'mid', ew: 'strong', drones: 'mid', fires: 'strong', ad: 'mid' },
+      comp: { U31: 1, U03: 1, U05: 1, U38: 2, U01: 1, U24: 1, U07: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
       doctrine: '炮兵前推 + 无人机前沿，密集弹幕消耗对手弹药池'
     },
-    EU: {
-      id: 'EU', name: '欧洲', short: '欧', color: '#7E8CB8', color2: '#333C5C', shape: 'hex',
-      title: '多国协同 · 精确纵深', advantage: '多国互操作、精确弹药、联合防空与太空', weakness: '兵力规模、产能爬坡、体制分散、决策周期长',
-      tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'mid', fires: 'mid', ad: 'strong' },
-      comp: { U31: 1, U05: 2, U38: 1, U26: 1, U41: 1, U36: 1, U07: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
-      doctrine: '旅属合成 + 精确火力连打后撤，多国协同令牌'
+    UK: {
+      id: 'UK', name: '约翰牛', short: '牛', color: '#C06A7A', color2: '#5A2C36', shape: 'pentagon',
+      title: '精干职业 · 海空联动', advantage: '职业化精锐、电子战与预警、远程防空', weakness: '陆军规模小、远程火力存量薄、久战依赖盟友',
+      tags: { strikeChain: 'mid', space: 'mid', ew: 'strong', drones: 'mid', fires: 'weak', ad: 'mid' },
+      comp: { U31: 1, U54: 1, U38: 1, U05: 1, U07: 1, U26: 1, U04: 1, U36: 1, U48: 1, U14: 1, U15: 1, U29: 1 },
+      doctrine: '特种侦察引导 + 电子压制致盲，远火点穴后由精锐突击收口'
+    },
+    FR: {
+      id: 'FR', name: '高卢鸡', short: '鸡', color: '#7A8FE0', color2: '#2E3B6B', shape: 'octagon',
+      title: '独立军工 · 快速反应', advantage: '自成体系的军工、远程精确火力、快速投送', weakness: '兵力规模有限、后勤依赖海外节点、体系协同偏慢',
+      tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'mid', fires: 'strong', ad: 'strong' },
+      comp: { U31: 1, U54: 1, U05: 1, U38: 2, U41: 1, U26: 1, U07: 1, U49: 1, U14: 1, U15: 1, U28: 1 },
+      doctrine: '快速反应部队前推 + 远程精确火力与分层防空，独立遂行打击'
+    },
+    DE: {
+      id: 'DE', name: '汉斯猫', short: '猫', color: '#9AA3AD', color2: '#3A3F47', shape: 'cross',
+      title: '重甲 · 严密防空', advantage: '重型装甲集群、密集防空网、工程与后勤组织', weakness: '兵力规模小、无战略纵深、远程投送与太空侦察薄弱',
+      tags: { strikeChain: 'mid', space: 'weak', ew: 'mid', drones: 'mid', fires: 'mid', ad: 'strong' },
+      comp: { U06: 2, U38: 1, U45: 1, U24: 1, U48: 1, U28: 2, U31: 1, U54: 1, U14: 1, U15: 1 },
+      doctrine: '装甲集群正面突击 + 密集防空掩护，工兵开路、逐点碾压'
     },
     JP: {
-      id: 'JP', name: '日本', short: '日', color: '#D8DCE4', color2: '#4A5260', shape: 'diamond',
+      id: 'JP', name: '脚盆鸡', short: '脚', color: '#D8DCE4', color2: '#4A5260', shape: 'diamond',
       title: '离岛链式 · 反击', advantage: '离岛部署与火控、反舰与防空纵深', weakness: '兵源薄弱、阵地固定脆弱、政治授权闸门',
       tags: { strikeChain: 'mid', space: 'strong', ew: 'mid', drones: 'weak', fires: 'weak', ad: 'mid' },
-      comp: { U05: 2, U49: 1, U02: 1, U26: 1, U03: 1, U04: 1, U07: 1, U14: 1, U15: 1, U28: 1, U31: 1 },
+      comp: { U05: 1, U49: 1, U02: 1, U26: 2, U03: 1, U04: 1, U07: 1, U14: 1, U15: 1, U28: 1, U31: 1 },
       doctrine: '岸基导弹封锁岛链，航空快速反应'
     },
     IN: {
-      id: 'IN', name: '印度', short: '印', color: '#C08A3C', color2: '#5A3B14', shape: 'star',
+      id: 'IN', name: '白象', short: '象', color: '#C08A3C', color2: '#5A3B14', shape: 'star',
       title: '数量 · 国产化纵深', advantage: '兵力规模、战略纵深、高原山地作战', weakness: '多源后勤割裂、尖端缺位、战斗机中队缺口',
       tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'strong', fires: 'strong', ad: 'strong' },
-      comp: { U31: 2, U05: 2, U24: 1, U38: 1, U37: 1, U46: 1, U49: 1, U14: 1, U15: 1, U29: 1 },
+      comp: { U31: 2, U05: 1, U01: 1, U24: 1, U38: 1, U37: 1, U46: 1, U49: 1, U14: 1, U15: 1, U29: 1 },
       doctrine: '高原据守 + 远程炮火覆盖 + 分层拦截'
     },
     IR: {
-      id: 'IR', name: '伊朗', short: '伊', color: '#8B9A5B', color2: '#3B4426', shape: 'stripe',
-      title: '非对称 · 廉价蜂群', advantage: '弹道导弹与无人机规模、成本不对称、岸基 A2/AD', weakness: '装备老旧且来源混杂、防空脆弱、制空缺失',
-      tags: { strikeChain: 'weak', space: 'weak', ew: 'weak', drones: 'strong', fires: 'strong', ad: 'weak' },
-      comp: { U31: 2, U05: 1, U01: 1, U25: 1, U08: 1, U03: 1, U07: 1, U13: 1, U14: 1, U15: 1, U27: 1 },
+      id: 'IR', name: '波斯猫', short: '波', color: '#8B9A5B', color2: '#3B4426', shape: 'stripe',
+      title: '非对称 · 廉价蜂群', advantage: '弹道导弹与无人机规模、成本不对称、岸基拒止', weakness: '装备老旧且来源混杂、防空脆弱、制空缺失',
+      tags: { strikeChain: 'weak', space: 'weak', ew: 'weak', drones: 'strong', fires: 'strong', ad: 'mid' },
+      comp: { U31: 2, U05: 1, U28: 1, U25: 1, U24: 1, U03: 1, U07: 1, U13: 1, U14: 1, U15: 1, U27: 1 },
       doctrine: '廉价蜂群 + 简易工事 + 岸基拒止，拖垮对手拦截弹药池'
+    },
+    PK: {
+      id: 'PK', name: '巴巴羊', short: '羊', color: '#6FB05A', color2: '#2C4A22', shape: 'chevron',
+      title: '中械体系 · 敢战', advantage: '成体系中械装备、弹道导弹与远火、实战经验', weakness: '规模与纵深有限、经济与后勤承压、海空力量偏弱',
+      tags: { strikeChain: 'mid', space: 'weak', ew: 'weak', drones: 'mid', fires: 'mid', ad: 'mid' },
+      comp: { U05: 2, U38: 1, U07: 1, U24: 1, U25: 1, U41: 1, U28: 1, U03: 1, U31: 1, U14: 1, U15: 1 },
+      doctrine: '远火与弹道导弹压制 + 装甲机动防御，擅长在劣势中周旋'
+    },
+    KR: {
+      id: 'KR', name: '泡菜国', short: '菜', color: '#4FB3A5', color2: '#1E4A44', shape: 'hex',
+      title: '现代化重兵 · 快反', advantage: '大规模现代化陆军、自行火炮与火箭炮密度、分层防空', weakness: '纵深浅、核心区暴露在远程火力下、战时体系依赖外部',
+      tags: { strikeChain: 'mid', space: 'mid', ew: 'mid', drones: 'mid', fires: 'mid', ad: 'strong' },
+      comp: { U06: 1, U03: 1, U38: 2, U45: 1, U24: 1, U07: 1, U28: 1, U31: 1, U48: 1, U14: 1, U15: 1 },
+      doctrine: '重兵集团正面抗击 + 炮兵与远程火力反制，快打快收'
+    },
+    KP: {
+      id: 'KP', name: '小虎', short: '虎', color: '#9E3F3F', color2: '#3E1616', shape: 'ring',
+      title: '超大规模炮兵 · 非对称', advantage: '炮兵与火箭炮数量庞大、特战精锐、弹道导弹', weakness: '装备老旧缺油缺弹、制空与电子战近乎空白、后勤脆弱',
+      tags: { strikeChain: 'weak', space: 'weak', ew: 'weak', drones: 'weak', fires: 'mid', ad: 'weak' },
+      comp: { U01: 2, U55: 1, U24: 1, U25: 3, U07: 1, U28: 1, U54: 1, U14: 1, U15: 1 },
+      doctrine: '炮兵先声夺人 + 工事与预备队消耗，导弹与特战撕开缺口'
+    },
+    SA: {
+      id: 'SA', name: '骆驼', short: '驼', color: '#C9B37E', color2: '#57492A', shape: 'shield',
+      title: '昂贵精锐 · 空中与防空', advantage: '高端进口装备、远程防空与空中力量、财力雄厚', weakness: '兵力密度低、维护与协同短板、地面作战意志薄弱',
+      tags: { strikeChain: 'weak', space: 'mid', ew: 'weak', drones: 'mid', fires: 'mid', ad: 'mid' },
+      comp: { U06: 2, U38: 1, U45: 1, U24: 1, U29: 1, U28: 2, U31: 1, U03: 1, U14: 1, U15: 1 },
+      doctrine: '防空与空中力量撑起保护伞，精锐装甲在火力支援下有限反击'
     }
   };
 
@@ -184,7 +229,7 @@
     O13: { id: 'O13', name: '天基调度', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, spaceOnly: true },
     O14: { id: 'O14', name: '战场遮断', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, airOnly: true },
     O15: { id: 'O15', name: '防御', cat: 6, catName: '防御', cp: 1, active: true, passive: false },
-    // v1.35 战略火箭军支援：中国专属、指挥所呼叫的可呼叫战略导弹齐射（2 CP · 每局 3 次 · 冷却 2 回合）
+    // v1.35 战略火箭军支援：种花家专属、指挥所呼叫的可呼叫战略导弹齐射（2 CP · 每局 3 次 · 冷却 2 回合）
     O16: { id: 'O16', name: '火箭军支援', cat: 2, catName: '火力打击', cp: 2, active: true, passive: false, hqOnly: true }
   };
 
@@ -268,7 +313,7 @@
     STRIKE_CHAIN_BLAST: { strong: 0, mid: 0, weak: 0 },
     // ── 无人机打击链纵深（v1.8 新增）────────────────────────────────
     // 察打一体无人机沿用本方「多域打击链」标签：CN 是唯一 strikeChain strong，
-    // 因此只有中国的无人机能同时拿到「更远」与「更准」
+    // 因此只有种花家的无人机能同时拿到「更远」与「更准」
     DRONE_CHAIN_DEPTH: { strong: 2, mid: 1, weak: 0 },
     // 依托天基预警：MDA 预警生效且防守方远程防空（U29）已展开 → 弹道导弹命中期望减半
     // （等价于《11》U29「依托天基预警 +50%」：防御方防御效能 +50%）（关闭《12》S15）
@@ -293,13 +338,13 @@
     NODE_RECON_INTEL: 1,              // 侦察环所需情报等级
     NODE_EXPOSURE_INTEL_DELTA: 0.05,  // 暴露后按"已确认"处理的 Δintel
     NODE_STUCK_HIT_MULT: 1.5,         // 暴露且未打后撤 → 敌方对其命中倍率
-    NODE_STUCK_HIT_MULT_EU: 2.0,      // 欧阵营专属强化（《04》§17.3）
-    NODE_FORCED_DISENGAGE: ['EU'],    // 强制打后撤的阵营
-    // ── 战略火箭军支援（v1.35）：中国专属可呼叫战略导弹齐射 ──────────────
+    NODE_STUCK_HIT_MULT_EU: 2.0,      // 英法阵营专属强化（《04》§17.3）
+    NODE_FORCED_DISENGAGE: ['UK', 'FR'],    // 强制打后撤的阵营（英法：精确远程打击后脱离）
+    // ── 战略火箭军支援（v1.35）：种花家专属可呼叫战略导弹齐射 ──────────────
     //   由指挥所（U14）下令：消耗指挥点、每局限次、带冷却；可打击任意已侦察目标区。
     //   精度链与火力节点同口径：坐标已确认 → 全额；仅有侦察 → 散布（×0.40，半径 ×1.5）。
     ROCKET_SUPPORT: {
-      factions: ['CN'],         // 仅中国编设战略火箭军支援
+      factions: ['CN'],         // 仅种花家编设战略火箭军支援
       callerUid: 'U14',         // 由指挥所呼叫
       cpCost: 2,                // 每次呼叫消耗指挥点（与 ORDERS.O16.cp 一致）
       charges: 3,               // 每局可呼叫次数
@@ -398,15 +443,30 @@
       CN: { U31: '察打一体无人机大队' },
       US: { U05: '空降装甲连', U06: '装甲营' },
       RF: { U05: '装甲营', U45: '强化自走炮连' },
-      EU: { U05: '装甲连', U38: '机步连' },
+      UK: { U05: '挑战者2 主战坦克排', U38: '皇家机步营', U26: '风暴阴影巡航导弹连', U29: '天空之剑远程防空连', U04: '突击队空中突击排', U36: '阿帕奇直升机大队', U48: '电子对抗营', U54: '特别空勤侦察组' },
+      FR: { U05: '勒克莱尔主战坦克排', U38: '外籍军团机步营', U41: '凯撒卡车炮连', U26: '风暴阴影巡航导弹连', U29: '紫菀远程防空连', U49: '电子对抗连', U54: '特种侦察引导组' },
+      DE: { U06: '豹2 主战坦克连', U38: '美洲狮机步营', U45: 'PzH2000 自行火炮连', U24: 'MARS II 火箭炮营', U28: '中程防空导弹连', U48: '电子对抗营', U31: '苍鹭察打无人机队', U54: '特种侦察组' },
+      JP: { U05: '装甲连' },
       IN: { U05: '装甲营', U38: '机步营' },
       IR: { U05: '装甲营' },
-      JP: { U05: '装甲连' }
+      PK: { U05: '哈立德主战坦克营', U38: '机步营', U24: '远程火箭炮营', U25: '沙欣弹道导弹连', U41: 'SH-15 卡车炮连', U28: '中程防空导弹连' },
+      KR: { U06: 'K2 主战坦克连', U05: 'K1 主战坦克排', U38: 'K21 机步营', U45: 'K9 自行火炮连', U24: '天舞火箭炮营', U28: '天弓中程防空连', U48: '电子对抗营' },
+      KP: { U01: '预备步兵营', U08: '自行火炮连', U55: '重型火箭炮连', U24: '火箭炮群', U25: '弹道导弹连', U54: '侦察总局特战组', U28: '中程防空导弹连' },
+      SA: { U06: 'M1A2S 主战坦克连', U38: '国民卫队机步营', U45: 'M109 自行火炮连', U24: '火箭炮营', U29: '远程防空反导连', U28: '中程防空导弹连', U31: '翼龙察打无人机队' }
     },
     FACTION_UNIT_MOD: {
       US: { U05: { atk: 135, def: 100, airdrop: true } },      // 空降装甲连：机动同空降机步排、战斗力强悍、可空降
-      IR: { U03: { mob: 11, vis: 7 } },                        // 无人机侦察班：大幅提高机动性
-      JP: { U03: { mob: 11, vis: 7 } }                         // 无人机侦察班：大幅提高机动性
+      RF: { U24: { atk: 128 } },                               // 火箭炮营密度高但火控与自动化一般（−15%）
+      IN: { U24: { atk: 138 }, U31: { atk: 118 } },            // 多源后勤与弹药保障承压（U24 −8% / U31 −9%）
+      IR: { U03: { mob: 11, vis: 7 }, U24: { atk: 172, def: 57 }, U25: { atk: 298, def: 46 }, U31: { atk: 149 }, U28: { def: 66 } }, // 导弹与无人机规模、分散隐蔽（≤±15%）
+      JP: { U03: { mob: 11, vis: 7 }, U26: { atk: 215, def: 50 } }, // 岸基导弹火控与防护（≤+11%）
+      UK: { U04: { atk: 105, def: 44 }, U38: { def: 66 } },    // 突击队与职业化步兵：精锐加成
+      FR: { U05: { atk: 126 }, U41: { atk: 78 } },             // 勒克莱尔火力 / 凯撒快打
+      DE: { U06: { atk: 168, def: 138 }, U05: { atk: 128, def: 108 } }, // 豹2 重甲重炮（≤+15%）
+      PK: { U05: { atk: 126 }, U41: { atk: 75 } },             // 中械装甲与卡车炮
+      KR: { U06: { atk: 158, def: 126 }, U45: { atk: 142 } },  // K2 火力防护 / K9 火力
+      KP: { U01: { atk: 68, def: 33 }, U55: { atk: 180 }, U07: { atk: 106, def: 60 }, U28: { atk: 120, def: 66 } }, // 预备队、炮兵火力与防空（≤+15%）
+      SA: { U06: { atk: 168, def: 132 }, U29: { atk: 168 } }   // 昂贵精锐装备（≤+15%）
     },
     // ── 预警机档位（《04》§16.18，v1.29 新增；v1.34 中美扩程 + 轮换）──
     //   detect    探测半径（hex）
@@ -421,10 +481,16 @@
       CN: { name: '大型预警机（先进）', detect: 32, area: 'global', endurance: 6, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90, crews: 2, shiftRest: 2 },
       US: { name: '大型预警机（先进）', detect: 32, area: 'global', endurance: 6, jam: 0.45, escort: 'stealth', sead: 'full', escortAtk: 90, crews: 2, shiftRest: 2 },
       RF: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
-      IN: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
-      EU: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      UK: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      FR: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      DE: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
       JP: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
-      IR: null
+      IN: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      IR: null,
+      PK: { name: '中型预警机（标准）', detect: 8, area: 'ownControl', endurance: 2, jam: 0.15, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      KR: { name: '中型预警机（较先进）', detect: 10, area: 'ownControl', endurance: 2, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 },
+      KP: null,
+      SA: { name: '大型预警机（标准）', detect: 12, area: 'ownControl', endurance: 3, jam: 0.20, escort: 'normal', sead: 'partial', escortAtk: 60 }
     },
     // ── 电子战模式（《04》§16.17，v1.27 新增）──────────────────────
     // 阵营电子战强度：压制强度（power）与电子战覆盖半径（radius）
@@ -435,10 +501,16 @@
       CN: { power: 100, radius: 10, tier: '战役级' },
       US: { power: 100, radius: 10, tier: '战役级' },
       RF: { power: 70, radius: 8, tier: '较强' },
-      EU: { power: 70, radius: 8, tier: '较强' },
-      IN: { power: 45, radius: 6, tier: '一定' },
+      UK: { power: 70, radius: 8, tier: '较强' },
+      FR: { power: 45, radius: 6, tier: '一定' },
+      DE: { power: 45, radius: 6, tier: '一定' },
       JP: { power: 45, radius: 6, tier: '一定' },
-      IR: { power: 0, radius: 0, tier: '无' }
+      IN: { power: 45, radius: 6, tier: '一定' },
+      IR: { power: 0, radius: 0, tier: '无' },
+      PK: { power: 0, radius: 0, tier: '无' },
+      KR: { power: 45, radius: 6, tier: '一定' },
+      KP: { power: 0, radius: 0, tier: '无' },
+      SA: { power: 0, radius: 0, tier: '无' }
     },
     EW_TIER_HEAVY: 0.60,       // 重度压制阈值：完全失去指挥链 + 丧失行动/侦察/作战
     EW_TIER_MODERATE: 0.30,    // 中度压制阈值：失去指挥链 + 命中/视野折减
@@ -456,10 +528,16 @@
       CN: { stealth: true, global: true, standOff: true, ewSuppress: true, zone: 'global', sorties: 2, waves: 3, fuelFactor: 1 / 3, strategic: true, formations: 5, fuelCap: 200, ewPlane: true, awacs: true, label: '隐身 · 全域 · 防区外空战/侦察/精确轰炸/电子压制 · 战略隐身轰炸机 · 电子战飞机 · 先进大型预警机 · 油耗 1/3 · 油储 ×2' },
       US: { stealth: true, global: true, standOff: true, ewSuppress: true, zone: 'global', sorties: 2, waves: 3, fuelFactor: 1 / 3, strategic: true, formations: 5, fuelCap: 200, ewPlane: true, awacs: true, label: '隐身 · 全域 · 防区外空战/侦察/精确轰炸/电子压制 · 战略隐身轰炸机 · 电子战飞机 · 先进大型预警机 · 油耗 1/3 · 油储 ×2' },
       RF: { stealth: false, global: true, standOff: false, ewSuppress: false, zone: 'global', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '全域航程与作战，无隐身、无防区外 · 预警机（标准型）' },
-      EU: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（中型）' },
+      UK: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
+      FR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
+      DE: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
       JP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（中型）' },
       IN: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方侦察区域内小范围轰炸 · 预警机（标准型）' },
-      IR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, label: '仅在己方侦察区域内小范围轰炸（无预警机）' }
+      IR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, label: '仅在己方侦察区域内小范围轰炸（无预警机）' },
+      PK: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方侦察区域内小范围轰炸 · 预警机（标准型）' },
+      KR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
+      KP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, formations: 2, label: '仅在己方侦察区域内小范围轰炸（无预警机，可用编队少）' },
+      SA: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（标准型）' }
     },
     // 中美空军的油耗系数（1/3）与波次上限：远距打击不再被油料卡死
     AIR_STEALTH_INTERCEPT: 0.4,   // 隐身编队被拦截时的等效拦截弹量系数
@@ -567,8 +645,9 @@
   /* =========================================================================
    * 3. 地图
    * ====================================================================== */
-  // 场景模板（《04》§11 M1~M5；v1.6 扩展为 S1~S7）
-  // layout 决定建图骨架，七种布局对应七种不同的战术命题：
+  // 场景模板（《04》§11 M1~M5；v1.6 扩展为 S1~S7；v1.38 增 S8/S9；v1.39 扩充至 S1~S18，每个命题 ≥4 张）
+  // layout 决定建图骨架（九种布局）：corridor 纵贯河谷 / urban 铁路枢纽 / mountain 山隘 / city 街区巷战
+  //   coastal 滨海走廊 / highland 高原开阔 / delta 三角洲水网 / bridges 双桥要点 / ring 环城攻坚
   //   corridor 纵贯河谷（渡口受限） / urban 铁路枢纽（路网切割）/ mountain 山隘（隘口受限）
   //   city     街区巷战（短射程口袋）  / coastal 滨海走廊（海岸线约束）/
   //   highland 高原开阔（机动受限）   / delta   三角洲水网（桥即绞肉机）
@@ -577,57 +656,130 @@
       id: 'S1', name: '河谷走廊', brief: '一条纵贯南北的河谷走廊连接两侧高地，中部有两处渡口与一座铁路枢纽。谁先控制枢纽并切断对方补给，谁就掌握主动。',
       layout: 'corridor', width: 36, height: 22, maxTurns: 22, vpCount: 4,
       terrainWeights: { T01: 30, T02: 8, T03: 18, T04: 14, T05: 8, T06: 5, T07: 6, T08: 11 },
-      objective: 'T1'
+      objective: 'T1', themes: ['crossing', 'supply']
     },
     S2: {
       id: 'S2', name: '铁路枢纽', brief: '工业区的中央车站是双方后勤的心脏。枢纽四周是开阔地与残破街区，正面推进代价极高。',
       layout: 'urban', width: 40, height: 24, maxTurns: 24, vpCount: 6,
       terrainWeights: { T01: 14, T02: 24, T03: 6, T04: 8, T05: 34, T06: 6, T07: 2, T08: 6 },
-      objective: 'T1'
+      objective: 'T1', themes: ['urban', 'siege']
     },
     S3: {
       id: 'S3', name: '山隘走廊', brief: '两侧山体夹出一条南北隘道，只有三条路能过车。山脊上的观察哨让任何机动都暴露在对方视野里。',
       layout: 'mountain', width: 36, height: 22, maxTurns: 22, vpCount: 4,
       terrainWeights: { T01: 18, T02: 4, T03: 26, T04: 16, T05: 5, T06: 7, T07: 3, T08: 21 },
-      objective: 'T1'
+      objective: 'T1', themes: ['pass']
     },
     S4: {
       id: 'S4', name: '城区巷战', brief: '老城区的街巷把战场切成无数短射程口袋。步战优势在这里被放大，但补给线一旦被切断，谁也撑不过三个回合。',
       layout: 'city', width: 36, height: 22, maxTurns: 20, vpCount: 5,
       terrainWeights: { T01: 10, T02: 20, T03: 4, T04: 4, T05: 46, T06: 8, T07: 2, T08: 6 },
-      objective: 'T1'
+      objective: 'T1', themes: ['urban', 'supply']
     },
     S5: {
       id: 'S5', name: '滨海走廊', brief: '沿海公路串起滩头、机场与后方工业园。北面是海，任何侧翼机动都会把自己送进滩涂；内陆丘陵能俯瞰整条公路。',
       layout: 'coastal', width: 42, height: 26, maxTurns: 26, vpCount: 5,
       terrainWeights: { T01: 26, T02: 10, T03: 18, T04: 12, T05: 8, T06: 5, T07: 4, T08: 10, T09: 4, T10: 3 },
-      objective: 'T1'
+      objective: 'T1', themes: ['coast']
     },
     S6: {
       id: 'S6', name: '高原争夺', brief: '起伏的高原几乎没有天然屏障，双方都能看到彼此。机动距离被地形吃掉，谁先把部队铺开谁就先挨打。',
       layout: 'highland', width: 40, height: 24, maxTurns: 24, vpCount: 5,
       terrainWeights: { T01: 18, T02: 4, T03: 30, T04: 16, T05: 4, T06: 6, T07: 2, T08: 20 },
-      objective: 'T1'
+      objective: 'T1', themes: ['open']
     },
     S7: {
       id: 'S7', name: '三角洲水网', brief: '河汊把战区切成一片片岛。没有桥的地方过不去，有桥的地方就是绞肉机——控制桥梁比控制地面更重要。',
       layout: 'delta', width: 42, height: 26, maxTurns: 28, vpCount: 6,
       terrainWeights: { T01: 24, T02: 8, T03: 12, T04: 24, T05: 8, T06: 5, T07: 14, T08: 5 },
-      objective: 'T1'
+      objective: 'T1', themes: ['crossing', 'supply']
     },
     S8: {
       id: 'S8', name: '双桥要点', brief: '一条贯穿南北的宽河把战区切成东西两块，只有两座桥能过。桥头就是战场——夺桥、守桥、还是绕过去抢要点，全看你怎么下决心。',
       layout: 'bridges', width: 40, height: 24, maxTurns: 24, vpCount: 5,
       terrainWeights: { T01: 26, T02: 8, T03: 20, T04: 16, T05: 8, T06: 4, T07: 12, T08: 6, T10: 4 },
-      objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：24 回合内占领 3 个据点'
+      objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：24 回合内占领 3 个据点', themes: ['crossing', 'timed']
     },
     S9: {
       id: 'S9', name: '环城攻坚', brief: '中央要塞被一圈开阔地包住，四个城区入口各成一路。开阔地利于机动，城区利于固守——是围点打援，还是四面强攻？',
       layout: 'ring', width: 38, height: 24, maxTurns: 26, vpCount: 5,
       terrainWeights: { T01: 22, T02: 8, T03: 14, T04: 18, T05: 22, T06: 8, T08: 8 },
-      objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位'
+      objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位', themes: ['urban', 'siege', 'kill']
+    },
+    S10: {
+      id: 'S10', name: '雪线隘口', brief: '终年积雪的隘口两侧都是陡坡，只有三条盘山道路能通过。隘口中央筑有永备工事，正面强攻代价高昂；谁能先拿下两侧高地，谁就能压制整个隘口。',
+      layout: 'mountain', width: 36, height: 22, maxTurns: 24, vpCount: 4,
+      terrainWeights: { T01: 12, T02: 6, T03: 22, T04: 12, T05: 4, T06: 12, T07: 3, T08: 29 },
+      objective: 'T1', themes: ['pass', 'siege']
+    },
+    S11: {
+      id: 'S11', name: '峡谷急袭', brief: '狭长峡谷把两支部队逼进同一条通道。没有绕行的余地，也没有体面的撤退——只有把对方彻底打光，峡谷才会安静下来。',
+      layout: 'mountain', width: 38, height: 22, maxTurns: 22, vpCount: 4,
+      terrainWeights: { T01: 16, T02: 5, T03: 20, T04: 20, T05: 5, T06: 6, T07: 4, T08: 24 },
+      objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位', themes: ['pass', 'kill']
+    },
+    S12: {
+      id: 'S12', name: '高原奔袭', brief: '高原上没有遮蔽，机动距离被起伏地形拉长。限时拿下 3 个据点——比的是谁先把部队展开到位，而不是谁的炮更密。',
+      layout: 'highland', width: 40, height: 24, maxTurns: 20, vpCount: 5,
+      terrainWeights: { T01: 20, T02: 5, T03: 30, T04: 12, T05: 3, T06: 5, T07: 2, T08: 23 },
+      objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：20 回合内占领 3 个据点', themes: ['open', 'timed']
+    },
+    S13: {
+      id: 'S13', name: '丘陵合围', brief: '连绵起伏的丘陵让双方都能看见彼此，也让任何一侧都无法隐藏兵力。开阔地适合装甲展开，但只有把对手合围歼灭才算结束。',
+      layout: 'highland', width: 40, height: 24, maxTurns: 24, vpCount: 5,
+      terrainWeights: { T01: 26, T02: 6, T03: 26, T04: 14, T05: 5, T06: 5, T07: 2, T08: 16 },
+      objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位', themes: ['open', 'kill']
+    },
+    S14: {
+      id: 'S14', name: '滩头决战', brief: '一侧是海，一侧是低丘，滩头是唯一的通道。背水一战的登陆方没有退路，防守方也退无可退——这一仗只能打到一方彻底失去战斗力。',
+      layout: 'coastal', width: 42, height: 26, maxTurns: 26, vpCount: 5,
+      terrainWeights: { T01: 24, T02: 10, T03: 16, T04: 12, T05: 6, T06: 8, T07: 4, T08: 10, T09: 7, T10: 3 },
+      objective: 'KILL', objectiveText: '歼灭任务：消灭敌方全部战斗单位', themes: ['coast', 'kill']
+    },
+    S15: {
+      id: 'S15', name: '群岛登陆', brief: '海岸线被河汊与浅滩切碎，渡口和登陆点就是补给线的咽喉。谁控制了渡口，谁就掐住了对方的后勤——这是一场围绕补给线展开的登陆战。',
+      layout: 'coastal', width: 44, height: 26, maxTurns: 28, vpCount: 6,
+      terrainWeights: { T01: 20, T02: 8, T03: 14, T04: 14, T05: 8, T06: 6, T07: 12, T08: 8, T09: 7, T10: 3 },
+      objective: 'T1', themes: ['coast', 'crossing', 'supply']
+    },
+    S16: {
+      id: 'S16', name: '港城闪击', brief: '港口城市把街区、码头与仓库挤在一起，每一栋楼都是防御支点。限时拿下 3 个据点——巷战打的是速度，也是耐心。',
+      layout: 'city', width: 38, height: 24, maxTurns: 22, vpCount: 5,
+      terrainWeights: { T01: 8, T02: 22, T03: 4, T04: 4, T05: 42, T06: 12, T07: 2, T08: 6 },
+      objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：22 回合内占领 3 个据点', themes: ['urban', 'timed', 'siege']
+    },
+    S17: {
+      id: 'S17', name: '跨海大桥', brief: '海峡上只有两座跨海大桥，桥的另一端就是滨海城区。限时夺点，绕不过去也拖不起——要么抢下桥头，要么被堵在大桥上。',
+      layout: 'bridges', width: 42, height: 24, maxTurns: 24, vpCount: 5,
+      terrainWeights: { T01: 22, T02: 10, T03: 16, T04: 12, T05: 10, T06: 6, T07: 12, T08: 8, T10: 4 },
+      objective: 'TIMED', needVPs: 3, objectiveText: '限时夺点：24 回合内占领 3 个据点', themes: ['coast', 'crossing', 'timed']
+    },
+    S18: {
+      id: 'S18', name: '高原隘口', brief: '高原上的开阔台地被一道隘口切开：隘口内是险道，隘口外是毫无遮蔽的荒原。守方想守住隘口，攻方想绕到荒原上——视野与机动比火力更重要。',
+      layout: 'mountain', width: 40, height: 24, maxTurns: 24, vpCount: 5,
+      terrainWeights: { T01: 20, T02: 5, T03: 24, T04: 8, T05: 4, T06: 8, T07: 2, T08: 29 },
+      objective: 'T1', themes: ['pass', 'open']
     }
   };
+
+  /** 战术命题标签（《04》§11.1「战术命题」列）：简报按命题筛选战场与随机战场的依据 */
+  const THEMES = {
+    urban: '城区巷战', crossing: '渡口桥梁', pass: '山隘险道', open: '开阔机动',
+    coast: '海岸侧翼', siege: '攻坚要点', supply: '补给线', timed: '限时夺点', kill: '歼灭任务'
+  };
+  /** 某命题下的战场 id 列表；themeId 为空或 'all' 时返回全部 */
+  function scenariosByTheme(themeId) {
+    const ids = Object.keys(SCENARIOS);
+    if (!themeId || themeId === 'all') return ids;
+    return ids.filter(id => (SCENARIOS[id].themes || []).indexOf(themeId) >= 0);
+  }
+  /** 随机战场：从当前命题筛选集里等概率抽一个战场 id；rand 为 [0,1) 的随机数（由调用方给出，便于测试复现） */
+  function pickRandomScenario(themeId, rand) {
+    const ids = scenariosByTheme(themeId);
+    if (!ids.length) return null;
+    const x = (typeof rand === 'number' && isFinite(rand)) ? rand : Math.random();
+    return ids[Math.min(ids.length - 1, Math.max(0, Math.floor(x * ids.length)))];
+  }
 
   function createMap(spec, rng) {
     const map = { w: spec.width, h: spec.height, cells: new Map(), vps: [], spec };
@@ -1164,6 +1316,7 @@
   }
   /** 单一探测源（单位视野或预警机）刷新情报与已探索区域 */
   function detectFromSource(game, side, foe, src, changed) {
+    countVisionScan(game, side);          // 记一次视野扫描（评分用）
     for (const h of hrings(src, Math.ceil(src.radius))) game.explored.add(hkey(h.q, h.r));
     for (const e of aliveUnits(game, foe)) {
       if (hdist(src, e) > src.radius) continue;
@@ -1304,7 +1457,7 @@
     H = clamp(H, K.H_MIN, K.H_MAX);
     // 暴露且未打后撤的节点：敌方对其命中倍率放大（《04》§17.3 欧机制 ×2，其余 ×1.5）
     if (target.form === 'C' && target.nodeStuck) {
-      H *= (target.faction === 'EU') ? K.NODE_STUCK_HIT_MULT_EU : K.NODE_STUCK_HIT_MULT;
+      H *= (K.NODE_FORCED_DISENGAGE.indexOf(target.faction) >= 0) ? K.NODE_STUCK_HIT_MULT_EU : K.NODE_STUCK_HIT_MULT;
       H = clamp(H, K.H_MIN, K.H_MAX);
     }
     if (losPenalty > 0) H = 0;           // 直瞄无 LOS：无法命中
@@ -1997,7 +2150,7 @@
       if (def.direct > 0 || def.indirect > 0) out.push('O03');
       out.push('O01');
       out.push('O15');   // 防御（已合并旧 O02 防御与旧 O15 区域防御，默认半径 2）
-      // 战略火箭军支援（v1.35）：中国阵营的指挥所可呼叫（每单位每回合仍只限 1 条主动指令）
+      // 战略火箭军支援（v1.35）：种花家阵营的指挥所可呼叫（每单位每回合仍只限 1 条主动指令）
       if (unit.uid === K.ROCKET_SUPPORT.callerUid && rocketHasSupport(game, unit.side)) out.push('O16');
     }
     return out;
@@ -2041,7 +2194,7 @@
   }
 
   /* -------------------------------------------------------------------------
-   * 战略火箭军支援（v1.35）：中国专属可呼叫战略导弹齐射
+   * 战略火箭军支援（v1.35）：种花家专属可呼叫战略导弹齐射
    *   状态挂在 game.rocketSupport[side]：{ left, max, readyTurn, used, lastTarget }
    * ---------------------------------------------------------------------- */
   function rocketFactionOf(game, side) {
@@ -2381,7 +2534,7 @@
         const eff = nodeEffectiveRange(unit, chain);
         if (d > eff) errs.push('目标区域超出' + unit.name + '射程（' + eff + '）');
       }
-      // 打后撤：欧阵营强制（《03》§19.2.5 / 《04》§17.3）
+      // 打后撤：英法强制（《03》§19.2.5 / 《04》§17.3）
       const forced = K.NODE_FORCED_DISENGAGE.indexOf(unit.faction) >= 0;
       if (forced && !order.disengage) errs.push(unit.name + '必须下达「打后撤」机动指令');
       if (order.disengage) {
@@ -2504,6 +2657,23 @@
     }
     return [];
   }
+  /** 评分用累计器（不影响规则）：地面单位弹药消耗、自动侦察扫描次数与视野扫描次数 */
+  function spendAmmo(game, u, amount) {
+    const st = game && game.stats;
+    if (!st || !st.ammoSpent || !(amount > 0)) return;
+    st.ammoSpent[u.side] = (st.ammoSpent[u.side] || 0) + amount;
+  }
+  function countReconScan(game, side) {
+    const st = game && game.stats;
+    if (!st || !st.reconScans) return;
+    st.reconScans[side] = (st.reconScans[side] || 0) + 1;
+  }
+  function countVisionScan(game, side) {
+    const st = game && game.stats;
+    if (!st || !st.visionScans) return;
+    st.visionScans[side] = (st.visionScans[side] || 0) + 1;
+  }
+
   function autoReconPhase(game, events) {
     for (const side of ['A', 'B']) {
       const foe = side === 'A' ? 'B' : 'A';
@@ -2511,6 +2681,7 @@
         if (!isAutoReconUnit(u) || ewStatus(game, u).tier === 'heavy') continue;
         const path = autoReconPath(game, u);
         if (!path.length) continue;
+        countReconScan(game, side);          // 无论是否发现目标都记一次侦察行动（评分用）
         const foundIds = new Set();
         for (const step of path) {
           for (const h of hrings(step, K.AUTO_RECON_RADIUS)) game.explored.add(hkey(h.q, h.r));
@@ -2810,7 +2981,7 @@
   }
 
   /**
-   * O16 战略火箭军支援（v1.35）：中国专属可呼叫战略导弹齐射
+   * O16 战略火箭军支援（v1.35）：种花家专属可呼叫战略导弹齐射
    *   指挥所下单（2 CP · 每局 3 次 · 冷却 2 回合）→ 3 发常规导弹逐发分配至目标区内
    *   已侦察（情报 ≥1）的敌方地面单位；精度链「坐标已确认」全额，「坐标未确认」散布 ×0.40。
    *   防守方可用 MDA 导弹预警 + U29 远程防空（命中期望减半）+ 天基拦截器（击落 1 发）反制。
@@ -3583,7 +3754,8 @@
       events.push({ type: 'noop', side: c.side, cluster: c.id, reason: 'no_ammo', text: '集群 ' + c.id + ' 弹药耗尽，无法实施打击' });
       return;
     }
-    for (const u of shooters) u.ammo = Math.max(0, u.ammo - AMMO_COST[kind === 'direct' ? 'direct' : 'indirect']);
+    const clusterCost = AMMO_COST[kind === 'direct' ? 'direct' : 'indirect'];
+    for (const u of shooters) { spendAmmo(game, u, Math.min(u.ammo, clusterCost)); u.ammo = Math.max(0, u.ammo - clusterCost); }
     const shooter = {
       id: 'CLS' + c.id, proto: { weapon: 'standard', air: false }, side: c.side, name: '集群',
       q: st.anchor.q, r: st.anchor.r, atk: shooters.reduce((s, u) => s + u.atk, 0), def: st.def, mob: st.mob, vis: st.vis,
@@ -3817,6 +3989,7 @@
         events.push({ type: 'fire_noammo', side: u.side, unit: u.id, text: u.name + ' 弹药不足，无法实施射击' });
         return;
       }
+      spendAmmo(game, u, cost);
       u.ammo -= cost;
     }
     const shot = rollShot(game, u, t, kind);
@@ -3887,6 +4060,7 @@
     }
     // 蛙跳 / 空降：不吃机动值与弹药（自带弹药，脱离补给链）
     const cost = jumper ? 0 : pathCost(game.map, o.path, moveIsFlat(u, forced));
+    spendAmmo(game, u, Math.min(u.ammo, cost * K.AMMO_MOVE_PER_MP));
     u.ammo = Math.max(0, u.ammo - cost * K.AMMO_MOVE_PER_MP);
     // 工兵开路（v1.20）：途经复杂地形自动开辟通路，此后该格对全员只算 1 点移动力
     if (u.proto.clearing) {
@@ -4178,7 +4352,7 @@
     for (const u of myUnits) {
       if (u.role === 'airbase') { aiAirOrders(game, u, orders, skill); continue; }
       if (u.form === 'C') { aiNodeOrders(game, u, orders, randW, skill); continue; }
-      // 战略火箭军支援（v1.35）：中国 AI 的指挥所在可用时呼叫齐射（与玩家共用同一校验与扣减）
+      // 战略火箭军支援（v1.35）：种花家 AI 的指挥所在可用时呼叫齐射（与玩家共用同一校验与扣减）
       if (u.uid === K.ROCKET_SUPPORT.callerUid && rocketHasSupport(game, side)) {
         const rsOrder = aiRocketSupportOrder(game, u, skill, cpLeft);
         if (rsOrder) { orders.push(rsOrder); cpLeft = Math.max(0, cpLeft - K.ROCKET_SUPPORT.cpCost); continue; }
@@ -4403,16 +4577,6 @@
     return cands[0].path;
   }
   /** 最近的、**尚未被本方控制**的控制点（距离必须相对单位自身计算，v1.7 修正） */
-  function nearestUnownedVP(game, from) {
-    let best = null, bd = 1e9;
-    const origin = from || { q: 0, r: 0 };
-    for (const vp of game.scenario.vps) {
-      if (vp.owner === 'B') continue;
-      const d = hdist(vp, origin);
-      if (d < bd) { bd = d; best = vp; }
-    }
-    return best;
-  }
   function pathToward(game, u, goal, budget) {
     const path = findPath(game.map, u, goal, budget, moveIsFlat(u, false));
     return path && path.length ? path : null;
@@ -4421,26 +4585,6 @@
    * AI 的机动决策（v1.7）：装甲单位在**地形阻力过大**或**常规路径走不到**时改用「强行军」。
    * 强行军代价是下一回合无法开火，因此只在推进价值明显高于火力准备时才用。
    */
-  function aiMoveOrder(game, u, goal) {
-    const normal = pathToward(game, u, goal, u.mob);
-    const canForce = u.forceMove && (u.forcedRest || 0) === 0;
-    if (canForce) {
-      const flat = findPath(game.map, u, goal, u.mob, true);
-      if (flat && flat.length) {
-        if (!normal || !normal.length) {
-          return { unitId: u.id, order: 'O01', path: flat, forced: true };
-        }
-        const normalCost = pathCost(game.map, normal);
-        const flatCost = pathCost(game.map, flat, true);
-        // 地形阻力显著（常规代价 ≥ 强行军的 1.6 倍）且强行军能推进更远 → 强行军
-        if (normalCost >= flatCost * 1.6 && flat.length > normal.length + 1) {
-          return { unitId: u.id, order: 'O01', path: flat, forced: true };
-        }
-      }
-    }
-    if (normal && normal.length) return { unitId: u.id, order: 'O01', path: normal };
-    return null;
-  }
   function randomWalk(game, u) {
     for (let i = 0; i < 6; i++) {
       const nb = hneighbors(u)[Math.floor(game.rng.next() * 6)];
@@ -4499,6 +4643,7 @@
         B: { left: K.ROCKET_SUPPORT.charges, max: K.ROCKET_SUPPORT.charges, readyTurn: 0, used: 0, lastTarget: null }
       },
       log: [],
+      stats: { ammoSpent: { A: 0, B: 0 }, reconScans: { A: 0, B: 0 }, visionScans: { A: 0, B: 0 } },   // 评分用累计器（不影响规则）
       result: null,
       ewEffect: null,
     ewTemp: [],                  // 临时电子压制区（O06 展开，v1.27）
@@ -4718,9 +4863,148 @@
       winner: game.result ? game.result.winner : null,
       reason: game.result ? game.result.reason : '进行中',
       score: s,
+      rating: evaluateBattle(game),
       lossRatio: { player: ratio(playerUnits), ai: ratio(aiUnits) },
       keyNodes: keyNodes.slice(0, 5),
       timeline: turns
+    };
+  }
+
+  /* =========================================================================
+   * 14b. 战场评价（《02》§7 六维度；口径见《03》§12.3；评级门槛见《05》§2.3）
+   *   只用于战报展示，不参与胜负判定；评的是玩家（A 方）本局表现。
+   *   口径说明：
+   *     · 弹药效率 = 造成敌方降档总数 ÷ 己方弹药消耗（《03》§12.3 字面口径）。
+   *       降档含火力节点、空袭与火箭军支援造成的战果（它们不耗地面弹药）；耗弹含机动耗弹（《04》§6）。
+   *     · 情报效率 = 情报升级总数 ÷ 感知行动总数（**近似口径**，界面须标注）。
+   *       《03》§12.3 原口径的分母是「侦察资源投入（CP + 电量）」，但当前版本侦察全自动、免费、无电量字段，
+   *       故分母改用感知行动次数：每单位每回合视野扫描 + 自动前探扫描 + 空袭侦察架次 + 成像/雷达卫星过顶。
+   *     · 评级：总分 ≥26 且获胜且损失比 ≤40% 为 S；≥21 为 A；≥15 为 B；其余为 C（《05》§2.3）。
+   *       损失比 = 己方降档 ÷ 敌方降档（《03》§12.3）。战败或平局一律封顶 C
+   *       （《05》§2.3：资源只在胜利时发放；《03》§12.5：平局按 C 级评级结算）。
+   * ====================================================================== */
+  // 原始比值 → 0~5 分的档位上限：[5 分, 4 分, 3 分, 2 分, 1 分]，超出最后一档为 0 分
+  // 档位按 288 局 AI 自对弈（9 战场 × 12 阵营组合 × 3 难度）的分位数校准：5 分 ≈ 前 10%，4 分 ≈ 前 30%，3 分 ≈ 中位
+  // 档位按 288 局 AI 自对弈（9 战场 × 12 阵营组合 × 3 难度）的分位数校准：5 分 ≈ 前 10~15%，4 分 ≈ 前 30%，3 分 ≈ 中位
+  const RATING_BANDS = {
+    lossRatio: [0.05, 0.2, 0.55, 1.5, 3.5],      // 己方降档 ÷ 敌方降档（越低越好）
+    ammo: [0.12, 0.06, 0.022, 0.008, 0.002],    // 敌方降档 ÷ 耗弹（越高越好）
+    intel: [0.26, 0.185, 0.125, 0.075, 0.034],  // 情报升级 ÷ 感知行动（越高越好）
+    sLossRatio: 0.4                             // S 级附加条件：损失比 ≤ 40%（《05》§2.3）
+  };
+  function toScore5(x) { return Math.max(0, Math.min(5, Math.round(x))); }
+  function scoreLowerBetter(v, bands) { for (let i = 0; i < bands.length; i++) if (v <= bands[i]) return 5 - i; return 0; }
+  function scoreHigherBetter(v, bands) { for (let i = 0; i < bands.length; i++) if (v >= bands[i]) return 5 - i; return 0; }
+
+  function evaluateBattle(game) {
+    const sc = score(game);
+    const maxTurns = game.scenario.spec.maxTurns;
+    const rounds = game.roundsPlayed || 0;
+    const winner = game.result ? game.result.winner : null;
+    const obj = game.scenario.objective || 'T1';
+    // 档位：每单位初始 4 档，阵亡单位保留 tier=0；火力节点与空中基地不计入（与 initialCombat 同口径）
+    const tierOf = side => {
+      let cur = 0, drops = 0;
+      game.units.forEach(u => {
+        if (u.side !== side || u.form === 'C' || u.role === 'airbase') return;
+        const t = Math.max(0, Math.min(4, u.tier || 0));
+        cur += t; drops += 4 - t;
+      });
+      return { cur: cur, drops: drops, init: cur + drops };
+    };
+    const tA = tierOf('A'), tB = tierOf('B');
+
+    // ① 单位存续
+    const survival = tA.init > 0 ? tA.cur / tA.init : 1;
+    const survivalScore = toScore5(5 * survival);
+
+    // ② 损失比：己方降档 ÷ 敌方降档（双方为 0 记满分）
+    let lossRatioScore, lossRatioText, lossRatio = null;
+    if (!tA.drops && !tB.drops) { lossRatioScore = 5; lossRatio = 0; lossRatioText = '双方均无降档'; }
+    else if (!tB.drops) { lossRatioScore = 0; lossRatioText = '我方降档 ' + tA.drops + ' · 敌方无降档'; }
+    else {
+      lossRatio = tA.drops / tB.drops;
+      lossRatioScore = scoreLowerBetter(lossRatio, RATING_BANDS.lossRatio);
+      lossRatioText = '我方降档 ' + tA.drops + ' ÷ 敌方降档 ' + tB.drops + ' = ' + lossRatio.toFixed(2);
+    }
+
+    // ③ 回合数：实际用时 ÷ 回合上限，越快越高（得分 = 5 ×（1 − 用时比例），打满为 0 分）
+    const speedRatio = maxTurns > 0 ? rounds / maxTurns : 1;
+    const speedScore = toScore5(5 * clamp(1 - speedRatio, 0, 1));
+
+    // ④ 弹药效率 与 ⑥ 情报效率：降档取自终局档位，其余从事件日志与评分累计器里取数
+    let intelUp = 0;
+    let senseAct = ((game.stats && game.stats.visionScans && game.stats.visionScans.A) || 0)
+      + ((game.stats && game.stats.reconScans && game.stats.reconScans.A) || 0);
+    (game.log || []).forEach(entry => (entry.events || []).forEach(e => {
+      if (e.side !== 'A') return;
+      if (e.type === 'intel') intelUp++;                                   // 视野接触带来的情报升级
+      else if (e.type === 'recon') intelUp += (e.found || 0);              // 自动前探扫描
+      else if (e.type === 'air_recon') { senseAct++; intelUp += (e.boosted || 0); }
+      else if (e.type === 'space_pass' && (e.capabilityId === 'IMAGING' || e.capabilityId === 'SAR')) { senseAct++; intelUp += (e.intelBoosted || 0); }
+    }));
+    const spent = (game.stats && game.stats.ammoSpent && game.stats.ammoSpent.A) || 0;
+    let ammoScore, ammoText, ammoEff = null;
+    if (spent <= 0) {
+      if (tB.drops > 0) { ammoScore = 5; ammoText = '未耗弹即造成敌方 ' + tB.drops + ' 次降档'; }
+      else { ammoScore = 3; ammoText = '本局未开火（无数据，按 3 分计）'; }
+    } else {
+      ammoEff = tB.drops / spent;
+      ammoScore = scoreHigherBetter(ammoEff, RATING_BANDS.ammo);
+      ammoText = '敌方降档 ' + tB.drops + ' ÷ 耗弹 ' + Math.round(spent) + ' = 每 100 弹药 ' + (ammoEff * 100).toFixed(1) + ' 次降档';
+    }
+    let intelScore, intelText, intelEff = null;
+    if (senseAct <= 0) { intelScore = 3; intelText = '本局无感知行动（无数据，按 3 分计）'; }
+    else {
+      intelEff = intelUp / senseAct;
+      intelScore = scoreHigherBetter(intelEff, RATING_BANDS.intel);
+      intelText = '情报升级 ' + intelUp + ' 次 ÷ 感知行动 ' + senseAct + ' 次 = ' + intelEff.toFixed(2);
+    }
+
+    // ⑤ 目标达成度：达成即满分；未达成按完成比例折算
+    let prog = 1, objText;
+    if (obj === 'KILL') {
+      const line = game.units.filter(u => u.side === 'B' && u.form !== 'C' && u.role !== 'airbase' && u.uid !== 'U14');
+      const killed = line.filter(u => !u.alive).length;
+      prog = line.length ? killed / line.length : 1;
+      objText = '歼灭敌方一线单位 ' + killed + ' / ' + line.length;
+    } else if (obj === 'TIMED') {
+      const need = game.scenario.needVPs || 3;
+      prog = Math.min(1, sc.A / need);
+      objText = '占领据点 ' + sc.A + ' / ' + need;
+    } else {
+      const total = game.scenario.vps.length;
+      prog = total ? sc.A / total : 1;
+      objText = '控制点 ' + sc.A + ' / ' + total;
+    }
+    if (winner === 'A') { prog = 1; objText += ' · 任务达成'; }
+    const objScore = toScore5(5 * prog);
+
+    const total = survivalScore + lossRatioScore + speedScore + ammoScore + objScore + intelScore;
+    const lossPct = tA.init > 0 ? tA.drops / tA.init : 0;
+    // S 级附加条件：损失比 ≤ 40%（《05》§2.3）；敌方无降档时要求己方也无降档
+    const lossRatioOk = tB.drops > 0 ? (tA.drops / tB.drops) <= RATING_BANDS.sLossRatio : tA.drops === 0;
+    let grade, capped = null, sBlocked = null;
+    if (winner !== 'A') { grade = 'C'; capped = winner === 'B' ? 'loss' : winner === 'D' ? 'draw' : 'unfinished'; }
+    else if (total >= 26 && lossRatioOk) grade = 'S';
+    else if (total >= 21) { grade = 'A'; if (total >= 26) sBlocked = 'loss_ratio'; }
+    else if (total >= 15) grade = 'B';
+    else grade = 'C';
+    return {
+      total: total, max: 30, grade: grade, capped: capped, sBlocked: sBlocked, lossRatioOk: lossRatioOk, lossPct: lossPct,
+      dims: [
+        { key: 'survival', name: '单位存续', score: survivalScore, text: '存续 ' + tA.cur + ' / ' + tA.init + ' 档（' + Math.round(survival * 100) + '%）' },
+        { key: 'loss_ratio', name: '损失比', score: lossRatioScore, text: lossRatioText },
+        { key: 'speed', name: '回合数', score: speedScore, text: '用时 ' + rounds + ' / ' + maxTurns + ' 回合（' + Math.round(speedRatio * 100) + '%）' },
+        { key: 'ammo_efficiency', name: '弹药效率', score: ammoScore, text: ammoText },
+        { key: 'objective', name: '目标达成度', score: objScore, text: objText },
+        { key: 'intel_efficiency', name: '情报效率', score: intelScore, text: intelText }
+      ],
+      raw: {
+        survival: survival, lossRatio: lossRatio, speedRatio: speedRatio, ammoEff: ammoEff, objective: prog, intelEff: intelEff,
+        dropsA: tA.drops, dropsB: tB.drops, initA: tA.init, initB: tB.init, spent: spent, intelUp: intelUp, senseAct: senseAct,
+        rounds: rounds, maxTurns: maxTurns
+      }
     };
   }
 
@@ -4885,7 +5169,7 @@
    * 15. 导出
    * ====================================================================== */
   return {
-    TERRAIN, UNITS, FACTIONS, ORDERS, SCENARIOS, K, TAG_POWER, WEAPON_WMULT, wMultFor,
+    TERRAIN, UNITS, FACTIONS, ORDERS, SCENARIOS, THEMES, scenariosByTheme, pickRandomScenario, K, TAG_POWER, WEAPON_WMULT, wMultFor,
     // hex
     hkey, hdist, hneighbors, hline, hrings, hexToPixel, pixelToHex,
     // map
@@ -4893,6 +5177,7 @@
     // game
     createGame, startBattle, endCommandPhase, submitOrder, clearOrders, legalOrders, validateOrder,
     cpPool, cpSpent, inCommandChain, supplyPhase, score, checkEnd, buildReport, buildTurnBriefing, hitGrade, BRIEF_GROUPS,
+    evaluateBattle, RATING_BANDS,
     // 电子战模式与指挥链（《04》§16.17 / §9，v1.27）
     ewZones, ewStatus, ewMoveBudget, commandChainState, EW_TIER_LABEL,
     // 预警机（《04》§16.18，v1.29）
