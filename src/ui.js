@@ -50,7 +50,7 @@
     O03: '对敌方单位开火，目标需情报 ≥2',
     O05: '工兵待机时自动构筑工事（系统托管）',
     O06: '电子战单位待机时自动压制敌群（系统托管）',
-    O09: '补给车待机时自动紧急补给最缺弹药的友军（系统托管）',
+    O09: '补给基地待机时自动派出运输机 / 运输车队为最缺弹药的友军紧急补给（系统托管）',
     O11: '空中编队对目标区实施空袭',
     O12: '火力节点对目标区齐射（打后暴露）',
     O13: '调度天基能力：反卫星 / 迁移覆盖锚点',
@@ -774,8 +774,9 @@
     const f = GC.formationsOf(G, base.side, base.id).find(x => x.id === pending.formationId);
     if (!base || !f) return;
     const box = el('div', 'hud-box node-confirm');
+    const scoutedOps = GC.airScoutedOps(G, base.side);
     if (!pending.targetHex) {
-      box.appendChild(el('span', null, '选择目标区域（虚线圆为编队覆盖范围）'));
+      box.appendChild(el('span', null, '选择目标区域（虚线圆为编队覆盖范围）' + (scoutedOps ? '；已侦查区域可作战，未知区域可侦察' : '')));
       const cancel = el('button', 'sm', '取消');
       cancel.addEventListener('click', e => { e.stopPropagation(); cancelPending(); });
       box.appendChild(cancel);
@@ -793,7 +794,8 @@
     const prof = GC.airProfile(G, base.side);
     const mission = pending.mission || 'strike';
     const info = el('div', 'nc-info');
-    const zoneTxt = f.zone === 'global' ? '全域（半径不限）' : GC.airZoneName(prof) + '（半径 ' + f.radius + ' hex）';
+    const zoneTxt = f.zone === 'global' ? '全域（半径不限）' : GC.airZoneName(prof) + '（半径 ' + f.radius + ' hex）' +
+      (scoutedOps ? '；已侦查区域可作战，未知区域可侦察' : '');
     info.appendChild(el('div', 'nc-line', '目标 (' + pending.targetHex.q + ',' + pending.targetHex.r + ')　距离 ' + dist + ' / ' + zoneTxt));
     info.appendChild(el('div', 'nc-line dim', '空军能力：' + prof.label + (f.stealth ? '（本编队隐身）' : '')));
     info.appendChild(el('div', 'nc-line', '油料消耗 ' + fuelCost + '（基地余 ' + base.airBase.fuel + '）' + (fuelFactor !== 1 ? '　含 ' + fuelFactor.toFixed(2) + ' 油耗系数' : '') + (pending.detour ? '　绕飞 ' + detourLen + ' 格' : '')));
@@ -804,7 +806,7 @@
       const crews = f.awacsCrews || 1;
       info.appendChild(el('div', 'nc-line', '预警机：' + a.name + '　探测 ' + a.detect + ' hex　滞空 ' + f.awacsTurnsLeft + '/' + a.endurance + ' 回合' +
         (crews > 1 ? '　' + crews + ' 机组轮换（第 ' + ((f.awacsCrew || 0) + 1) + ' 机组当班）' : '')));
-      info.appendChild(el('div', 'nc-line dim', '活动范围：' + (a.area === 'global' ? '全域（可在对方防空火力外巡逻）' : '仅己方控制区域') +
+      info.appendChild(el('div', 'nc-line dim', '活动范围：' + (a.area === 'global' ? '全域（可在对方防空火力外巡逻）' : (scoutedOps ? '己方控制区域；已侦查区域可作战、未知区域可侦察' : '仅己方控制区域')) +
         (crews > 1 ? '　轮换值守：当班机组滞空耗尽即由备份机组无缝接替，全天候全时段不空窗' : '') +
         '　抗干扰 ' + Math.round(a.jam * 100) + '%　护航：' + (a.escort === 'stealth' ? '隐身护航机' : '普通护航机') +
         '　反制：' + (a.sead === 'full' ? '完全压制敌方防空' : '部分压制')));
@@ -2738,6 +2740,31 @@
     return m;
   }
 
+  /** 补给状态行（v1.40）：基地显示投送方式与效率，其余单位显示本回合可否获得补给 */
+  function supplyRows(u) {
+    const S = GC.K.SUPPLY;
+    const modes = GC.supplyModesOf(G, u.side);
+    const describe = (mode) => mode === 'air'
+      ? '全域投送；接收格在敌方防空覆盖区效率 ×' + S.air.adMult + '（本方掌握制空权时不受影响），敌方掌握制空权 ×' + S.air.noSuperiorityMult
+      : '陆路投送；里程 ≤' + S.ground.fullCost + ' 全额，≤' + S.ground.maxCost + ' 递减至 ' + Math.round(S.ground.minMult * 100) + '%，跨海或被敌方单位切断即断供';
+    if (u.role === 'logistics') {
+      const eff = GC.supplyBaseEfficiency(G, u);
+      return [['投送方式', modes.map(m => GC.supplyCarrierName(G, u.side, m) + '（' + describe(m) + '）').join('；') +
+        (modes.length > 1 ? '；按效率择优' : '')],
+        ['补给效率', Math.round(eff * 100) + '%（受打击按剩余兵力、被电子压制按压制比例同比下降）']];
+    }
+    if (u.form === 'C') return [];
+    const st = GC.supplyStatusOf(G, u);
+    if (st.self) return [['补给', '自带弹药（不依赖投送）']];
+    if (!st.ok) return [['补给', '断供：' + st.reason]];
+    const d = st.delivery || {};
+    const mode = d.mode || modes[0];
+    const why = [];
+    if (mode === 'air' && d.notes && d.notes.length) why.push(d.notes.join('、'));
+    if (mode === 'ground' && d.cost !== undefined) why.push('陆路里程 ' + d.cost);
+    return [['补给', GC.supplyCarrierName(G, u.side, mode) + '投送，效率 ' + Math.round(st.eff * 100) + '%' + (why.length ? '（' + why.join('；') + '）' : '')]];
+  }
+
   /** 电子战与指挥链状态行（《04》§16.17 / §9，v1.27） */
   function ewRows(u) {
     const rows = [];
@@ -2856,7 +2883,7 @@
       [['侦察', '侦察 / 无人机 / 空降单位自动沿前探路线扫描（提升情报与探明地形）'],
        ['待机', '未下令单位自动转入防御姿态（免费）'],
        ['工兵', '未下令时自动在当前格构筑工事（免费）'],
-       ['补给', '补给车队自动为半径内最缺弹友军补给（1 CP）'],
+       ['补给', '补给基地每回合自动向己方探测区内的单位投送（' + GC.supplyCarrierNames(G, 'A') + '，按效率择优）；与指挥部失联即断供，基地受打击 / 被压制时效率下降；待机时自动为最缺弹友军紧急补给（1 CP）'],
        ['电子战', '电子战载体自动压制视野内敌群（1 CP）'],
        ['集群', '编组后以集群机动 / 打击 / 防御统一行动，回合结算时执行']
       ].forEach(([k, v]) => {
@@ -3037,9 +3064,10 @@
       p.appendChild(sb);
     } else {
       const rows = [['位置', '(' + u.q + ',' + u.r + ')'], ['火力/防御', u.atk + ' / ' + u.def],
-        ['机动力', u.mob + ' MP' + (u.forceMove ? '（可强行军）' : '')],
+        ['机动力', u.proto.fixed ? '固定设施（不可机动）' : u.mob + ' MP' + (u.forceMove ? '（可强行军）' : '')],
         ['视野', GC.effectiveVision(G, u)], ['弹药', Math.round(u.ammo) + '/' + u.ammoMax], ['兵力', GC.K.STR_TIER_NAME[u.tier]],
         ['士气', Math.round(u.morale)], ['姿态', stanceName(u.stance)], ['直瞄/曲射', u.direct + ' / ' + u.indirect]];
+      supplyRows(u).forEach(([k, v]) => rows.push([k, v]));
       const ewSt = GC.ewStatus(G, u);
       if (ewSt.tier !== 'none') {
         const budget = GC.ewMoveBudget(G, u);
@@ -3048,7 +3076,7 @@
       }
       if (u.forcedRest > 0) rows.push(['强行军整备', '剩 ' + u.forcedRest + ' 回合（无法开火）']);
       if (u.adCoverage) rows.push(['防空覆盖', Math.round(u.adCoverage) + ' hex']);
-      if (u.proto.jump) rows.push(['蛙跳半径', u.proto.jump + ' hex（脱离指挥链与补给链）']);
+      if (u.proto.jump) rows.push(['蛙跳半径', u.proto.jump + ' hex（脱离指挥链、自带弹药）']);
       if (u.proto.airdrop) rows.push(['空降能力', '可空降至任何已侦察位置']);
       if (u.proto.clearing) rows.push(['开路作业', '移动时自动开辟复杂地形']);
       if (u.proto.ap) rows.push(['战役导弹', '对营级以下单位命中 +15%、伤害 ×2']);
