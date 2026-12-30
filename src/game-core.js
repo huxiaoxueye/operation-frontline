@@ -52,15 +52,20 @@
   // v1.11：全体机动值上调（重点：指挥部 / 补给中心 / 防空反装甲）；坦克集群射程提升；
   //        assault = 攻坚能力（对区域防御中的目标有命中加成）；falloff = 远程衰减（自行火炮「攻击范围较窄」）
   const UNITS = {
-    U01: { id: 'U01', name: '机步营', cat: 'infantry', atk: 60, def: 30, mob: 4, vis: 2, direct: 1, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault' },
-    U02: { id: 'U02', name: '机步营', cat: 'infantry', atk: 85, def: 45, mob: 4, vis: 2, direct: 1, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault' },
+    // v1.42：机步营机动 4 → 7（与装甲排 / 机步排同速，可伴随装甲机动力量协同）
+    U01: { id: 'U01', name: '机步营', cat: 'infantry', atk: 60, def: 30, mob: 7, vis: 2, direct: 1, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault' },
+    U02: { id: 'U02', name: '机步营', cat: 'infantry', atk: 85, def: 45, mob: 7, vis: 2, direct: 1, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault' },
     U03: { id: 'U03', name: '无人机侦察班', cat: 'recon', atk: 25, def: 25, mob: 11, vis: 7, direct: 1, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'recon' },
     U04: { id: 'U04', name: '空中突击排', cat: 'av', atk: 95, def: 40, mob: 9, vis: 10, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 8 },
     U05: { id: 'U05', name: '装甲排', cat: 'armor', atk: 120, def: 95, mob: 7, vis: 3, direct: 6, indirect: 7, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'armor', forceMove: true, assault: true },
     U06: { id: 'U06', name: '装甲连', cat: 'armor', atk: 150, def: 120, mob: 6, vis: 3, direct: 6, indirect: 7, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'armor', forceMove: true, assault: true },
-    U07: { id: 'U07', name: '反装甲/防空排', cat: 'at', atk: 95, def: 55, mob: 6, vis: 3, direct: 6, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', assault: true },
-    U08: { id: 'U08', name: '自走炮连', cat: 'artillery', atk: 130, def: 60, mob: 7, vis: 2, direct: 0, indirect: 14, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery', falloff: { from: 6, per: 0.04, min: 0.5 } },
-    U09: { id: 'U09', name: '牵引炮连', cat: 'artillery', atk: 175, def: 55, mob: 4, vis: 2, direct: 0, indirect: 12, ammo: 100, tiers: 4, weapon: 'he', deploy: 3, art: true, air: false, role: 'artillery', immobile: true },
+    // v1.40：火炮（U08/U09/U41/U44/U45/U55）与反坦克（U07/U42/U43/U46）机动上调 —— 下限 = 装甲排（7），
+    //   自走 / 机步 / 连级型 = 8（与最快装甲 U40 持平），卡车炮 9 不变，使炮兵与反坦克能伴随装甲突进
+    // v1.42：防空（U27/U28/U29）、电子战（U30/U48/U49）与机步营（U01/U02）机动上调，使合成化支援力量与装甲协同
+    //   车载 / 自行 / 防空 / 电子战 = 8（与最快装甲 U40 持平）；机步营 = 7（与装甲排 / 机步排同速）
+    U07: { id: 'U07', name: '反装甲/防空排', cat: 'at', atk: 95, def: 55, mob: 7, vis: 3, direct: 6, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', assault: true },
+    U08: { id: 'U08', name: '自走炮连', cat: 'artillery', atk: 130, def: 60, mob: 8, vis: 2, direct: 0, indirect: 14, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery', falloff: { from: 6, per: 0.04, min: 0.5 } },
+    U09: { id: 'U09', name: '牵引炮连', cat: 'artillery', atk: 175, def: 55, mob: 7, vis: 2, direct: 0, indirect: 12, ammo: 100, tiers: 4, weapon: 'he', deploy: 3, art: true, air: false, role: 'artillery' },
     U10: { id: 'U10', name: '攻击无人机', cat: 'uav', atk: 70, def: 20, mob: 7, vis: 4, direct: 3, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'uav' },
     U11: { id: 'U11', name: '侦察无人机', cat: 'uav', atk: 0, def: 15, mob: 9, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'recon' },
     U12: { id: 'U12', name: '武装直升机', cat: 'av', atk: 160, def: 60, mob: 9, vis: 6, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'av' },
@@ -68,8 +73,9 @@
     U31: { id: 'U31', name: '察打一体无人机中队', cat: 'uav', atk: 130, def: 35, mob: 10, vis: 10, direct: 6, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'drone', form: 'A' },
     U13: { id: 'U13', name: '工兵排', cat: 'engineer', atk: 15, def: 30, mob: 7, vis: 2, direct: 1, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'engineer', clearing: true },
     U14: { id: 'U14', name: '指挥所', cat: 'hq', atk: 0, def: 70, mob: 8, vis: 3, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'hq', cp: 3, cmdRange: 8 },
-    U15: { id: 'U15', name: '补给车队', cat: 'logistics', atk: 0, def: 25, mob: 10, vis: 2, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'logistics', supplyRadius: 4 },
-    U30: { id: 'U30', name: '电子战单位', cat: 'ew', atk: 20, def: 33, mob: 5, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew' },
+    // v1.40：补给车队 → 补给基地（固定设施，同机场口径：不可机动、防御较高），投送由运输机 / 运输车队自动完成
+    U15: { id: 'U15', name: '补给基地', cat: 'logistics', atk: 0, def: 40, mob: 0, vis: 3, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'logistics', fixed: true },
+    U30: { id: 'U30', name: '电子战单位', cat: 'ew', atk: 20, def: 33, mob: 8, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew' },
     // ── 形态 C：火力节点（《04》§16.3 / 《03》§19 S17）─────────────────
     U24: { id: 'U24', name: '战术火箭炮营', cat: 'rocket', atk: 150, def: 50, mob: 4, vis: 3, direct: 0, indirect: 40, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'fire_node', form: 'C', rounds: 12, blast: 2, nodeMp: 2, globalStrike: true },
     U25: { id: 'U25', name: '战术弹道导弹连', cat: 'rocket', atk: 260, def: 40, mob: 4, vis: 2, direct: 0, indirect: 48, ammo: 100, tiers: 4, weapon: 'cmissile', deploy: 3, art: true, air: false, role: 'fire_node', form: 'C', rounds: 4, blast: 1, nodeMp: 2 },
@@ -77,10 +83,10 @@
     // ── v1.20 新增原型（玩家诉求：工兵开路 / 数字化与机步化 / 战役导弹 / 空中突击与蛙跳）──
     U32: { id: 'U32', name: '战役导弹营', cat: 'rocket', atk: 280, def: 45, mob: 4, vis: 2, direct: 0, indirect: 48, ammo: 100, tiers: 4, weapon: 'cmissile', deploy: 4, art: true, air: false, role: 'fire_node', form: 'C', rounds: 2, blast: 2, nodeMp: 2, ap: true },
     U40: { id: 'U40', name: '数字化装甲大队', cat: 'armor', atk: 150, def: 125, mob: 8, vis: 4, direct: 8, indirect: 7, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'armor', forceMove: true, assault: true },
-    U44: { id: 'U44', name: '增程自走炮营', cat: 'artillery', atk: 150, def: 65, mob: 7, vis: 3, direct: 0, indirect: 20, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery', extended: true },
-    U45: { id: 'U45', name: '强化自走炮连', cat: 'artillery', atk: 135, def: 62, mob: 7, vis: 3, direct: 0, indirect: 15, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery' },
-    U42: { id: 'U42', name: '中程反装甲/防空连', cat: 'at', atk: 112, def: 60, mob: 6, vis: 5, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 16 },
-    U43: { id: 'U43', name: '近程反装甲/防空排', cat: 'at', atk: 100, def: 58, mob: 6, vis: 4, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 8 },
+    U44: { id: 'U44', name: '增程自走炮营', cat: 'artillery', atk: 150, def: 65, mob: 8, vis: 3, direct: 0, indirect: 20, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery', extended: true },
+    U45: { id: 'U45', name: '强化自走炮连', cat: 'artillery', atk: 135, def: 62, mob: 8, vis: 3, direct: 0, indirect: 15, ammo: 100, tiers: 4, weapon: 'he', deploy: 2, art: true, air: false, role: 'artillery' },
+    U42: { id: 'U42', name: '中程反装甲/防空连', cat: 'at', atk: 112, def: 60, mob: 8, vis: 5, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 16 },
+    U43: { id: 'U43', name: '近程反装甲/防空排', cat: 'at', atk: 100, def: 58, mob: 7, vis: 4, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 8 },
     U38: { id: 'U38', name: '机步排', cat: 'infantry', atk: 95, def: 60, mob: 7, vis: 3, direct: 2, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault' },
     U41: { id: 'U41', name: '卡车炮排', cat: 'artillery', atk: 70, def: 45, mob: 9, vis: 3, direct: 1, indirect: 6, ammo: 100, tiers: 4, weapon: 'he', deploy: 1, art: true, air: false, role: 'artillery' },
     U39: { id: 'U39', name: '空降机步排', cat: 'infantry', atk: 110, def: 60, mob: 7, vis: 4, direct: 4, indirect: 3, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'assault', airdrop: true },
@@ -88,7 +94,7 @@
     U35: { id: 'U35', name: '空中突击队', cat: 'av', atk: 165, def: 60, mob: 9, vis: 11, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 11 },
     U36: { id: 'U36', name: '直升机大队', cat: 'av', atk: 130, def: 55, mob: 8, vis: 10, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 7 },
     U37: { id: 'U37', name: '空中机步班', cat: 'av', atk: 45, def: 32, mob: 10, vis: 8, direct: 3, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_assault', jump: 8 },
-    U46: { id: 'U46', name: '机步反装甲/防空排', cat: 'at', atk: 95, def: 55, mob: 7, vis: 3, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 9 },
+    U46: { id: 'U46', name: '机步反装甲/防空排', cat: 'at', atk: 95, def: 55, mob: 8, vis: 3, direct: 5, indirect: 0, ammo: 100, tiers: 4, weapon: 'atgm', deploy: 0, art: false, air: false, role: 'antiarmor', aa: true, coverage: 9 },
     // ── 形态 B：空中编队原型（《04》§16.2）─────────────────────────────
     U21: { id: 'U21', name: '空军作战编队', cat: 'air', atk: 140, def: 55, mob: 8, vis: 12, direct: 10, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', airKind: 'multi' },
     U22: { id: 'U22', name: '舰载机联队', cat: 'air', atk: 130, def: 50, mob: 7, vis: 10, direct: 9, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', airKind: 'multi' },
@@ -103,17 +109,18 @@
     U51: { id: 'U51', name: '预警机', cat: 'air', atk: 0, def: 60, mob: 6, vis: 14, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: true, role: 'air_formation', form: 'B', awacs: true, airKind: 'awacs' },
     // ── 电子战单位（《04》§16.17，v1.27 新增）────────────────────────
     // ewCarrier：电子战覆盖载体——在自身周围投射本方电子战覆盖区（强度取阵营档位）
-    U48: { id: 'U48', name: '电子对抗营', cat: 'ew', atk: 15, def: 50, mob: 6, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew', ewCarrier: true },
-    U49: { id: 'U49', name: '电子对抗连', cat: 'ew', atk: 10, def: 40, mob: 7, vis: 6, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew', ewCarrier: true },
+    U48: { id: 'U48', name: '电子对抗营', cat: 'ew', atk: 15, def: 50, mob: 8, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew', ewCarrier: true },
+    U49: { id: 'U49', name: '电子对抗连', cat: 'ew', atk: 10, def: 40, mob: 8, vis: 6, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'ew', ewCarrier: true },
     // ── 防空单位（A 形，含拦截能力）——《04》§16.4 ─────────────────────
-    U27: { id: 'U27', name: '近程防空', cat: 'ad', atk: 60, def: 55, mob: 5, vis: 6, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 9 },
-    U28: { id: 'U28', name: '中程防空', cat: 'ad', atk: 110, def: 60, mob: 5, vis: 10, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 20 },
-    U29: { id: 'U29', name: '远程防空/反导', cat: 'ad', atk: 160, def: 70, mob: 4, vis: 14, direct: 12, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 38 },
+    // v1.42：防空机动 → 8（车载 / 自行，与最快装甲 U40 持平，可伴随装甲编队行进）
+    U27: { id: 'U27', name: '近程防空', cat: 'ad', atk: 60, def: 55, mob: 8, vis: 6, direct: 4, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 9 },
+    U28: { id: 'U28', name: '中程防空', cat: 'ad', atk: 110, def: 60, mob: 8, vis: 10, direct: 8, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 20 },
+    U29: { id: 'U29', name: '远程防空/反导', cat: 'ad', atk: 160, def: 70, mob: 8, vis: 14, direct: 12, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'air_defense', form: 'A', aa: true, coverage: 38 },
     // ── 空中基地载体（形态 B 的来源，不可移动/不可主动开火）───────────
     U34: { id: 'U34', name: '前沿机场', cat: 'airbase', atk: 0, def: 40, mob: 0, vis: 8, direct: 0, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'airbase', form: 'B' },
     // ── 十三阵营扩展（v1.39）：特种侦察组 / 重型火箭炮连 ─────────────────
     U54: { id: 'U54', name: '特种侦察组', cat: 'recon', atk: 40, def: 30, mob: 10, vis: 12, direct: 2, indirect: 0, ammo: 100, tiers: 4, weapon: 'standard', deploy: 0, art: false, air: false, role: 'recon' },
-    U55: { id: 'U55', name: '重型火箭炮连', cat: 'artillery', atk: 160, def: 42, mob: 4, vis: 2, direct: 0, indirect: 18, ammo: 100, tiers: 4, weapon: 'he', deploy: 3, art: true, air: false, role: 'artillery', falloff: { from: 6, per: 0.05, min: 0.45 } },
+    U55: { id: 'U55', name: '重型火箭炮连', cat: 'artillery', atk: 160, def: 42, mob: 7, vis: 2, direct: 0, indirect: 18, ammo: 100, tiers: 4, weapon: 'he', deploy: 3, art: true, air: false, role: 'artillery', falloff: { from: 6, per: 0.05, min: 0.45 } },
   };
 
   // 《04》§17.2 十三阵营标签矩阵（strong/mid/weak）
@@ -223,7 +230,7 @@
     O03: { id: 'O03', name: '火力打击', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false },
     O05: { id: 'O05', name: '自动筑垒', cat: 4, catName: '工程', cp: 0, active: true, passive: false, autoOnly: true },
     O06: { id: 'O06', name: '自动电子压制', cat: 1, catName: '指挥控制', cp: 1, active: true, passive: false, autoOnly: true },
-    O09: { id: 'O09', name: '自动补给', cat: 4, catName: '补给', cp: 1, active: true, passive: false, autoOnly: true },
+    O09: { id: 'O09', name: '紧急补给', cat: 4, catName: '补给', cp: 1, active: true, passive: false, autoOnly: true },
     O12: { id: 'O12', name: '火力节点打击', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false, nodeOnly: true },
     O11: { id: 'O11', name: '空袭', cat: 2, catName: '火力打击', cp: 0, active: true, passive: false, airOnly: true },
     O13: { id: 'O13', name: '天基调度', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, spaceOnly: true },
@@ -254,8 +261,34 @@
     MORALE_NO_AMMO: -5,
     MORALE_NO_SUPPLY: -3,
     AMMO_MAX: 100,
-    SUPPLY_RADIUS: 3,
-    SUPPLY_RATE: 15,
+    // ── 补给体系（v1.40）：补给基地（固定设施）+ 运输机 / 运输车队自动投送 ──────
+    //   投送范围 = 己方已探测区域（不再由基地半径决定）
+    //   单位与指挥部失联（脱离指挥链）→ 无法获得补给
+    //   基地受打击（强度档位下降）或被电子压制 → 补给效率同比下降
+    SUPPLY: {
+      rate: 15,                 // 每回合自动补给量（弹药点，按基地效率折算）
+      emergency: 30,            // O09 紧急补给量（弹药点，按基地效率折算）
+      threshold: 70,            // 自动紧急补给只照顾弹药 ≤ 该值的友军
+      air: {                    // 运输机空中投送：不受距离与地形限制，但受敌方防空与制空权制约
+        name: '运输机',
+        adMult: 0.6,            // 接收格位于敌方防空覆盖区 → 效率 ×0.6（本方掌握制空权时不受此影响）
+        noSuperiorityMult: 0.5  // 敌方掌握制空权 → 效率 ×0.5
+      },
+      ground: {                 // 运输车队地面前送：须有陆路通道（不跨海、不穿过敌方单位），效率随里程衰减
+        name: '运输车队',
+        fullCost: 24,           // 里程 ≤ 该值（按移动力代价累计）全额投送
+        maxCost: 60,            // 里程上限，超出即断供
+        minMult: 0.5            // 里程达到上限时效率降至该值
+      }
+    },
+    // 各阵营的投送方式（按现实后勤特点）：air 运输机 / ground 运输车队
+    //   鹰酱 / 约翰牛 / 高卢鸡 / 脚盆鸡 / 骆驼：空运体系完备或战场被海陆分割 → 运输机
+    //   其余阵营：大陆纵深、陆路（公路 / 铁路）前送为主 → 运输车队
+    //   数组 = 多种手段兼备，按顺序优先，结算时取效率最高的一种（陆路不通或里程过远时自动改空运）
+    SUPPLY_MODE: {
+      CN: ['ground', 'air'], US: 'air', RF: 'ground', UK: 'air', FR: 'air', DE: 'ground', JP: 'air',
+      IN: 'ground', IR: 'ground', PK: 'ground', KR: 'ground', KP: 'ground', SA: 'air'
+    },
     AMMO_MOVE_PER_MP: 1,
     CP_COMPANY: 3, CP_BATTALION: 4,
     CMD_RANGE_COMPANY: 6, CMD_RANGE_BATTALION: 8,
@@ -293,7 +326,6 @@
     AUTO_RECON_MP: 4,               // 自动侦察前探的最大机动预算（实际还受单位可用机动限制）
     AUTO_RECON_STEPS: 3,            // 自动侦察最多沿路径前探的格数
     AUTO_RECON_RADIUS: 2,           // 自动侦察沿路径每步扫描半径（hex）
-    AUTO_SUPPLY_THRESHOLD: 70,      // 补给车待机时，只为弹药低于该值的友军触发紧急补给
     // ── 战场遮断（v1.11 新增，《04》§16.14）──────────────────────
     INTERDICTION_RADIUS: 2,         // 遮断区半径（目标格 + 周围 18 格，共 19 格）
     INTERDICTION_MAX: 3,            // 每方最多同时划定的遮断区数
@@ -527,17 +559,17 @@
     AIR_FORCE: {
       CN: { stealth: true, global: true, standOff: true, ewSuppress: true, zone: 'global', sorties: 2, waves: 3, fuelFactor: 1 / 3, strategic: true, formations: 5, fuelCap: 200, ewPlane: true, awacs: true, label: '隐身 · 全域 · 防区外空战/侦察/精确轰炸/电子压制 · 战略隐身轰炸机 · 电子战飞机 · 先进大型预警机 · 油耗 1/3 · 油储 ×2' },
       US: { stealth: true, global: true, standOff: true, ewSuppress: true, zone: 'global', sorties: 2, waves: 3, fuelFactor: 1 / 3, strategic: true, formations: 5, fuelCap: 200, ewPlane: true, awacs: true, label: '隐身 · 全域 · 防区外空战/侦察/精确轰炸/电子压制 · 战略隐身轰炸机 · 电子战飞机 · 先进大型预警机 · 油耗 1/3 · 油储 ×2' },
-      RF: { stealth: false, global: true, standOff: false, ewSuppress: false, zone: 'global', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '全域航程与作战，无隐身、无防区外 · 预警机（标准型）' },
-      UK: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
-      FR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
-      DE: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
-      JP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（中型）' },
-      IN: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方侦察区域内小范围轰炸 · 预警机（标准型）' },
-      IR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, label: '仅在己方侦察区域内小范围轰炸（无预警机）' },
-      PK: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方侦察区域内小范围轰炸 · 预警机（标准型）' },
-      KR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（较先进）' },
-      KP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, formations: 2, label: '仅在己方侦察区域内小范围轰炸（无预警机，可用编队少）' },
-      SA: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '仅在己方防空区域内空战/侦察/精确轰炸 · 预警机（标准型）' }
+      RF: { stealth: false, global: true, standOff: false, ewSuppress: false, zone: 'global', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '全域航程与作战，无隐身、无防区外 · 已侦查区域可作战、未知区域可侦察 · 预警机（标准型）' },
+      UK: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '己方防空圈内空战/侦察/精确轰炸 · 已侦查区域可作战、未知区域可侦察 · 预警机（较先进）' },
+      FR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '己方防空圈内空战/侦察/精确轰炸 · 已侦查区域可作战、未知区域可侦察 · 预警机（较先进）' },
+      DE: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '己方防空圈内空战/侦察/精确轰炸 · 已侦查区域可作战、未知区域可侦察 · 预警机（较先进）' },
+      JP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '己方防空圈内空战/侦察/精确轰炸 · 已侦查区域可作战、未知区域可侦察 · 预警机（中型）' },
+      IN: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '己方侦察圈内小范围轰炸 · 已侦查区域可作战、未知区域可侦察 · 预警机（标准型）' },
+      IR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, label: '己方侦察圈内小范围轰炸 · 已侦查区域可作战、未知区域可侦察（无预警机）' },
+      PK: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '己方侦察圈内小范围轰炸 · 已侦查区域可作战、未知区域可侦察 · 预警机（标准型）' },
+      KR: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '己方防空圈内空战/侦察/精确轰炸 · 已侦查区域可作战、未知区域可侦察 · 预警机（较先进）' },
+      KP: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownRecon', sorties: 1, waves: 2, fuelFactor: 1, formations: 2, label: '己方侦察圈内小范围轰炸 · 已侦查区域可作战、未知区域可侦察（无预警机，可用编队少）' },
+      SA: { stealth: false, global: false, standOff: false, ewSuppress: false, zone: 'ownAD', sorties: 2, waves: 2, fuelFactor: 1, awacs: true, formations: 3, label: '己方防空圈内空战/侦察/精确轰炸 · 已侦查区域可作战、未知区域可侦察 · 预警机（标准型）' }
     },
     // 中美空军的油耗系数（1/3）与波次上限：远距打击不再被油料卡死
     AIR_STEALTH_INTERCEPT: 0.4,   // 隐身编队被拦截时的等效拦截弹量系数
@@ -551,6 +583,12 @@
       global: 99,      // 全域（实际不设限）
       ownAD: 0,        // 由本方防空单位覆盖派生
       ownRecon: 0      // 由本方侦察/无人机视野派生
+    },
+    // v1.41：除中美外，各阵营空军按「已侦查 / 未知区域」行动
+    //   作战任务（制空巡逻 / 对地打击 / 轰炸 / 电子压制 / 护航反制）可在**己方已侦查区域**实施，不再受作战圈层半径限制；
+    //   空中侦察可进入**未知区域**（同样不受圈层限制），并把目标区标记为已侦查 → 侦察打开作战纵深。
+    AIR_SCOUTED_OPS: {
+      factions: ['RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA']   // 中美维持原口径
     },
     SPACE: {
       revisitTurns: { LEO: 3, MEO: 5, GEO: 8 },
@@ -1132,6 +1170,7 @@
       exposed: false,
       chainOk: true,              // 是否在指挥链内
       supplyOk: true,
+      supplyEff: 1,               // 本回合实际补给效率（0 = 断供）
       alive: true, withdrawn: false,
       heat: 0,                    // 暴露计数
       kills: 0, losses: 0,
@@ -1317,7 +1356,12 @@
   /** 单一探测源（单位视野或预警机）刷新情报与已探索区域 */
   function detectFromSource(game, side, foe, src, changed) {
     countVisionScan(game, side);          // 记一次视野扫描（评分用）
-    for (const h of hrings(src, Math.ceil(src.radius))) game.explored.add(hkey(h.q, h.r));
+    const own = game.exploredBy && game.exploredBy[side];
+    for (const h of hrings(src, Math.ceil(src.radius))) {
+      const k = hkey(h.q, h.r);
+      game.explored.add(k);
+      if (own) own.add(k);
+    }
     for (const e of aliveUnits(game, foe)) {
       if (hdist(src, e) > src.radius) continue;
       const concealed = e.stance === 'concealed' || (e.stance === 'defend' && isConcealedTerrain(game, e));
@@ -1774,9 +1818,123 @@
   function isDroneUnit(u) {
     return !!u && (u.role === 'drone' || u.role === 'uav');
   }
-  /** 是否为空中突击/蛙跳单位（脱离指挥链 + 不依赖补给车队，v1.20） */
+  /** 是否为空中突击/蛙跳单位（脱离指挥链 + 自带弹药，v1.20） */
   function isAirAssaultUnit(u) {
     return !!(u && u.proto && (u.proto.jump || u.proto.airdrop));
+  }
+
+  /* ------------------------------------------------------------------
+   * 补给投送（v1.40）：补给基地 → 运输机 / 运输车队
+   *   投送范围 = 己方已探测区域；单位与指挥部失联即断供；
+   *   基地受打击（强度档位下降）或被电子压制 → 补给效率同比下降。
+   * ---------------------------------------------------------------- */
+  /** 本方可用投送方式（按优先顺序）：['air'] / ['ground'] / ['ground','air'] */
+  function supplyModesOf(game, side) {
+    const m = K.SUPPLY_MODE[factionOf(game, side).id];
+    const list = (Array.isArray(m) ? m : [m]).filter(x => x === 'air' || x === 'ground');
+    return list.length ? list : ['ground'];
+  }
+  /** 本方首选投送方式：'air' 运输机 / 'ground' 运输车队 */
+  function supplyModeOf(game, side) { return supplyModesOf(game, side)[0]; }
+  /** 投送载体名称（战报与界面用）；缺省取首选方式 */
+  function supplyCarrierName(game, side, mode) { return K.SUPPLY[mode || supplyModeOf(game, side)].name; }
+  /** 本方全部投送载体名称（界面说明用） */
+  function supplyCarrierNames(game, side) { return supplyModesOf(game, side).map(m => K.SUPPLY[m].name).join(' / '); }
+  /** 该格是否处于己方已探测区域（己方单位所在格必然已知——单位自身即探测源） */
+  function isDetectedBy(game, side, hex) {
+    const set = game.exploredBy && game.exploredBy[side];
+    if (set && set.has(hkey(hex.q, hex.r))) return true;
+    return aliveUnits(game, side).some(u => u.q === hex.q && u.r === hex.r);
+  }
+  /** 补给基地效率：受打击按剩余强度、受压制按电子压制比例，同比下降 */
+  function supplyBaseEfficiency(game, base) {
+    const str = K.STR_FACTOR[clamp(base.tier, 0, 4)];
+    const sup = 1 - ewStatus(game, base).ratio;
+    return round2(str * sup);
+  }
+  /** 补给基地是否与指挥部保持联络（基地自身的电子压制只折减效率，不直接切断投送） */
+  function baseLinkedToHQ(game, base) { return commandChainState(game, base.side).up; }
+  /** 陆路投送里程（按移动力代价累计）；跨海 / 被敌方单位切断 / 超出上限时返回 null */
+  function groundRouteCost(game, base, target) {
+    const maxCost = K.SUPPLY.ground.maxCost;
+    const foe = base.side === 'A' ? 'B' : 'A';
+    const blocked = new Set();
+    for (const e of aliveUnits(game, foe)) blocked.add(hkey(e.q, e.r));
+    const startK = hkey(base.q, base.r), goalK = hkey(target.q, target.r);
+    if (startK === goalK) return 0;
+    const open = [{ h: { q: base.q, r: base.r }, g: 0, f: hdist(base, target), k: startK }];
+    const best = new Map([[startK, 0]]);
+    let guard = 0;
+    while (open.length && guard++ < 20000) {
+      open.sort((a, b) => a.f - b.f);
+      const cur = open.shift();
+      if (cur.k === goalK) return cur.g;
+      for (const nb of hneighbors(cur.h)) {
+        const k = hkey(nb.q, nb.r);
+        const c = game.map.cells.get(k);
+        if (!c) continue;
+        if (TERRAIN[c.terrain].kind === 'sea') continue;      // 车队不跨海
+        if (k !== goalK && blocked.has(k)) continue;           // 敌方单位切断通道
+        const g = cur.g + mpCost(game.map, nb);
+        if (g > maxCost) continue;
+        if (best.has(k) && best.get(k) <= g) continue;
+        best.set(k, g);
+        open.push({ h: nb, g, f: g + hdist(nb, target), k });
+      }
+    }
+    return null;
+  }
+  /** 单一方式的投送判定：{ ok, mult, mode, reason } */
+  function supplyDeliveryBy(game, base, target, mode) {
+    if (mode === 'air') {
+      const a = K.SUPPLY.air;
+      const foe = base.side === 'A' ? 'B' : 'A';
+      const sup = airSuperiority(game);
+      let mult = 1;
+      const notes = [];
+      if (sup.holder === foe) { mult *= a.noSuperiorityMult; notes.push('敌方掌握制空权'); }
+      // 本方掌握制空权时敌方防空不敢开火，不影响投送
+      else if (sup.holder !== base.side && threatMap(game, base.side, false).has(hkey(target.q, target.r))) {
+        mult *= a.adMult; notes.push('目标位于敌方防空覆盖区');
+      }
+      return { ok: true, mult: round2(mult), mode: mode, notes: notes };
+    }
+    const g = K.SUPPLY.ground;
+    const cost = groundRouteCost(game, base, target);
+    if (cost === null) return { ok: false, mult: 0, mode: mode, reason: '陆路通道被切断或需跨海' };
+    const mult = cost <= g.fullCost ? 1 : 1 - (1 - g.minMult) * (cost - g.fullCost) / (g.maxCost - g.fullCost);
+    return { ok: true, mult: round2(mult), mode: mode, cost: cost };
+  }
+  /** 基地 → 目标的投送判定：{ ok, mult, mode, reason }（mult 为投送环节的效率系数，不含基地自身状态）
+   *  多种手段兼备时取效率最高的一种（同效率取首选） */
+  function supplyDelivery(game, base, target) {
+    if (!isDetectedBy(game, base.side, target)) return { ok: false, mult: 0, reason: '目标所在区域尚未被己方探测' };
+    let best = null;
+    const reasons = [];
+    for (const mode of supplyModesOf(game, base.side)) {
+      const d = supplyDeliveryBy(game, base, target, mode);
+      if (!d.ok) { reasons.push(d.reason); continue; }
+      if (!best || d.mult > best.mult) best = d;
+    }
+    return best || { ok: false, mult: 0, reason: reasons.join('；') };
+  }
+  /** 某单位本回合可获得的补给：{ ok, eff, base, mode, reason }（补给基地与空中突击单位自带弹药） */
+  function supplyStatusOf(game, u) {
+    if (u.form === 'C') return { ok: false, eff: 0, reason: '火力节点按发数制装填' };
+    if (u.role === 'logistics' || u.role === 'airbase' || isAirAssaultUnit(u)) return { ok: true, eff: 1, self: true };
+    if (!inCommandChain(game, u)) return { ok: false, eff: 0, reason: '与指挥部失联' };
+    const bases = aliveUnits(game, u.side).filter(b => b.role === 'logistics');
+    if (!bases.length) return { ok: false, eff: 0, reason: '本方无补给基地' };
+    let best = null, lastReason = '补给基地与指挥部失联';
+    for (const b of bases) {
+      if (!baseLinkedToHQ(game, b)) continue;
+      const d = supplyDelivery(game, b, u);
+      if (!d.ok) { lastReason = d.reason; continue; }
+      const eff = round2(supplyBaseEfficiency(game, b) * d.mult);
+      if (eff <= 0) { lastReason = '补给基地受打击 / 被压制，效率为 0'; continue; }
+      if (!best || eff > best.eff) best = { ok: true, eff: eff, base: b, mode: d.mode, delivery: d };
+    }
+    return best || { ok: false, eff: 0, reason: lastReason };
   }
   /** 蛙跳：可在 jump 半径内无视地形跃进；空降：可空降到任何已侦察格 */
   function jumpReachOk(game, u, target) {
@@ -1834,6 +1992,10 @@
   /** 圈层名称（界面与战报用） */
   function airZoneName(prof) {
     return prof.zone === 'global' ? '全域' : prof.zone === 'ownAD' ? '己方防空圈内' : '己方侦察圈内';
+  }
+  /** v1.41：该阵营空军是否适用「已侦查区域作战 / 未知区域侦察」（中美除外） */
+  function airScoutedOps(game, side) {
+    return K.AIR_SCOUTED_OPS.factions.indexOf(factionOf(game, side).id) >= 0;
   }
 
   /** 编队机型（未标注时按多用途处理） */
@@ -1997,8 +2159,11 @@
         if (!b || b.state !== 'active') { plan.reason = '基地不可用'; continue; }
         if (b.prepTurnsLeft > 0) { plan.reason = '基地起飞准备中（剩 ' + b.prepTurnsLeft + ' 回合）'; continue; }
 
-        const known = foes.filter(e => intelOf(game, side, e.id) >= minIntel && hdist(base, e) <= f.radius);
-        const anyInRange = foes.filter(e => hdist(base, e) <= f.radius);
+        // v1.41：非中美空军——作战目标可前出到己方已侦查区域，侦察可进入未知区域
+        const scouted = airScoutedOps(game, side);
+        const reach = e => hdist(base, e) <= f.radius || (scouted && isDetectedBy(game, side, e));
+        const known = foes.filter(e => intelOf(game, side, e.id) >= minIntel && reach(e));
+        const anyInRange = foes.filter(e => reach(e));
         const byValue = known.slice().sort((x, y) => airTargetValue(y) - airTargetValue(x));
         let mission = info.defaultMission;
         let target = null;
@@ -2006,7 +2171,7 @@
 
         if (kind === 'heavy') {
           const needAir = sup.holder === foe || (sup.contested && foeFighters > 0);
-          if (needAir && foeBase && hdist(base, foeBase) <= f.radius) {
+          if (needAir && foeBase && reach(foeBase)) {
             mission = 'airsuperiority'; target = { q: foeBase.q, r: foeBase.r };
             reason = sup.holder === foe ? '敌方掌握制空权，优先夺回制空权' : '制空权争夺中，优先压制敌方战斗机';
           } else if (byValue.length) {
@@ -2015,6 +2180,9 @@
           } else if (anyInRange.length) {
             mission = 'recon'; target = { q: anyInRange[0].q, r: anyInRange[0].r };
             reason = '尚无确认目标，先行侦察';
+          } else if (scouted && (target = unknownHexNear(game, side, foes))) {
+            mission = 'recon';
+            reason = '向未知区域实施空中侦察';
           }
         } else if (kind === 'multi') {
           if (byValue.length) {
@@ -2023,6 +2191,9 @@
           } else if (anyInRange.length) {
             mission = 'recon'; target = { q: anyInRange[0].q, r: anyInRange[0].r };
             reason = '尚无确认目标，先行侦察';
+          } else if (scouted && (target = unknownHexNear(game, side, foes))) {
+            mission = 'recon';
+            reason = '向未知区域实施空中侦察';
           }
         } else if (kind === 'bomber') {
           const cluster = densestEnemyCluster(game, side, base, f, minIntel);
@@ -2148,7 +2319,7 @@
     const hasActive = unit.orders.some(o => ORDERS[o.order] && ORDERS[o.order].active);
     if (!hasActive) {
       if (def.direct > 0 || def.indirect > 0) out.push('O03');
-      out.push('O01');
+      if (!def.fixed) out.push('O01');       // 固定设施（补给基地）不可机动
       out.push('O15');   // 防御（已合并旧 O02 防御与旧 O15 区域防御，默认半径 2）
       // 战略火箭军支援（v1.35）：种花家阵营的指挥所可呼叫（每单位每回合仍只限 1 条主动指令）
       if (unit.uid === K.ROCKET_SUPPORT.callerUid && rocketHasSupport(game, unit.side)) out.push('O16');
@@ -2331,7 +2502,8 @@
       errs.push(unit.name + ' 本回合已随集群行动，不能再单独下令');
     }
     if (order.order === 'O01') {
-      if (!order.path || !order.path.length) errs.push('未指定机动路径');
+      if (unit.proto && unit.proto.fixed) errs.push(unit.name + ' 是固定设施，无法机动');
+      else if (!order.path || !order.path.length) errs.push('未指定机动路径');
       else {
         const forced = !!order.forced;
         if (forced) {
@@ -2396,9 +2568,17 @@
       const t = order.targetId ? unitById(game, order.targetId) : null;
       if (!t || !t.alive || t.withdrawn) errs.push('未指定补给对象');
       else if (t.side !== unit.side) errs.push('只能为友军补给');
-      else if (t.id === unit.id) errs.push('补给车队无需为自身补给');
-      else if (hdist(unit, t) > UNITS.U15.supplyRadius) errs.push('目标超出补给半径');
+      else if (t.id === unit.id) errs.push('补给基地无需为自身补给');
+      else if (t.form === 'C') errs.push('火力节点按发数制装填，不适用弹药补给');
+      else if (isAirAssaultUnit(t)) errs.push(t.name + ' 自带弹药，无需补给');
       else if (t.ammo >= t.ammoMax) errs.push(t.name + ' 弹药已满，无需补给');
+      else if (!baseLinkedToHQ(game, unit)) errs.push(unit.name + ' 与指挥部失联，无法组织投送');
+      else if (!inCommandChain(game, t)) errs.push(t.name + ' 与指挥部失联，无法获得补给');
+      else {
+        const d = supplyDelivery(game, unit, t);
+        if (!d.ok) errs.push('无法投送：' + d.reason);
+        else if (supplyBaseEfficiency(game, unit) * d.mult <= 0) errs.push(unit.name + ' 受打击 / 被压制，补给效率为 0');
+      }
     }
     // ── O15 区域防御（《04》§16.13）──
     if (order.order === 'O15') {
@@ -2457,11 +2637,23 @@
           const detected = threatMap(game, unit.side, true);
           const detour = (order.detour && order.detour.length) ? order.detour : null;
           // 预警机（ownControl 档）：只能在**己方控制区域内**活动（v1.29）
+          //   v1.41：非中美预警机同步放宽——空中侦察可进入未知区域，作战任务可前出到己方已侦查区域
           if (f.awacs && f.aew && f.aew.area === 'ownControl') {
             const ctl = inOwnControlArea(game, unit.side, order.targetHex);
-            if (!ctl.ok) errs.push(f.name + ' 只能在己方控制区域内活动');
+            const scouted = airScoutedOps(game, unit.side) &&
+              (mission === 'recon' || isDetectedBy(game, unit.side, order.targetHex));
+            if (!ctl.ok && !scouted) {
+              errs.push(f.name + ' 只能在己方控制区域内活动' +
+                (airScoutedOps(game, unit.side) ? '（已侦查区域作战 / 未知区域侦察除外）' : ''));
+            }
           } else if (dist > f.radius) {
-            errs.push('目标超出' + f.name + '作战圈层（' + airZoneName({ zone: f.zone }) + '，半径 ' + f.radius + ' hex）');
+            // v1.41：非中美空军——作战任务可前出到己方**已侦查区域**，侦察任务可进入**未知区域**
+            const scouted = airScoutedOps(game, unit.side) &&
+              (mission === 'recon' || isDetectedBy(game, unit.side, order.targetHex));
+            if (!scouted) {
+              errs.push('目标超出' + f.name + '作战圈层（' + airZoneName({ zone: f.zone }) + '，半径 ' + f.radius + ' hex）' +
+                (airScoutedOps(game, unit.side) ? '，且不在己方已侦查区域内（仅侦察任务可进入未知区域）' : ''));
+            }
           }
             if (detour) {
               if (detour.length > f.radius + K.AIR.detourAllowance) errs.push('绕飞路径过长（上限 ' + (f.radius + K.AIR.detourAllowance) + ' hex）');
@@ -2621,7 +2813,7 @@
    *   ① 自动侦察：侦察 / 无人机 / 空中突击单位每回合自动向最近的未控据点方向前探，
    *      沿路径每步扫描半径 2 格（免费、无需下令）；情报 +1 且当回合不衰减。
    *   ② 自动兜底指令：回合结束时，本回合没有任何指令的单位按兵种自动补齐：
-   *      - 补给车队：半径 4 内弹药 ≤70 的最缺弹药友军 → 紧急补给 +30（1 CP）
+   *      - 补给基地：投送范围内、指挥链内弹药 ≤70 的最缺弹药友军 → 紧急补给 +30（1 CP）
    *      - 电子战载体：视野内 ≥2 个已知敌群 → 区域电子压制（1 CP）
    *      - 工兵排：当前格未筑垒 → 自动构筑工事（免费）
    *      - 其余单位 → 自动防御姿态（免费）
@@ -2683,8 +2875,13 @@
         if (!path.length) continue;
         countReconScan(game, side);          // 无论是否发现目标都记一次侦察行动（评分用）
         const foundIds = new Set();
+        const own = game.exploredBy && game.exploredBy[side];
         for (const step of path) {
-          for (const h of hrings(step, K.AUTO_RECON_RADIUS)) game.explored.add(hkey(h.q, h.r));
+          for (const h of hrings(step, K.AUTO_RECON_RADIUS)) {
+            const k = hkey(h.q, h.r);
+            game.explored.add(k);
+            if (own) own.add(k);
+          }
           for (const e of aliveUnits(game, foe)) {
             if (hdist(e, step) > K.AUTO_RECON_RADIUS) continue;
             const before = intelOf(game, side, e.id);
@@ -2715,9 +2912,12 @@
       if (u.role === 'airbase' || u.form === 'C') continue;
       if (u.orders.length) continue;
       const heavy = ewStatus(game, u).tier === 'heavy';
-      if (u.uid === 'U15' && !heavy && cpAvail() >= ORDERS.O09.cp) {
+      if (u.role === 'logistics' && baseLinkedToHQ(game, u) && cpAvail() >= ORDERS.O09.cp) {
         const cands = aliveUnits(game, side)
-          .filter(x => x.id !== u.id && x.form !== 'C' && x.ammo < x.ammoMax && x.ammo <= K.AUTO_SUPPLY_THRESHOLD && hdist(u, x) <= UNITS.U15.supplyRadius)
+          .filter(x => x.id !== u.id && x.form !== 'C' && !isAirAssaultUnit(x) &&
+            x.ammo < x.ammoMax && x.ammo <= K.SUPPLY.threshold &&
+            inCommandChain(game, x) && supplyDelivery(game, u, x).ok &&
+            supplyBaseEfficiency(game, u) > 0)
           .sort((a, b) => a.ammo - b.ammo);
         if (cands.length) { out.push({ unitId: u.id, order: 'O09', targetId: cands[0].id, auto: true }); continue; }
       }
@@ -2749,7 +2949,7 @@
     if (u.form === 'C') return '待机自动防御';
     const parts = [];
     if (isAutoReconUnit(u)) parts.push('自动侦察（沿前探路线扫描半径 ' + K.AUTO_RECON_RADIUS + '）');
-    if (u.uid === 'U15') parts.push('待机自动紧急补给（1 CP）');
+    if (u.role === 'logistics') parts.push('自动投送补给 · 待机自动紧急补给（1 CP）');
     else if (u.proto && u.proto.ewCarrier) parts.push('待机自动电子压制（1 CP）');
     else if (u.uid === 'U13') parts.push('待机自动筑垒（免费）');
     parts.push('待机自动防御（免费）');
@@ -3234,6 +3434,18 @@
     if (mission === 'recon') {
       const recR = f.awacs && f.aew ? Math.max(K.AIR_RECON_RADIUS, Math.min(8, f.aew.detect)) : K.AIR_RECON_RADIUS;
       let boosted = 0;
+      // v1.41：非中美空军的空中侦察会把目标区标记为已侦查，后续作战任务即可前出到该区域
+      let revealed = 0;
+      if (airScoutedOps(game, base.side)) {
+        const own = game.exploredBy && game.exploredBy[base.side];
+        for (const h of hrings(target, recR)) {
+          const k = hkey(h.q, h.r);
+          if (!game.map.cells.has(k) || (own && own.has(k))) continue;
+          game.explored.add(k);
+          if (own) own.add(k);
+          revealed++;
+        }
+      }
       for (const v of aliveUnits(game, foe)) {
         if (hdist(v, target) > recR) continue;
         const before = intelOf(game, base.side, v.id);
@@ -3245,8 +3457,8 @@
         }
       }
       events.push({
-        type: 'air_recon', side: base.side, unit: base.id, formation: f.id, targetHex: target, boosted: boosted, radius: recR,
-        text: '空中侦察：在半径 ' + recR + ' 格范围内更新 ' + boosted + ' 个对方目标情报', key: true
+        type: 'air_recon', side: base.side, unit: base.id, formation: f.id, targetHex: target, boosted: boosted, radius: recR, revealed: revealed,
+        text: '空中侦察：在半径 ' + recR + ' 格范围内更新 ' + boosted + ' 个对方目标情报' + (revealed ? '，新探明 ' + revealed + ' 格地域' : ''), key: true
       });
       return;
     }
@@ -3983,7 +4195,7 @@
       return;
     }
     const cost = kind === 'direct' ? ((u.proto.weapon === 'atgm') ? AMMO_COST.ap : AMMO_COST.direct) : AMMO_COST.indirect;
-    // 空中突击 / 蛙跳单位自带弹药，不依赖补给车队（v1.20）
+    // 空中突击 / 蛙跳单位自带弹药，不依赖补给投送（v1.20）
     if (!isAirAssaultUnit(u)) {
       if (u.ammo < cost) {
         events.push({ type: 'fire_noammo', side: u.side, unit: u.id, text: u.name + ' 弹药不足，无法实施射击' });
@@ -4036,13 +4248,28 @@
   function doResupply(game, u, o, events) {
     const t = unitById(game, o.targetId);
     if (!t || !t.alive) return;
-    const dist = hdist(u, t);
-    if (dist > UNITS.U15.supplyRadius) {
-      events.push({ type: 'resupply_fail', side: u.side, unit: u.id, text: u.name + ' 无法为 ' + t.name + ' 补给：目标超出后勤补给半径' });
+    if (!baseLinkedToHQ(game, u) || !inCommandChain(game, t)) {
+      events.push({ type: 'resupply_fail', side: u.side, unit: u.id, target: t.id, text: u.name + ' 无法为 ' + t.name + ' 实施紧急补给：与指挥部失联' });
       return;
     }
-    t.ammo = Math.min(t.ammoMax, t.ammo + 30);
-    events.push({ type: 'resupply', side: u.side, unit: u.id, target: t.id, text: u.name + ' 为 ' + t.name + ' 实施弹药补给' });
+    const d = supplyDelivery(game, u, t);
+    if (!d.ok) {
+      events.push({ type: 'resupply_fail', side: u.side, unit: u.id, target: t.id, text: u.name + ' 无法为 ' + t.name + ' 实施紧急补给：' + d.reason });
+      return;
+    }
+    const eff = round2(supplyBaseEfficiency(game, u) * d.mult);
+    if (eff <= 0) {
+      events.push({ type: 'resupply_fail', side: u.side, unit: u.id, target: t.id, text: u.name + ' 受打击 / 被压制，无法为 ' + t.name + ' 实施紧急补给' });
+      return;
+    }
+    const carrier = supplyCarrierName(game, u.side, d.mode);
+    const gain = Math.round(K.SUPPLY.emergency * eff);
+    t.ammo = Math.min(t.ammoMax, t.ammo + gain);
+    events.push({
+      type: 'resupply', side: u.side, unit: u.id, target: t.id, eff: eff, gain: gain,
+      text: u.name + ' 派出' + carrier + '为 ' + t.name + ' 实施紧急补给 +' + gain +
+        (eff < 1 ? '（投送效率 ' + Math.round(eff * 100) + '%）' : '')
+    });
   }
   function doMove(game, u, o, events) {
     if (!o.path || !o.path.length) return;
@@ -4099,16 +4326,36 @@
   }
 
   function supplyPhase(game, events) {
-    for (const u of aliveUnits(game)) {
-      if (u.form === 'C') continue;         // 节点用发数制，不适用《04》§8（《03》§19.6）
-      // 补给链判定：《04》§8
-      const trucks = aliveUnits(game, u.side).filter(x => x.uid === 'U15');
-      let ok = false;
-      if (u.uid === 'U15') ok = true;
-      if (isAirAssaultUnit(u)) ok = true;              // 空中突击单位不依赖补给车队（v1.20）
-      for (const tk of trucks) if (hdist(tk, u) <= UNITS.U15.supplyRadius) { ok = true; break; }
-      u.supplyOk = ok;
-      if (ok) u.ammo = Math.min(u.ammoMax, u.ammo + K.SUPPLY_RATE);
+    for (const side of ['A', 'B']) {
+      // 基地状态通报：受打击 / 被压制 → 补给效率同比下降
+      for (const base of aliveUnits(game, side)) {
+        if (base.role !== 'logistics') continue;
+        const eff = supplyBaseEfficiency(game, base);
+        base.supplyEff = eff;
+        if (eff < 1) {
+          const why = [];
+          const str = K.STR_FACTOR[clamp(base.tier, 0, 4)];
+          if (str < 1) why.push('受打击（' + K.STR_TIER_NAME[clamp(base.tier, 0, 4)] + '）');
+          const ew = ewStatus(game, base);
+          if (ew.ratio > 0) why.push('遭' + EW_TIER_LABEL[ew.tier] + '（' + Math.round(ew.ratio * 100) + '%）');
+          events.push({
+            type: 'supply_degraded', side: side, unit: base.id, eff: eff,
+            text: base.name + (why.length ? why.join('、') : '状态不佳') + '，补给效率降至 ' + Math.round(eff * 100) + '%', key: true
+          });
+        }
+      }
+      for (const u of aliveUnits(game, side)) {
+        if (u.form === 'C') continue;         // 节点用发数制，不适用《04》§8（《03》§19.6）
+        const was = u.supplyOk;
+        const st = supplyStatusOf(game, u);
+        u.supplyOk = st.ok;
+        u.supplyEff = st.eff;
+        if (st.ok) {
+          if (!st.self) u.ammo = Math.min(u.ammoMax, u.ammo + Math.round(K.SUPPLY.rate * st.eff));
+        } else if (was) {
+          events.push({ type: 'supply_cut', side: side, unit: u.id, text: u.name + ' 失去补给：' + st.reason, key: true });
+        }
+      }
     }
   }
   function nodePhase(game, events) {
@@ -4357,6 +4604,8 @@
         const rsOrder = aiRocketSupportOrder(game, u, skill, cpLeft);
         if (rsOrder) { orders.push(rsOrder); cpLeft = Math.max(0, cpLeft - K.ROCKET_SUPPORT.cpCost); continue; }
       }
+      // 指挥所转移会中断本回合指挥链，并使全军失去补给（v1.40）→ AI 的指挥所原地坚守
+      if (u.uid === 'U14') { orders.push({ unitId: u.id, order: 'O02', auto: true }); continue; }
       // v1.27 电子战单位（电子对抗营/连）：把覆盖推到战线，并对敌群实施区域电子压制
       if (u.proto.ewCarrier) {
         aiEwUnitOrders(game, u, orders, skill, cpLeft);
@@ -4520,10 +4769,24 @@
       used++;
     }
   }
+  /** 未知区域中离敌方最近的格（v1.41：AI 空中侦察选点用） */
+  function unknownHexNear(game, side, foes) {
+    const own = game.exploredBy && game.exploredBy[side];
+    let best = null, bestD = Infinity;
+    for (const c of game.map.cells.values()) {
+      if (own && own.has(hkey(c.q, c.r))) continue;
+      let d = Infinity;
+      for (const e of foes) d = Math.min(d, hdist(c, e));
+      if (d < bestD) { bestD = d; best = { q: c.q, r: c.r }; }
+    }
+    return best;
+  }
   /** 敌群最密集处（AI 区域电子压制选点，v1.27）：以某敌单位为中心统计 3 hex 内的敌人数 */
   function densestEnemyCluster(game, side, base, f, minIntel) {
     const foe = side === 'A' ? 'B' : 'A';
-    const list = aliveUnits(game, foe).filter(e => intelOf(game, side, e.id) >= minIntel && hdist(base, e) <= f.radius);
+    const scouted = airScoutedOps(game, side);
+    const list = aliveUnits(game, foe).filter(e => intelOf(game, side, e.id) >= minIntel &&
+      (hdist(base, e) <= f.radius || (scouted && isDetectedBy(game, side, e))));
     if (list.length < 3) return null;
     let best = null, bestN = 0;
     for (const e of list) {
@@ -4623,6 +4886,7 @@
       intel: new Map(),
       intelPos: new Map(),
       explored: new Set(),
+      exploredBy: { A: new Set(), B: new Set() },   // 各方已探测区域（补给投送范围，v1.40）
       contactTurn: new Map(),
       turn: 1,
       roundsPlayed: 0,          // 已打完的回合数（终局那回合也计入）
@@ -4718,7 +4982,7 @@
     { id: 'c2', name: '指挥与协同', types: ['c2', 'cmdchain_broken', 'offchain'] },
     { id: 'moves', name: '机动与部署', types: ['move', 'force_move', 'cluster_move', 'cluster_move_ordered', 'cluster_defend_ordered', 'zone_defend', 'hold', 'node_ready', 'node_reload', 'cluster_disbanded'] },
     { id: 'recon', name: '侦察与情报', types: ['recon', 'intel'] },
-    { id: 'support', name: '工程与后勤', types: ['engineer', 'resupply', 'resupply_fail', 'road_open'] },
+    { id: 'support', name: '工程与后勤', types: ['engineer', 'resupply', 'resupply_fail', 'supply_degraded', 'supply_cut', 'road_open'] },
     { id: 'control', name: '战场控制', types: ['interdiction', 'interdiction_run', 'interdiction_hit', 'air_superiority_state'] },
     { id: 'loss', name: '战损与士气', types: ['destroyed', 'node_destroyed', 'air_base_lost', 'interdiction_lost', 'rout'] },
     { id: 'other', name: '其他行动', types: [] }
@@ -5177,6 +5441,8 @@
     // game
     createGame, startBattle, endCommandPhase, submitOrder, clearOrders, legalOrders, validateOrder,
     cpPool, cpSpent, inCommandChain, supplyPhase, score, checkEnd, buildReport, buildTurnBriefing, hitGrade, BRIEF_GROUPS,
+    // 补给投送（v1.40）
+    supplyModeOf, supplyModesOf, supplyCarrierName, supplyCarrierNames, supplyBaseEfficiency, supplyDelivery, supplyStatusOf, isDetectedBy, baseLinkedToHQ,
     evaluateBattle, RATING_BANDS,
     // 电子战模式与指挥链（《04》§16.17 / §9，v1.27）
     ewZones, ewStatus, ewMoveBudget, commandChainState, EW_TIER_LABEL,
@@ -5190,7 +5456,7 @@
     resolveTurn, nodeChainState, nodeDegradeMult, nodeBlastRadius,
     strikeChainBonus, nodeEffectiveRange,
     formationsOf, formationById, spawnAirBase, threatMap, airPhase, formationAsUnit,
-    airProfile, airRadius, airZoneName, isDroneUnit, moveIsFlat,
+    airProfile, airRadius, airZoneName, airScoutedOps, isDroneUnit, moveIsFlat,
     // 五机型空军与半自动指挥（v1.32）
     airKindOf, airKindInfo, formationMissions, airSuperiority, awacsEscortOf, airPlan, autoAirOrders,
     // 自动托管（v1.33）

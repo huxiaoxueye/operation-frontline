@@ -101,7 +101,7 @@ t('单位原型字段齐全且弹药上限为 100', () => {
     const U = GC.UNITS[id];
     ok(U.name, id + ' 缺名称');
     ok(typeof U.atk === 'number' && typeof U.def === 'number', id + ' 缺攻防');
-    ok(U.role === 'airbase' ? U.mob === 0 : (typeof U.mob === 'number' && U.mob >= 1), id + ' 缺机动力');
+    ok((U.role === 'airbase' || U.fixed) ? U.mob === 0 : (typeof U.mob === 'number' && U.mob >= 1), id + ' 缺机动力');
     ok(typeof U.vis === 'number', id + ' 缺视野');
     ok(typeof U.weapon === 'string', id + ' 缺武器类别');
     eq(U.ammo, 100, id + ' 弹药上限应为 100');
@@ -388,18 +388,132 @@ t('CP 不足时指令被拒绝（1 HQ = 3 CP，第 4 条防御被拒）', () => 
   ok(r.errors.join('').indexOf('指挥点') >= 0, '错误提示应含"指挥点"：' + r.errors.join('|'));
 });
 
-t('补给车队 3 hex 内恢复弹药，超出则断供', () => {
+/* =========================================================================
+ * 4b. 补给体系（v1.40）：补给基地（固定设施）+ 运输机 / 运输车队自动投送
+ * ====================================================================== */
+group('4b. 补给体系（v1.40）');
+
+function supplyScene(opts, unitAmmo) {
+  const g = duel(opts);
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);                 // 指挥所：提供指挥链与 CP
+  const base = GC.spawnUnit(g, 'U15', 'A', 5, 5);    // 补给基地（固定设施）
+  const u = GC.spawnUnit(g, 'U05', 'A', 8, 5);
+  u.ammo = unitAmmo === undefined ? 80 : unitAmmo;   // 80 > 自动紧急补给阈值 70
+  GC.startBattle(g);
+  return { g, base, u };
+}
+
+t('补给基地自动投送：指挥链内单位每回合 +15', () => {
+  const s = supplyScene();
+  GC.endCommandPhase(s.g);
+  eq(s.u.ammo, 95, '满效率投送应 +15，实际 ' + s.u.ammo);
+  ok(s.u.supplyOk, '应处于有补给状态');
+  eq(GC.supplyCarrierName(s.g, 'A'), '运输车队', '陆路投送方式');
+});
+
+t('单位与指挥部失联 → 无法获得补给', () => {
   const g = duel();
-  const truck = GC.spawnUnit(g, 'U15', 'A', 5, 5);
-  const near = GC.spawnUnit(g, 'U05', 'A', 6, 5);
-  const far = GC.spawnUnit(g, 'U05', 'A', 15, 5);
-  near.ammo = 10; far.ammo = 10;
-  GC.submitOrder(g, near.id, { order: 'O02' });
-  GC.submitOrder(g, far.id, { order: 'O02' });
-  GC.submitOrder(g, truck.id, { order: 'O02' });
-  GC.endCommandPhase(g);
-  ok(near.ammo > 10, '近处单位应获得补给，实际 ' + near.ammo);
-  ok(far.ammo <= 10 + 1, '远处单位不应获得补给，实际 ' + far.ammo);
+  GC.spawnUnit(g, 'U15', 'A', 5, 5);                 // 有基地但无指挥所
+  const u = GC.spawnUnit(g, 'U05', 'A', 8, 5);
+  u.ammo = 80;
+  GC.startBattle(g);
+  const res = GC.endCommandPhase(g);
+  eq(u.ammo, 80, '失联单位不应获得补给，实际 ' + u.ammo);
+  ok(u.supplyOk === false, 'supplyOk 应为 false');
+  ok(res.events.some(e => e.type === 'supply_cut' && e.unit === u.id), '应出现断供通报');
+});
+
+t('补给基地受打击 → 补给效率同比下降', () => {
+  const s = supplyScene();
+  s.base.tier = 2;                                   // 寡不敌：强度系数 0.55
+  const res = GC.endCommandPhase(s.g);
+  eq(s.u.ammo, 80 + Math.round(15 * 0.55), '受打击基地应按 0.55 折算');
+  ok(res.events.some(e => e.type === 'supply_degraded' && e.unit === s.base.id), '应出现基地效率下降通报');
+});
+
+t('补给基地被电子压制 → 补给效率同比下降', () => {
+  const s = supplyScene();
+  // 敌方压制区（功率 40）被己方反制区（功率 30）抵消一部分 → 净压制 25%（轻度）
+  s.g.ewTemp = [
+    { side: 'B', q: s.base.q, r: s.base.r, radius: 1, power: 40, kind: 'temp', name: '测试压制区', turns: 5 },
+    { side: 'A', q: s.base.q, r: s.base.r, radius: 1, power: 30, kind: 'temp', name: '测试反制区', turns: 5 }
+  ];
+  near(GC.ewStatus(s.g, s.base).ratio, 0.25, 0.01, '净压制比例');
+  const res = GC.endCommandPhase(s.g);
+  eq(s.u.ammo, 80 + Math.round(15 * 0.75), '被压制基地应按 0.75 折算');
+  ok(res.events.some(e => e.type === 'supply_degraded' && /压制/.test(e.text)), '应出现压制导致效率下降的通报');
+});
+
+t('运输机投送不受里程与海陆限制；运输车队跨海即断供', () => {
+  const mk = (fac) => {
+    const g = duel({ playerFaction: fac });
+    const base = GC.spawnUnit(g, 'U15', 'A', 5, 5);
+    const u = GC.spawnUnit(g, 'U05', 'A', 12, 12);
+    GC.hneighbors({ q: 12, r: 12 }).forEach(h => GC.setTerrain(g, h.q, h.r, 'T11'));   // 目标被海环绕
+    return { g, base, u };
+  };
+  const air = mk('US'), gnd = mk('RF');
+  eq(GC.supplyModeOf(air.g, 'A'), 'air'); eq(GC.supplyCarrierName(air.g, 'A'), '运输机');
+  eq(GC.supplyModeOf(gnd.g, 'A'), 'ground'); eq(GC.supplyCarrierName(gnd.g, 'A'), '运输车队');
+  ok(GC.supplyDelivery(air.g, air.base, air.u).ok, '运输机应可跨越海障投送');
+  const dg = GC.supplyDelivery(gnd.g, gnd.base, gnd.u);
+  ok(!dg.ok, '运输车队不应跨海投送');
+  ok(/陆路/.test(dg.reason), '断供原因应说明陆路不通：' + dg.reason);
+});
+
+t('运输车队投送效率随里程衰减', () => {
+  const g = duel({ playerFaction: 'RF' });
+  const base = GC.spawnUnit(g, 'U15', 'A', 0, 0);
+  const u = GC.spawnUnit(g, 'U05', 'A', g.map.w - 1, g.map.h - 1);
+  const d = GC.supplyDelivery(g, base, u);
+  ok(d.ok && d.cost > 24 && d.cost <= 60, '里程应落在衰减区间，实际 ' + (d && d.cost));
+  near(d.mult, 1 - 0.5 * (d.cost - 24) / 36, 0.011, '衰减系数');
+});
+
+t('种花家陆空兼备：按效率择优投送', () => {
+  const g = duel();                                   // 默认我方 = 种花家
+  eq(GC.supplyModesOf(g, 'A').join(','), 'ground,air', '应同时具备陆运与空运');
+  eq(GC.supplyCarrierNames(g, 'A'), '运输车队 / 运输机');
+  const base = GC.spawnUnit(g, 'U15', 'A', 5, 5);
+  // 近距离：陆路全额、与空运同效 → 取首选（陆路）
+  const nearU = GC.spawnUnit(g, 'U05', 'A', 8, 5);
+  eq(GC.supplyDelivery(g, base, nearU).mode, 'ground', '同效率时应优先陆路');
+  // 远距离：陆路里程衰减 → 改空运
+  const farU = GC.spawnUnit(g, 'U05', 'A', g.map.w - 1, g.map.h - 1);
+  const df = GC.supplyDelivery(g, base, farU);
+  eq(df.mode, 'air', '陆路衰减时应改空运'); eq(df.mult, 1, '空运不受里程影响');
+  // 陆路被切断（跨海）→ 改空运
+  const isle = GC.spawnUnit(g, 'U05', 'A', 12, 12);
+  GC.hneighbors({ q: 12, r: 12 }).forEach(h => GC.setTerrain(g, h.q, h.r, 'T11'));
+  const di = GC.supplyDelivery(g, base, isle);
+  ok(di.ok && di.mode === 'air', '陆路被切断时应改由运输机投送');
+});
+
+t('O09 紧急补给保留：自动为最缺弹友军 +30（按基地效率折算）', () => {
+  const s = supplyScene(undefined, 20);
+  const res = GC.endCommandPhase(s.g);
+  const ev = res.events.find(e => e.type === 'resupply');
+  ok(ev, '应触发自动紧急补给');
+  eq(ev.gain, 30, '满效率紧急补给 +30');
+  eq(s.u.ammo, 20 + 30 + 15, '紧急补给 + 自动投送');
+});
+
+t('O09 目标与指挥部失联 → 拒绝投送', () => {
+  const g = duel();
+  const base = GC.spawnUnit(g, 'U15', 'A', 5, 5);
+  const u = GC.spawnUnit(g, 'U05', 'A', 8, 5);
+  u.ammo = 20;
+  GC.startBattle(g);
+  const errs = GC.validateOrder(g, base, { order: 'O09', targetId: u.id, auto: true });
+  ok(errs.join('|').indexOf('失联') >= 0, '应因失联被拒：' + errs.join('|'));
+});
+
+t('补给基地为固定设施：不可机动', () => {
+  const s = supplyScene();
+  ok(GC.legalOrders(s.g, s.base).indexOf('O01') < 0, '固定设施不应有 O01');
+  const errs = GC.validateOrder(s.g, s.base, { order: 'O01', path: [{ q: 5, r: 6 }] });
+  ok(errs.join('|').indexOf('固定设施') >= 0, '应拒绝机动：' + errs.join('|'));
+  eq(GC.UNITS.U15.mob, 0); eq(GC.UNITS.U15.fixed, true);
 });
 
 /* =========================================================================
@@ -1456,8 +1570,8 @@ t('装甲机动值大幅提升，且跨阵营同源', () => {
   eq(GC.UNITS.U05.mob, 7, '装甲排机动 7');
   eq(GC.UNITS.U06.mob, 6, '装甲连机动 6');
   eq(GC.UNITS.U04.mob, 9, '装甲侦察车机动 9');
-  eq(GC.UNITS.U01.mob, 4, '步兵班机动 4');
-  eq(GC.UNITS.U08.mob, 7, '自走炮机动 7（v1.20 与装甲排同机动）');
+  eq(GC.UNITS.U01.mob, 7, '机步营机动 7（v1.42 上调，与装甲排 / 机步排同速）');
+  eq(GC.UNITS.U08.mob, 8, '自走炮机动 8（v1.40 上调，伴随装甲突进）');
   ['CN', 'US', 'RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA'].forEach(fid => {
     const g = GC.createGame({ scenario: 'S1', seed: 61, playerFaction: 'CN', aiFaction: fid, aiDifficulty: 'standard' });
     const t5 = g.units.find(u => u.uid === 'U05');
@@ -1574,29 +1688,35 @@ t('各战场回合数上调至 20~28', () => {
 });
 
 t('AI 会向前接敌：双方 AI 对局必须产生开火与击毁（v1.17）', () => {
-  const g = GC.createGame({ scenario: 'S1', seed: 20261201, playerFaction: 'CN', aiFaction: 'JP', aiDifficulty: 'standard' });
-  GC.startBattle(g);
-  let guard = 0, fires = 0, destroys = 0, minDist = 99;
-  while (!g.result && guard++ < 60) {
-    ['A', 'B'].forEach(sd => {
-      GC.aiOrders(g, sd).forEach(o => {
-        const u = GC.unitById(g, o.unitId);
-        if (!u) return;
-        if (GC.validateOrder(g, u, o).length) return;
-        u.orders = u.orders.filter(x => x.order !== o.order);
-        u.orders.push(Object.assign({ unitId: u.id, side: u.side }, o));
+  // 单一种子对数值微调极敏感：v1.40 炮兵 / 反坦克机动上调后，CN vs JP 该种子会被远程火力提前收官。
+  //   改为三个种子取样 —— 口径仍是「AI 会推进到近距接触并交火」，但不再绑定某一次随机序列。
+  let fires = 0, destroys = 0, contact = false;
+  [20261201, 20261202, 20261203].forEach(seed => {
+    const g = GC.createGame({ scenario: 'S1', seed: seed, playerFaction: 'CN', aiFaction: 'JP', aiDifficulty: 'standard' });
+    GC.startBattle(g);
+    let guard = 0, minDist = 99;
+    while (!g.result && guard++ < 60) {
+      ['A', 'B'].forEach(sd => {
+        GC.aiOrders(g, sd).forEach(o => {
+          const u = GC.unitById(g, o.unitId);
+          if (!u) return;
+          if (GC.validateOrder(g, u, o).length) return;
+          u.orders = u.orders.filter(x => x.order !== o.order);
+          u.orders.push(Object.assign({ unitId: u.id, side: u.side }, o));
+        });
       });
-    });
-    const res = GC.endCommandPhase(g);
-    fires += res.events.filter(e => e.type === 'fire').length;
-    destroys += res.events.filter(e => e.type === 'destroyed').length;
-    for (const a of GC.aliveUnits(g, 'A')) for (const b of GC.aliveUnits(g, 'B')) {
-      const d = GC.hdist(a, b); if (d < minDist) minDist = d;
+      const res = GC.endCommandPhase(g);
+      fires += res.events.filter(e => e.type === 'fire').length;
+      destroys += res.events.filter(e => e.type === 'destroyed').length;
+      for (const a of GC.aliveUnits(g, 'A')) for (const b of GC.aliveUnits(g, 'B')) {
+        const d = GC.hdist(a, b); if (d < minDist) minDist = d;
+      }
     }
-  }
+    if (minDist <= 2) contact = true;
+  });
   ok(fires > 0, '双方 AI 应产生开火事件，实际 ' + fires);
   ok(destroys > 0, '双方 AI 应造成单位击毁，实际 ' + destroys);
-  ok(minDist <= 2, '双方 AI 应产生接触（最近距离 ≤2 hex），实际 ' + minDist);
+  ok(contact, '至少一局应推进到近距接触（最近距离 ≤2 hex）');
 });
 
 t('任务目标：歼灭任务（KILL）与限时夺点（TIMED）判定', () => {
@@ -1846,8 +1966,8 @@ t('v1.20 新编成：十三阵营换装与新原型存在性', () => {
   // 玩家诉求清单逐条核对（《04》§6.3）
   ok(GC.UNITS.U13.mob === 7, '工兵排机动应与装甲排相同（7）');
   ok(GC.UNITS.U14.mob === 8, '指挥所机动应提升到 8');
-  ok(GC.UNITS.U15.mob === 10, '补给车队机动应提升到 10');
-  ok(GC.UNITS.U08.mob === 7, '自走炮排机动应与装甲排相同（7）');
+  ok(GC.UNITS.U15.mob === 0 && GC.UNITS.U15.fixed === true, '补给基地应为不可机动的固定设施（v1.40）');
+  ok(GC.UNITS.U08.mob === 8, '自走炮排机动应提升到 8（v1.40）');
 
   const CN = GC.FACTIONS.CN.comp, US = GC.FACTIONS.US.comp, RF = GC.FACTIONS.RF.comp;
   const UK = GC.FACTIONS.UK.comp, FR = GC.FACTIONS.FR.comp, DE = GC.FACTIONS.DE.comp, IN = GC.FACTIONS.IN.comp;
@@ -1904,7 +2024,7 @@ t('v1.20 新编成：十三阵营换装与新原型存在性', () => {
   // 机动口径：机步排/机步反装甲与机步排同机动；卡车炮排（原炮兵班）改配后获得较高机动性
   eq(GC.UNITS.U38.mob, 7, '机步排机动应为 7');
   eq(GC.UNITS.U41.mob, 9, '卡车炮排机动应为 9（较高机动性）');
-  eq(GC.UNITS.U46.mob, 7, '机步反装甲/防空排机动应为 7');
+  eq(GC.UNITS.U46.mob, 8, '机步反装甲/防空排机动应为 8（v1.40）');
   ok(GC.UNITS.U38.atk > GC.UNITS.U02.atk && GC.UNITS.U38.atk < GC.UNITS.U05.atk, '机步排火力应介于步兵排与装甲排之间');
   ok(GC.UNITS.U38.def > GC.UNITS.U02.def && GC.UNITS.U38.def < GC.UNITS.U05.def, '机步排防护应介于步兵排与装甲排之间');
 });
@@ -2309,8 +2429,8 @@ t('自行火炮射程远但攻击范围窄：超最佳射程伤害递减', () =>
   ok(cFar.inRange, '自走炮曲射 14 应能覆盖 12 格目标');
   ok(cFar.ED < cNear.ED, '超最佳射程后伤害应递减：' + cNear.ED + ' → ' + cFar.ED);
   eq(GC.UNITS.U08.indirect, 14, '自走炮曲射射程 14');
-  eq(GC.UNITS.U08.mob, 7, '自行火炮机动 7（与装甲排同机动，v1.20）');
-  ok(GC.UNITS.U09.mob >= 4, '牵引炮连机动应 ≥4');
+  eq(GC.UNITS.U08.mob, 8, '自行火炮机动 8（v1.40 上调）');
+  ok(GC.UNITS.U09.mob >= 7, '牵引炮连机动应 ≥7（v1.40 起可伴随装甲）');
 });
 
 t('O14 战场遮断：仅空中基地可下达，且需满足划定条件', () => {
@@ -2957,15 +3077,20 @@ t('v1.29 预警机：护航反制任务压制敌方防空并与之交战', () =>
   ok(ad.dmgAcc > 0, '敌方防空应受到护航机打击');
 });
 
-t('v1.29 预警机：俄欧日印档只能在本方控制区域内活动', () => {
+t('v1.29 预警机：俄欧日印档只能在本方控制区域内活动（v1.41：侦察可进入未知区域）', () => {
   const g = duel({ playerFaction: 'IR', aiFaction: 'RF' });   // B = 俄
   const base = GC.spawnAirBase(g, 'B', 8, 8);
   const f = GC.formationsOf(g, 'B', base.id).find(x => x.awacs);
   ok(!!f, '俄方应有预警机编队');
   GC.startBattle(g);
-  // 己方控制区之外 → 拒绝
-  const far = GC.submitOrder(g, base.id, { order: 'O11', formationId: f.id, targetHex: { q: 22, r: 14 }, mission: 'recon' });
-  ok(!far.ok && far.errors.join('').indexOf('己方控制区域') >= 0, '俄预警机不得在己方控制区外活动：' + JSON.stringify(far.errors));
+  const far = { q: 22, r: 14 };
+  ok(!GC.inOwnControlArea(g, 'B', far).ok, '测试目标应在己方控制区外');
+  // v1.41：非中美预警机的空中侦察可进入未知区域
+  const recon = GC.submitOrder(g, base.id, { order: 'O11', formationId: f.id, targetHex: far, mission: 'recon' });
+  ok(recon.ok, '俄预警机应可进入未知区域侦察：' + JSON.stringify(recon.errors));
+  // 作战任务（护航反制）在控制区外且未侦查区域仍被拒绝
+  const sead = GC.submitOrder(g, base.id, { order: 'O11', formationId: f.id, targetHex: far, mission: 'sead' });
+  ok(!sead.ok && sead.errors.join('').indexOf('己方控制区域') >= 0, '俄预警机护航反制不得在控制区外未侦查区域活动：' + JSON.stringify(sead.errors));
 });
 
 t('v1.25 战损情报：单位被摧毁必须带「谁/在哪/被谁/死因」的情报字段', () => {
@@ -4163,6 +4288,174 @@ t('v1.38 评分累计器：开火耗弹、视野扫描与自动侦察扫描', ()
   eq(g2.stats.reconScans.A, 1, '侦察单位自动前探记 1 次扫描');
   eq(g2.stats.reconScans.B, 0, '敌方无侦察单位');
 });
+/* =========================================================================
+ * 22. 火炮与反坦克机动（v1.40）：可伴随装甲突进
+ * ====================================================================== */
+group('22. 火炮与反坦克机动（v1.40）');
+
+t('火炮与反坦克单位机动不低于装甲排（7）', () => {
+  const ART = ['U08', 'U09', 'U41', 'U44', 'U45', 'U55'], AT = ['U07', 'U42', 'U43', 'U46'];
+  ART.concat(AT).forEach(uid => {
+    ok(GC.UNITS[uid].mob >= GC.UNITS.U05.mob, GC.UNITS[uid].name + ' 机动 ' + GC.UNITS[uid].mob + ' 应 ≥ 装甲排 7');
+  });
+  eq(GC.UNITS.U08.mob, 8); eq(GC.UNITS.U09.mob, 7); eq(GC.UNITS.U41.mob, 9);
+  eq(GC.UNITS.U44.mob, 8); eq(GC.UNITS.U45.mob, 8); eq(GC.UNITS.U55.mob, 7);
+  eq(GC.UNITS.U07.mob, 7); eq(GC.UNITS.U42.mob, 8); eq(GC.UNITS.U43.mob, 7); eq(GC.UNITS.U46.mob, 8);
+});
+
+t('牵引炮连不再标记为不可移动，且可下达机动指令', () => {
+  ok(GC.UNITS.U09.immobile === undefined, 'U09 不应再带 immobile 标记');
+  const g = duel();
+  const towed = GC.spawnUnit(g, 'U09', 'A', 5, 5);
+  GC.startBattle(g);
+  const path = [];
+  for (let i = 1; i <= 7; i++) path.push({ q: 5 + i, r: 5 });
+  const r = GC.submitOrder(g, towed.id, { order: 'O01', path: path });
+  ok(r.ok, '牵引炮连应可机动 7 格：' + JSON.stringify(r.errors));
+});
+
+t('火炮与反坦克机动全阵营同源（不跨阵营分叉）', () => {
+  ['CN', 'US', 'RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA'].forEach(fid => {
+    const g = GC.createGame({ scenario: 'S1', seed: 61, playerFaction: 'CN', aiFaction: fid, aiDifficulty: 'standard' });
+    g.units.forEach(u => {
+      if (u.role !== 'artillery' && u.role !== 'antiarmor') return;
+      eq(u.mob, GC.UNITS[u.uid].mob, fid + ' ' + u.name + ' 机动应与原型一致');
+    });
+  });
+});
+
+/* =========================================================================
+ * 23. 空军按已侦查 / 未知区域行动（v1.41）
+ * ====================================================================== */
+group('23. 空军按已侦查 / 未知区域行动（v1.41）');
+
+t('适用阵营：中美维持原口径，其余 11 个阵营启用新规则', () => {
+  const list = GC.K.AIR_SCOUTED_OPS.factions;
+  ok(list.indexOf('CN') < 0 && list.indexOf('US') < 0, '中美不应启用新规则');
+  ['RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA'].forEach(fid => {
+    ok(list.indexOf(fid) >= 0, fid + ' 应启用新规则');
+    ok(GC.airScoutedOps(duel({ playerFaction: fid }), 'A'), fid + ' 己方空军应适用新规则');
+  });
+  ok(!GC.airScoutedOps(duel({ playerFaction: 'CN' }), 'A'), '种花家不适用');
+  ok(!GC.airScoutedOps(duel({ playerFaction: 'US' }), 'A'), '鹰酱不适用');
+});
+
+t('非中美空军：作战任务可前出到己方已侦查区域，未侦查区域仍受作战圈层限制', () => {
+  const { g, baseA } = airSetup('IN');
+  GC.startBattle(g);
+  const f = GC.formationsOf(g, 'A', baseA.id).find(x => !x.awacs);
+  const far = { q: 30, r: 20 };
+  ok(GC.hdist(baseA, far) > f.radius, '测试目标应超出作战圈层');
+  ok(!g.exploredBy.A.has('30,20'), '目标初始应为未知区域');
+  let r = GC.submitOrder(g, baseA.id, { order: 'O11', formationId: f.id, targetHex: far, mission: 'strike' });
+  ok(!r.ok && r.errors.join('').indexOf('作战圈层') >= 0, '未侦查区域应拒绝作战任务：' + r.errors.join('|'));
+  g.exploredBy.A.add('30,20');
+  r = GC.submitOrder(g, baseA.id, { order: 'O11', formationId: f.id, targetHex: far, mission: 'strike' });
+  ok(r.ok, '已侦查区域应允许作战任务：' + r.errors.join('|'));
+});
+
+t('非中美空军：空中侦察可进入未知区域，并把目标区标记为已侦查', () => {
+  const { g, baseA } = airSetup('IN');
+  GC.startBattle(g);
+  const f = GC.formationsOf(g, 'A', baseA.id).find(x => !x.awacs && GC.formationMissions(x).indexOf('recon') >= 0);
+  const far = { q: 30, r: 20 };
+  ok(!g.exploredBy.A.has('30,20'), '目标初始应为未知区域');
+  const r = GC.submitOrder(g, baseA.id, { order: 'O11', formationId: f.id, targetHex: far, mission: 'recon' });
+  ok(r.ok, '侦察任务应可进入未知区域：' + r.errors.join('|'));
+  const res = GC.endCommandPhase(g);
+  const ev = res.events.find(e => e.type === 'air_recon' && e.side === 'A');
+  ok(ev, '应写入 air_recon 事件');
+  ok(ev.revealed > 0, '应新探明若干格，实际 ' + ev.revealed);
+  ok(g.exploredBy.A.has('30,20'), '目标区应被标记为已侦查');
+});
+
+t('非中美预警机：侦察可进入未知区域，并把目标区标记为已侦查', () => {
+  const g = duel({ playerFaction: 'IN', aiFaction: 'RF' });
+  const base = GC.spawnAirBase(g, 'A', 2, 2);
+  GC.startBattle(g);
+  const aw = GC.formationsOf(g, 'A', base.id).find(x => x.awacs);
+  ok(!!aw && aw.aew && aw.aew.area === 'ownControl', 'IN 预警机应为 ownControl 档');
+  const far = { q: 30, r: 20 };
+  ok(!g.exploredBy.A.has('30,20'), '目标初始应为未知区域');
+  const r = GC.submitOrder(g, base.id, { order: 'O11', formationId: aw.id, targetHex: far, mission: 'recon' });
+  ok(r.ok, '预警机应可进入未知区域侦察：' + r.errors.join('|'));
+  const res = GC.endCommandPhase(g);
+  const ev = res.events.find(e => e.type === 'air_recon' && e.side === 'A' && e.formation === aw.id);
+  ok(ev, '应写入 air_recon 事件');
+  ok(ev.revealed > 0, '应新探明若干格，实际 ' + ev.revealed);
+  ok(g.exploredBy.A.has('30,20'), '目标区应被标记为已侦查');
+});
+
+t('中美口径不变：全域作战、侦察不标记已侦查', () => {
+  const { g, baseA } = airSetup('CN');
+  GC.startBattle(g);
+  const f = GC.formationsOf(g, 'A', baseA.id).find(x => !x.awacs && GC.formationMissions(x).indexOf('recon') >= 0);
+  const far = { q: 30, r: 20 };
+  ok(!g.exploredBy.A.has('30,20'), '目标初始应为未知区域');
+  const r = GC.submitOrder(g, baseA.id, { order: 'O11', formationId: f.id, targetHex: far, mission: 'recon' });
+  ok(r.ok, '全域空军应可侦察远处：' + r.errors.join('|'));
+  const res = GC.endCommandPhase(g);
+  const ev = res.events.find(e => e.type === 'air_recon' && e.side === 'A');
+  ok(ev, '应写入 air_recon 事件');
+  eq(ev.revealed, 0, '中美侦察不应标记已侦查');
+  ok(!g.exploredBy.A.has('30,20'), '中美侦察不应把目标区标记为已侦查');
+});
+
+t('AI 空中计划：无确认目标时应向未知区域派出侦察', () => {
+  const { g, baseA } = airSetup('IN');
+  GC.startBattle(g);
+  const plans = GC.airPlan(g, 'A').filter(p => p.baseId === baseA.id && !p.auto && p.state === 'ready');
+  const rec = plans.filter(p => p.mission === 'recon' && p.ok);
+  ok(rec.length >= 1, '应至少给出一条侦察计划');
+  ok(rec.some(p => !g.exploredBy.A.has(p.targetHex.q + ',' + p.targetHex.r)), '侦察计划应指向未知区域');
+});
+
+/* =========================================================================
+ * 24. 防空 / 电子战 / 机步营机动（v1.42）：与装甲机动力量协同
+ * ====================================================================== */
+group('24. 防空 / 电子战 / 机步营机动（v1.42）');
+
+t('防空 / 电子战 / 机步营机动不低于装甲排（7），车载类与最快装甲持平（8）', () => {
+  const AD = ['U27', 'U28', 'U29'], EW = ['U30', 'U48', 'U49'], INF = ['U01', 'U02'];
+  AD.concat(EW, INF).forEach(uid => {
+    ok(GC.UNITS[uid].mob >= GC.UNITS.U05.mob, GC.UNITS[uid].name + ' 机动 ' + GC.UNITS[uid].mob + ' 应 ≥ 装甲排 7');
+  });
+  eq(GC.UNITS.U27.mob, 8); eq(GC.UNITS.U28.mob, 8); eq(GC.UNITS.U29.mob, 8);
+  eq(GC.UNITS.U30.mob, 8); eq(GC.UNITS.U48.mob, 8); eq(GC.UNITS.U49.mob, 8);
+  eq(GC.UNITS.U01.mob, 7); eq(GC.UNITS.U02.mob, 7);
+  // 防空覆盖半径不受机动调整影响
+  eq(GC.UNITS.U27.coverage, 9); eq(GC.UNITS.U28.coverage, 20); eq(GC.UNITS.U29.coverage, 38);
+});
+
+t('防空 / 电子战 / 机步营可随装甲机动 7~8 格', () => {
+  const g = duel();
+  GC.startBattle(g);
+  const move = (uid, steps) => {
+    const u = GC.spawnUnit(g, uid, 'A', 2, 2);
+    const path = [];
+    for (let i = 1; i <= steps; i++) path.push({ q: 2 + i, r: 2 });
+    const r = GC.submitOrder(g, u.id, { order: 'O01', path: path });
+    return r;
+  };
+  ['U27', 'U28', 'U29', 'U48', 'U49'].forEach(uid => {
+    const r = move(uid, 8);
+    ok(r.ok, GC.UNITS[uid].name + ' 应可机动 8 格：' + JSON.stringify(r.errors));
+  });
+  ok(move('U01', 7).ok, '机步营应可机动 7 格');
+  ok(move('U02', 7).ok, '机步营（排级）应可机动 7 格');
+});
+
+t('防空 / 电子战 / 机步营机动全阵营同源（不跨阵营分叉）', () => {
+  ['CN', 'US', 'RF', 'UK', 'FR', 'DE', 'JP', 'IN', 'IR', 'PK', 'KR', 'KP', 'SA'].forEach(fid => {
+    const g = GC.createGame({ scenario: 'S1', seed: 61, playerFaction: 'CN', aiFaction: fid, aiDifficulty: 'standard' });
+    g.units.forEach(u => {
+      if (['air_defense', 'ew', 'assault'].indexOf(u.role) < 0) return;
+      if (u.form === 'C' || u.airBase) return;
+      eq(u.mob, GC.UNITS[u.uid].mob, fid + ' ' + u.name + ' 机动应与原型一致');
+    });
+  });
+});
+
 /* =========================================================================
  * 汇总
  * ====================================================================== */

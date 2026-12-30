@@ -1590,6 +1590,8 @@ function connect(wsUrl) {
       var pending0 = st.state.pending;
       st.clickHex(foe.q, foe.r);
       var oA = a.orders && a.orders[0], oB = b2.orders && b2.orders[0];
+      // v1.40：补给基地每回合自动投送会回补弹药，干扰「开火扣弹」断言 → 本回合关停本方基地效率
+      GC.aliveUnits(g, 'A').forEach(function(x){ if (x.role === 'logistics') x.tier = 0; });
       var before = { dmg: foe.dmgAcc, alive: foe.alive, ammoA: a.ammo, ammoB: b2.ammo };
       var offN = document.querySelectorAll('.right .order-dock .obtn.off').length;
       var logTxt = (st.state.logAll || []).slice(-4).join('｜');
