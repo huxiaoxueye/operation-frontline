@@ -280,7 +280,7 @@ function connect(wsUrl) {
     ok(dockCheck.ok, '应能选中未下令单位检查指令坞：' + (dockCheck.reason || ''));
     eq(dockCheck.names.length, 3, '普通单位指令坞精简为火力 / 机动 / 防御 3 项，实际 ' + dockCheck.names.join('|'));
     eq(dockCheck.chips.length, 3, '指令坞下方应有 3 个防御半径快捷');
-    ok(dockCheck.groupBtn, '左栏顶部应有「编组」按钮');
+    ok(dockCheck.groupBtn, '左栏顶部应有「组建集群」按钮');
     ok(dockCheck.autoPills >= 1, '左栏应对空闲单位显示「自动」托管标记');
     ok(dockCheck.autoBox, '右栏应说明当前自动托管行为');
     ok(dockCheck.groupBox, '单位面板应提供「新建集群」入口');
@@ -584,12 +584,12 @@ function connect(wsUrl) {
       };
     })()`);
     ok(!rating.missing, '复盘应含战场评价区块');
-    eq(rating.dims, 6, '评价应含六个维度');
-    eq(rating.names, '单位存续,损失比,回合数,弹药效率,目标达成度,情报效率', '六维名称与顺序');
+    eq(rating.dims, 5, '评价应含五个维度（v1.47 移除情报效率）');
+    eq(rating.names, '单位存续,损失比,回合数,弹药效率,目标达成度', '五维名称与顺序');
     ok(['S','A','B','C'].indexOf(rating.grade) >= 0, '评级应为 S/A/B/C：' + rating.grade);
     ok(rating.pipOk, '每维点亮格数应等于分数');
-    ok(rating.total.indexOf('/ 30') >= 0, '应显示总分 / 30：' + rating.total);
-    ok(rating.note.indexOf('近似口径') >= 0, '应标注情报效率为近似口径');
+    ok(rating.total.indexOf('/ 25') >= 0, '应显示总分 / 25：' + rating.total);
+    ok(rating.note.indexOf('情报效率维度已移除') >= 0, '应说明情报效率维度已移除（C5）');
     eq(rating.stats, 4, '原有 4 项统计保持不变');
     await shot('07-战报结算');
 
@@ -616,7 +616,7 @@ function connect(wsUrl) {
       var box = document.querySelector('.modal.report .rating');
       return { has: !!box, dims: box ? box.querySelectorAll('.rating-dim').length : 0 };
     })()`);
-    ok(repRating.has && repRating.dims === 6, '战报应同样包含六维评价');
+    ok(repRating.has && repRating.dims === 5, '战报应同样包含五维评价');
     await shot('08-战报');
 
     /* ---------------------------------------------------- 8. 无脚本错误 */
@@ -1442,7 +1442,7 @@ function connect(wsUrl) {
     /* ---------------------------------------------------- 21. 集群修复与操作简化（v1.33） */
     group("21. 集群修复与操作简化（v1.33）");
 
-    // 21.1 编组模式 → 组建集群 → 集群面板
+    // 21.1 集群组建模式 → 组建集群 → 集群面板
     const grpSetup = await evaluate(`(function(){
       var st = window.__GAME__, GC = window.GameCore;
       st.newGame({scenario:'S1', seed:20261220, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
@@ -1470,7 +1470,8 @@ function connect(wsUrl) {
     const groupModeCheck = await evaluate(`(function(){
       var st = window.__GAME__;
       var gbtn = document.querySelector('.left .left-head .group-btn');
-      if (!gbtn) return { ok:false, reason:'无编组按钮' };
+      if (!gbtn) return { ok:false, reason:'无组建集群按钮' };
+      var btnLabel = gbtn.textContent.trim();
       gbtn.click();
       var mode1 = st.state.groupMode;
       var bar = document.querySelector('.left .cluster-bar');
@@ -1491,26 +1492,29 @@ function connect(wsUrl) {
       var grouped = document.querySelectorAll('.left .unit-row.grouped').length;
       var flags = document.querySelectorAll('.left .cl-flag').length;
       var cRow = document.querySelector('.left .unit-row.cluster');
-      return { ok:true, mode1:mode1, bar:!!bar, barTxt:barTxt, msel:msel,
+      return { ok:true, btnLabel:btnLabel, mode1:mode1, bar:!!bar, barTxt:barTxt, msel:msel,
                clusters: cls.length, size: cl ? cl.unitIds.length : 0, sel: st.state.selected, cid: cl ? cl.id : null,
                rightTxt: rightTxt, grouped: grouped, flags: flags, cRow: !!cRow,
                modeAfter: st.state.groupMode, multiAfter: st.state.multiSel.length };
     })()`);
-    ok(groupModeCheck.ok, '编组模式与组建流程应可用：' + (groupModeCheck.reason || ''));
-    eq(groupModeCheck.mode1, true, '点击「编组」应进入编组模式');
-    ok(groupModeCheck.bar && groupModeCheck.barTxt.indexOf('编组模式') >= 0, '编组模式应显示提示栏');
-    eq(groupModeCheck.msel.length, 2, '编组模式下点击单位行即可多选（无需按住 Ctrl）');
+    ok(groupModeCheck.ok, '集群组建模式与流程应可用：' + (groupModeCheck.reason || ''));
+    eq(groupModeCheck.btnLabel, '组建集群', '左栏按钮应称「组建集群」');
+    eq(groupModeCheck.mode1, true, '点击「组建集群」应进入组建模式');
+    ok(groupModeCheck.bar && groupModeCheck.barTxt.indexOf('组建集群') >= 0, '组建模式应显示提示栏');
+    ok(groupModeCheck.barTxt.indexOf('编组') < 0, '提示栏不应再用「编组」');
+    eq(groupModeCheck.msel.length, 2, '组建模式下点击单位行即可多选（无需按住 Ctrl）');
     eq(groupModeCheck.clusters, 1, '应生成 1 个集群');
     eq(groupModeCheck.size, 2, '集群应有 2 个成员');
-    eq(groupModeCheck.modeAfter, false, '组建后应退出编组模式');
+    eq(groupModeCheck.modeAfter, false, '组建后应退出组建模式');
     eq(groupModeCheck.multiAfter, 0, '组建后多选集合应清空');
     ok(groupModeCheck.rightTxt.indexOf('作战集群') >= 0, '右栏应自动打开集群面板');
+    ok(groupModeCheck.rightTxt.indexOf('联合作战编队') < 0, '右栏不应再出现「联合作战编队」');
     ok(groupModeCheck.rightTxt.indexOf('已集结') >= 0, '同格集群应显示已集结');
     ok(groupModeCheck.rightTxt.indexOf('集群防御') >= 0, '集群面板应提供一键集群防御');
     eq(groupModeCheck.grouped, 2, '左栏应标记集群成员归属');
     eq(groupModeCheck.flags, 2, '左栏成员行应显示「集」徽标');
     ok(groupModeCheck.cRow, '左栏应列出作战集群');
-    await shot('21-编组与集群面板');
+    await shot('21-集群组建与集群面板');
 
     // 21.2 集群防御：半径快捷一键下达（整队 1 CP，结算生效）
     const clusterDefUi = await evaluate(`(function(){
@@ -1926,7 +1930,7 @@ function connect(wsUrl) {
     ok(polish.badRows === 0, '左栏单位行状态条不溢出且名称可截断：bad=' + polish.badRows);
     ok(polish.undoBtn && polish.undoDisabled0 === false, '顶栏应提供可用的「重来本回合」按钮');
     ok(polish.hintOpen1 === true && polish.hintTips >= 10 && polish.hintOpen2 === false, '点击「作战目标」可展开 / 收起完整提示：' + polish.hintTips);
-    ok(polish.lgItems === 13 && polish.lgSyms === 5 && polish.lgGrid2 === false, '图例可展开（13 地形 + 5 符号）并可再次收起：' + polish.lgItems + '/' + polish.lgSyms);
+    ok(polish.lgItems === 13 && polish.lgSyms === 6 && polish.lgGrid2 === false, '图例可展开（13 地形 + 6 符号，含 v1.46 地形防御晕染说明）并可再次收起：' + polish.lgItems + '/' + polish.lgSyms);
     await shot('34-界面优化-初始');
     const polish2 = await evaluate(`(function(){
       var st = window.__GAME__, GC = window.GameCore;
@@ -2021,6 +2025,367 @@ function connect(wsUrl) {
     ok(['S1','S2','S3','S4','S5','S6','S7','S8','S9','S10','S11','S12','S13','S14','S15','S16','S17','S18'].indexOf(filt.scen) >= 0, '随机抽到的战场应在候选集内：' + filt.scen);
     await shot('36-命题筛选与随机战场');
     eq(consoleErrors.length, 0, '命题筛选与随机战场流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
+    /* ---------------------------------------------------- 18. P0 玩法审查修复（v1.44） */
+    group("16. P0 玩法审查修复（v1.44）");
+    const p0Panel = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed: 20261231, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.clearUnits(g); g.units = [];
+      var arty = GC.spawnUnit(g, 'U08', 'A', 10, 10);      // 曲射火炮：direct 0 / indirect 14
+      var tank = GC.spawnUnit(g, 'U05', 'A', 6, 10);
+      var foe = GC.spawnUnit(g, 'U01', 'B', 14, 10);
+      GC.startBattle(g);
+      GC.setIntel(g, 'A', foe.id, 2);
+      st.selectUnit(arty.id);
+      var rows = document.querySelectorAll('.right .unit-row.foe');
+      var row = rows.length ? rows[0] : null;
+      var dv = row ? (row.querySelector('.dv') || {}).textContent || '' : '';
+      var br = row ? (row.querySelector('.dv-break') || {}).textContent || '' : '';
+      var ovArty = st.overlayDebug();
+      st.selectUnit(tank.id);
+      var ovTank = st.overlayDebug();
+      return { artyId: arty.id, tankId: tank.id, foeId: foe.id, rows: rows.length, dv: dv, br: br, ovArty: ovArty, ovTank: ovTank };
+    })()`);
+    eq(p0Panel.rows, 1, '右栏应列出 L2 可见敌方单位');
+    ok(p0Panel.dv.indexOf('曲射命中') >= 0 && p0Panel.dv.indexOf('伤害') >= 0, '炮兵右栏应显示曲射命中与伤害（不再提示超出直瞄条件）：' + p0Panel.dv);
+    ok(p0Panel.dv.indexOf('超出直瞄条件') < 0, '炮兵不应再显示「超出直瞄条件」');
+    ok(p0Panel.dv.indexOf('预计') >= 0, '命中行应给出战斗预测（预计降档 / 击毁）：' + p0Panel.dv);
+    ok(p0Panel.br.indexOf('命中分解') >= 0 && p0Panel.br.indexOf('→') >= 0, '右栏应展示完整命中分解：' + p0Panel.br);
+    ok(p0Panel.ovArty && p0Panel.ovArty.indirect > 0, '选中炮兵应绘制曲射射程圈：' + JSON.stringify(p0Panel.ovArty));
+    ok(p0Panel.ovArty && p0Panel.ovArty.reachable > 0, '选中炮兵应显示移动可达预览：' + JSON.stringify(p0Panel.ovArty));
+    ok(p0Panel.ovTank && p0Panel.ovTank.direct > 0 && p0Panel.ovTank.indirect > 0, '选中坦克应同时绘制直瞄 / 曲射射程圈：' + JSON.stringify(p0Panel.ovTank));
+    ok(p0Panel.ovTank && p0Panel.ovTank.reachable > 0 && p0Panel.ovTank.mode === 'ground', '选中坦克应显示地面移动可达预览：' + JSON.stringify(p0Panel.ovTank));
+    await shot('37-P0命中分解与射程可达预览');
+
+    // L2 最后已知位置：点击旧位置图标仍可下令，结算按旧位置落空
+    const p0L2 = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed: 20261232, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.clearUnits(g); g.units = [];
+      GC.setTerrain(g, 7, 9, 'T01'); GC.setTerrain(g, 7, 10, 'T01'); GC.setTerrain(g, 7, 11, 'T01');
+      var tank = GC.spawnUnit(g, 'U05', 'A', 6, 10);
+      var foe = GC.spawnUnit(g, 'U01', 'B', 8, 10);
+      GC.startBattle(g);
+      GC.setIntel(g, 'A', foe.id, 2);          // 最后已知 (8,10)
+      foe.q = 20; foe.r = 10;                  // 真实位置已远离
+      st.selectUnit(tank.id);
+      st.pickOrder('O03');
+      st.clickHex(8, 10);                      // 点击最后已知位置图标
+      var ord = tank.orders && tank.orders.length ? tank.orders[tank.orders.length - 1] : null;
+      var rows = document.querySelectorAll('.right .unit-row.foe');
+      var rowTxt = rows.length ? rows[0].textContent : '';
+      var hp0 = foe.dmgAcc;
+      st.endTurn();
+      st.skipFx();
+      var ev = (st.state.events || []).filter(function(e){ return e.type === 'fire' && e.target === foe.id; })[0] || null;
+      return { ordered: ord ? ord.order : null, targetId: ord ? ord.targetId : null, foeId: foe.id,
+               rowTxt: rowTxt, stale: ev ? !!ev.stale : false, to: ev ? ev.to : null, dmg: foe.dmgAcc - hp0 };
+    })()`);
+    eq(p0L2.ordered, 'O03', '点击 L2 最后已知位置图标应能下达火力打击');
+    eq(p0L2.targetId, p0L2.foeId, '打击目标应指向该敌方单位');
+    ok(p0L2.rowTxt.indexOf('最后已知') >= 0, '右栏应标明 L2 位置为最后已知：' + p0L2.rowTxt);
+    ok(p0L2.stale, 'L2 目标已移动时结算应判情报过时落空');
+    ok(p0L2.to && p0L2.to.q === 8 && p0L2.to.r === 10, '落空弹着点应为最后已知位置 (8,10)：' + JSON.stringify(p0L2.to));
+    eq(p0L2.dmg, 0, '落空不应造成伤害');
+
+    // 回放控制：暂停 / 慢放 / 逐事件步进 / 跳过
+    const rp0 = await evaluate(`(function(){
+      var st = window.__GAME__;
+      var n = st.playFx([
+        { type:'fire', side:'A', kind:'direct', hit:true, from:{q:5,r:5}, to:{q:8,r:6} },
+        { type:'node_fire', side:'A', from:{q:4,r:4}, targetHex:{q:14,r:7}, weapon:'he', nodeUid:'U24' },
+        { type:'fire', side:'A', kind:'indirect', hit:true, from:{q:5,r:5}, to:{q:12,r:9} }
+      ]);
+      var box = document.querySelector('.hud-box.fx-cue');
+      var btns = box ? Array.prototype.map.call(box.querySelectorAll('button'), function(b){ return b.textContent.trim(); }) : [];
+      var pauseBtn = box ? box.querySelector('.fx-pause') : null;
+      if (pauseBtn) pauseBtn.click();
+      var dbg = st.fxDebug();
+      return { n: n, btns: btns, paused: dbg.paused, elapsed: dbg.elapsed, total: dbg.total };
+    })()`);
+    ok(rp0.n >= 3, '应播放回放动作，实际 ' + rp0.n);
+    ok(rp0.btns.length >= 5, '回放控制条应包含暂停 / 倍速 / 上一事件 / 下一事件 / 跳过：' + rp0.btns.join('|'));
+    ok(rp0.btns.join('|').indexOf('暂停') >= 0 && rp0.btns.join('|').indexOf('上一事件') >= 0 && rp0.btns.join('|').indexOf('下一事件') >= 0, '控制条按钮文案应完整：' + rp0.btns.join('|'));
+    ok(rp0.paused, '点击暂停后回放应暂停');
+    await sleep(350);
+    const rpPaused = await evaluate(`(function(){ var d = window.__GAME__.fxDebug(); return { elapsed: d.elapsed, paused: d.paused }; })()`);
+    ok(rpPaused.paused && Math.abs(rpPaused.elapsed - rp0.elapsed) <= 5, '暂停期间回放时钟应停止：' + rp0.elapsed + ' → ' + rpPaused.elapsed);
+    const rpStep = await evaluate(`(function(){
+      var st = window.__GAME__;
+      var box = document.querySelector('.hud-box.fx-cue');
+      box.querySelector('.fx-speed').click();
+      var sp1 = st.fxDebug().speed;
+      box.querySelector('.fx-next').click();
+      var dNext = st.fxDebug();
+      box.querySelector('.fx-prev').click();
+      var dPrev = st.fxDebug();
+      box.querySelector('.fx-speed').click();
+      var sp2 = st.fxDebug().speed;
+      box.querySelector('.fx-speed').click();
+      var sp3 = st.fxDebug().speed;
+      // 恢复播放（0.5×）检查慢放时钟推进
+      box.querySelector('.fx-speed').click();     // 0.5×
+      box.querySelector('.fx-pause').click();     // 继续
+      return { sp1: sp1, sp2: sp2, sp3: sp3, tNext: dNext.elapsed, tPrev: dPrev.elapsed,
+               pausedAfterStep: dNext.paused, pausedPrev: dPrev.paused, resumedPaused: st.fxDebug().paused,
+               speed: st.fxDebug().speed };
+    })()`);
+    eq(rpStep.sp1, 0.5, '倍速按钮应切到 0.5× 慢放');
+    eq(rpStep.sp2, 2, '倍速按钮应循环到 2×');
+    eq(rpStep.sp3, 1, '倍速按钮应循环回 1×');
+    ok(rpStep.pausedAfterStep && rpStep.pausedPrev, '逐事件步进应保持暂停');
+    ok(rpStep.tNext > rp0.elapsed && rpStep.tPrev < rpStep.tNext, '下一事件应前进、上一事件应回退：' + rpStep.tPrev + ' / ' + rpStep.tNext);
+    ok(!rpStep.resumedPaused && rpStep.speed === 0.5, '继续播放后应恢复 0.5× 慢放');
+    const rpSlow = await evaluate(`(async function(){
+      var st = window.__GAME__;
+      var t0 = st.fxDebug().elapsed;
+      await new Promise(function(r){ setTimeout(r, 500); });
+      var d = st.fxDebug();
+      return { delta: d.elapsed - t0, paused: d.paused, speed: d.speed };
+    })()`);
+    ok(rpSlow.delta > 60, '恢复后回放时钟应继续推进，500ms 内推进 ' + rpSlow.delta + 'ms');
+    ok(rpSlow.delta < 430, '0.5× 慢放推进应明显慢于真实时间：' + rpSlow.delta + 'ms / 500ms');
+    const rpSkip = await evaluate(`(function(){
+      var st = window.__GAME__;
+      var box = document.querySelector('.hud-box.fx-cue');
+      if (box) box.querySelector('.fx-skip').click();
+      return { fx: st.state.fx, cue: !!document.querySelector('.hud-box.fx-cue') };
+    })()`);
+    eq(rpSkip.fx, 0, '点击跳过后应清空回放时间轴');
+    ok(!rpSkip.cue, '跳过后控制条应消失');
+    await shot('38-P0回放控制与L2语义');
+    eq(consoleErrors.length, 0, 'P0 玩法审查修复流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
+    /* ---------------------------------------------------- 19. 信息层级 / 托管透明 / 掩体上图（v1.46 · B4/B8/B9/D-3） */
+    group("17. 信息层级 · 托管透明 · 掩体上图（v1.46）");
+    const v146 = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed: 20261233, playerFaction:'CN', aiFaction:'RF', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.clearUnits(g); g.units = [];
+      GC.spawnUnit(g, 'U14', 'A', 4, 4);                 // 指挥所
+      GC.spawnUnit(g, 'U15', 'A', 5, 5);                 // 补给基地 → 触发紧急补给（1 CP）
+      var tank = GC.spawnUnit(g, 'U05', 'A', 6, 6);      // 缺弹友军（靠近基地，保证走陆运投送）
+      tank.ammo = 40;
+      var arty = GC.spawnUnit(g, 'U08', 'A', 10, 10);
+      var foe = GC.spawnUnit(g, 'U01', 'B', 14, 10);
+      GC.startBattle(g);
+      g.map.cells.forEach(function(c){ g.explored.add(c.q + ',' + c.r); });   // 便于检查地形防御角标
+      arty.deployLeft = 0;
+      GC.setIntel(g, 'A', foe.id, 2);
+      var plan = GC.autoPlan(g, 'A');
+      st.selectUnit(arty.id);
+      var right = document.querySelector('.right');
+      var card = right.querySelector('.decision-card');
+      var planBox = right.querySelector('.plan-box');
+      var collapsedDetail = null, secs = right.querySelectorAll('.sec');
+      for (var i=0;i<secs.length;i++){
+        if (secs[i].classList.contains('collapsed') && secs[i].textContent.indexOf('单位详情')>=0) collapsedDetail = secs[i];
+      }
+      var foeWrap = right.querySelector('.foe-targets');
+      var strip = right.querySelector('.auto-strip');
+      var row = right.querySelector('.unit-row.foe');
+      var dv = row ? (row.querySelector('.dv')||{}).textContent || '' : '';
+      var pos = (window.Node && Node.DOCUMENT_POSITION_FOLLOWING) || 4;
+      var orderOk = !!(card && foeWrap && collapsedDetail &&
+        (card.compareDocumentPosition(collapsedDetail) & pos) && (foeWrap.compareDocumentPosition(collapsedDetail) & pos));
+      var opt = GC.fireOption(g, arty, GC.intelTargetPos(g,'A',foe));
+      var calc = GC.computeShot(g, arty, GC.intelTargetView(g,'A',foe), opt.kind);
+      var errs = GC.validateOrder(g, arty, {order:'O03', targetId: foe.id, mode: opt.kind});
+      var m = dv.match(/命中\\s*([0-9.]+)\\s*·\\s*伤害\\s*([0-9.]+)/);
+      // 首屏判定：滚动区未滚动时，决策卡与敌方列表必须落在可视区域内
+      var sc = document.querySelector('.right-scroll');
+      var scRect = sc ? sc.getBoundingClientRect() : { bottom: 0 };
+      var inView = function(n){ return !!(n && n.getBoundingClientRect().top + 6 < scRect.bottom); };
+      return { planCp: plan.cpTotal, planRows: right.querySelectorAll('.plan-row').length,
+               planTxt: planBox ? planBox.textContent : '', cardTxt: card ? card.textContent : '',
+               stripTxt: strip ? strip.textContent : '', stripInView: inView(strip),
+               orderOk: orderOk, hasCard: !!card, collapsed: !!collapsedDetail, dv: dv,
+               cardInView: inView(card), foeInView: inView(foeWrap),
+               foeTop: foeWrap ? Math.round(foeWrap.getBoundingClientRect().top) : null,
+               scBottom: Math.round(scRect.bottom), cardTop: card ? Math.round(card.getBoundingClientRect().top) : null,
+               uiH: m ? parseFloat(m[1]) : null, uiED: m ? parseFloat(m[2]) : null,
+               engH: calc.H, engED: calc.ED, kind: opt.kind, errs: errs.length };
+    })()`);
+    ok(v146.hasCard, '选中单位首屏应有决策卡');
+    ok(v146.cardInView, '决策卡必须落在首屏（无需滚动）：卡顶 ' + v146.cardTop + ' / 滚动区底 ' + v146.scBottom);
+    ok(v146.foeInView, '可见敌方列表必须落在首屏（无需滚动）：敌方列表顶 ' + v146.foeTop + ' / 滚动区底 ' + v146.scBottom);
+    ok(v146.cardTxt.indexOf('最佳目标') >= 0 && v146.cardTxt.indexOf('掩体') >= 0, '决策卡应给出最佳目标与所栖地形防御：' + v146.cardTxt.slice(0, 80));
+    ok(v146.collapsed, '单位属性细表应默认折叠（首屏留给决策信息）');
+    ok(v146.orderOk, '决策卡与可见敌方列表必须排在属性细表之前');
+    ok(v146.planRows >= 1 && v146.planTxt.indexOf('耗 CP ' + v146.planCp) >= 0, '右栏应列出托管预案与 CP 账单：' + v146.planTxt.slice(0, 80));
+    ok(v146.stripTxt.indexOf('托管预算') >= 0 && v146.stripTxt.indexOf(v146.planCp + ' CP') >= 0, '首屏应常驻托管预算：' + v146.stripTxt);
+    ok(v146.stripInView, '托管预算必须落在首屏（无需滚动）');
+    ok(v146.dv.indexOf('曲射命中') >= 0, '炮兵敌行应显示曲射预览：' + v146.dv);
+    eq(v146.kind, 'indirect', 'UI 预览射击方式应与引擎 fireOption 一致（曲射）');
+    eq(v146.errs, 0, 'UI 预览可打时引擎 validateOrder 必须放行');
+    ok(v146.uiH !== null && Math.abs(v146.uiH - v146.engH) < 0.011, 'UI 曲射预览命中值应与引擎 computeShot 一致：UI ' + v146.uiH + ' / 引擎 ' + v146.engH);
+    ok(v146.uiED !== null && Math.abs(v146.uiED - v146.engED) < 0.02, 'UI 曲射预览伤害值应与引擎一致：UI ' + v146.uiED + ' / 引擎 ' + v146.engED);
+
+    // B4：地形防御上图开关 + 图例说明
+    const coverUi = await evaluate(`(function(){
+      var st = window.__GAME__;
+      var btns = document.querySelectorAll('.maptools button');
+      var coverBtn = null;
+      for (var i=0;i<btns.length;i++){ if (btns[i].textContent.trim()==='掩体') coverBtn = btns[i]; }
+      if (!coverBtn) return { ok:false };
+      var before = st.overlayDebug().cover;
+      coverBtn.click();
+      var off = st.overlayDebug().cover, offCls = coverBtn.classList.contains('on');
+      coverBtn.click();
+      var back = st.overlayDebug().cover, backCls = coverBtn.classList.contains('on');
+      var tgl = document.querySelector('.legend-toggle');
+      if (tgl) tgl.click();
+      var lg = document.querySelector('.legend').textContent;
+      var close = document.querySelector('.lg-close');
+      if (close) close.click();
+      return { ok:true, before:before, off:off, back:back, offCls:offCls, backCls:backCls, lg:lg };
+    })()`);
+    ok(coverUi.ok, '工具条应有「掩体」开关');
+    ok(coverUi.before.on && coverUi.before.marked > 0, '地形掩体晕染应默认上图，实际标出 ' + (coverUi.before && coverUi.before.marked));
+    ok(!coverUi.off.on && coverUi.off.marked === 0 && !coverUi.offCls, '关闭后应清除地形掩体晕染');
+    ok(coverUi.back.on && coverUi.back.marked > 0 && coverUi.backCls, '再次开启应恢复掩体晕染');
+    ok(coverUi.lg.indexOf('地形防御加成') >= 0 && coverUi.lg.indexOf('晕染') >= 0, '图例应说明晕染/斜纹为地形防御加成：' + coverUi.lg.slice(0, 120));
+    await shot('39-v146信息层级与托管与掩体');
+
+    // B8 事后账单：结束回合后战报日志应交代托管 CP 与前出
+    const v146log = await evaluate(`(function(){
+      var st = window.__GAME__;
+      st.endTurn();
+      st.skipFx();
+      var all = (st.state.logAll || []).join(' | ');
+      return { hasAuto: all.indexOf('自动托管：') >= 0, txt: all.slice(0, 160) };
+    })()`);
+    ok(v146log.hasAuto, '回合结算后战报应给出自动托管账单（CP 花在哪 / 谁前出）：' + v146log.txt);
+    eq(consoleErrors.length, 0, 'v1.46 信息层级与托管流程不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
+    // v1.47 · B10 术语统一 / C4+A12 崩溃闭环与逆境反击的状态提示
+    group("18. 崩溃闭环 · 逆境反击 · 术语统一（v1.47）");
+    const v147crash = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed:20261247, playerFaction:'RF', aiFaction:'US', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.clearUnits(g); g.units = [];
+      GC.spawnUnit(g, 'U14', 'A', 3, 3);
+      GC.spawnUnit(g, 'U15', 'A', 4, 4);
+      var rf = GC.spawnUnit(g, 'U01', 'A', 12, 10);
+      [[0,1],[1,0],[-1,0]].forEach(function(d){ GC.spawnUnit(g, 'U15', 'B', 12 + d[0], 10 + d[1]); });
+      GC.startBattle(g);
+      rf.morale = 30; rf.supplyOk = false; rf.chainOk = false; rf.collapseTurns = 1;
+      st.selectUnit(rf.id);
+      var right = document.querySelector('.right');
+      var card = right.querySelector('.decision-card');
+      var col = GC.collapseRiskOf(g, rf);
+      return { risk: col.risk, triple: col.triple, factors: col.factors.map(function(f){ return f.name; }),
+               cardTxt: card ? card.textContent : '', rightTxt: right.textContent };
+    })()`);
+    ok(v147crash.triple, '三条件成立应判定崩溃边缘：' + v147crash.factors.join('+'));
+    eq(v147crash.risk, 100, '崩溃风险应为 100');
+    ok(v147crash.cardTxt.indexOf('崩溃边缘') >= 0, '决策卡首屏应写「崩溃边缘」：' + v147crash.cardTxt.slice(0, 100));
+    ok(v147crash.cardTxt.indexOf('被 3 倍围困') >= 0, '决策卡应列出触发条件');
+    ok(v147crash.rightTxt.indexOf('崩溃风险') >= 0, '属性区应给出崩溃风险');
+    // 像素探针：「崩」角标在崩溃边缘时画出、解除后消失
+    const v147crashPx = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore, g = st.game;
+      var rf = null;
+      for (var i=0;i<g.units.length;i++){ if (g.units[i].side==='A' && g.units[i].uid==='U01') { rf = g.units[i]; break; } }
+      if (!rf) return { ok:false, reason:'无大毛单位' };
+      rf.supplyOk = true; st.selectUnit(rf.id);              // 解除断供 → 非崩溃边缘
+      var dbg = st.fxDebug(), s = dbg.hexSize;
+      var p = GC.hexToPixel(rf, s);
+      var cv = document.querySelector('canvas.map'), ctx = cv.getContext('2d');
+      var bx = Math.round(dbg.originX + p.x - s * 0.58), by = Math.round(dbg.originY + p.y - s * 0.58);
+      var box = function(){ return ctx.getImageData(Math.max(0,bx-9), Math.max(0,by-9), 18, 18).data; };
+      var a = box();
+      rf.supplyOk = false; st.selectUnit(rf.id);
+      var b = box();
+      var diff = 0;
+      for (var k=0;k<a.length;k+=4){ if (Math.abs(a[k]-b[k]) + Math.abs(a[k+1]-b[k+1]) + Math.abs(a[k+2]-b[k+2]) > 60) diff++; }
+      return { ok:true, diff: diff };
+    })()`);
+    ok(v147crashPx.ok, '应能给崩溃边缘单位做像素探针：' + (v147crashPx.reason || ''));
+    ok(v147crashPx.diff > 10, '崩溃边缘单位应画出「崩」角标（像素变化 ' + v147crashPx.diff + '）');
+
+    const v147stand = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore;
+      st.newGame({scenario:'S1', seed:20261248, playerFaction:'CN', aiFaction:'US', aiDifficulty:'standard'});
+      var b = document.querySelector('.modal.deploy .modal-foot .primary'); if (b) b.click();
+      var g = st.game;
+      GC.clearUnits(g); g.units = [];
+      var cn = GC.spawnUnit(g, 'U40', 'A', 10, 10);
+      var foe = GC.spawnUnit(g, 'U05', 'B', 11, 11);
+      [[0,1],[1,0],[-1,0]].forEach(function(d){ if (d[0]===0 && d[1]===1) return; GC.spawnUnit(g, 'U15', 'B', 10 + d[0], 10 + d[1]); });
+      GC.startBattle(g);
+      GC.setIntel(g, 'A', foe.id, 3);
+      cn.morale = 30; cn.lastStand = true; cn.supplyOk = false;
+      st.selectUnit(cn.id);
+      var right = document.querySelector('.right');
+      var card = right.querySelector('.decision-card');
+      var row = null, rows = right.querySelectorAll('.unit-row.foe');
+      for (var i=0;i<rows.length;i++){ if (rows[i].textContent.indexOf(foe.name) >= 0) row = rows[i]; }
+      var brk = row ? row.querySelector('.dv-break') : null;
+      return { cardTxt: card ? card.textContent : '', rightTxt: right.textContent,
+               dv: row ? ((row.querySelector('.dv')||{}).textContent || '') : '',
+               brk: brk ? brk.textContent : '',
+               col: GC.collapseRiskOf(g, cn) };
+    })()`);
+    ok(v147stand.col && v147stand.col.lastStand, '逆境反击状态应被 collapseRiskOf 识别');
+    ok(v147stand.rightTxt.indexOf('逆境反击') >= 0, '属性区应写明「逆境反击」及其数值');
+    ok(v147stand.cardTxt.indexOf('逆境反击') >= 0, '决策卡首屏应提示逆境反击：' + v147stand.cardTxt.slice(0, 100));
+    ok(v147stand.brk.indexOf('逆境') >= 0, '命中分解应显示「逆境」项：' + v147stand.brk);
+    // 像素探针：单元格左上角的「逆」角标必须真的画上去（切换 lastStand 前后对比）
+    const v147standPx = await evaluate(`(function(){
+      var st = window.__GAME__, GC = window.GameCore, g = st.game;
+      var cn = null;
+      for (var i=0;i<g.units.length;i++){ if (g.units[i].side==='A' && g.units[i].uid==='U40') { cn = g.units[i]; break; } }
+      if (!cn) return { ok:false, reason:'无种花家单位' };
+      cn.lastStand = false; st.selectUnit(cn.id);
+      var dbg = st.fxDebug(), s = dbg.hexSize;
+      var p = GC.hexToPixel(cn, s);
+      var cv = document.querySelector('canvas.map'), ctx = cv.getContext('2d');
+      var bx = Math.round(dbg.originX + p.x - s * 0.58), by = Math.round(dbg.originY + p.y - s * 0.58);
+      var box = function(){ return ctx.getImageData(Math.max(0,bx-9), Math.max(0,by-9), 18, 18).data; };
+      var a = box();
+      cn.lastStand = true; st.selectUnit(cn.id);
+      var b = box();
+      var diff = 0;
+      for (var k=0;k<a.length;k+=4){ if (Math.abs(a[k]-b[k]) + Math.abs(a[k+1]-b[k+1]) + Math.abs(a[k+2]-b[k+2]) > 60) diff++; }
+      return { ok:true, diff: diff, s: s };
+    })()`);
+    ok(v147standPx.ok, '应能给逆境部队做像素探针：' + (v147standPx.reason || ''));
+    ok(v147standPx.diff > 10, '地图该格左上角应画出「逆」角标（像素变化 ' + v147standPx.diff + '）');
+    await evaluate(`(function(){
+      var btns = document.querySelectorAll('.maptools button');
+      for (var i=0;i<btns.length;i++){ if (btns[i].textContent.trim()==='细节') { btns[i].click(); return true; } }
+      return false;
+    })()`);
+    await sleep(200);
+    await shot('40-v147崩溃与逆境状态');
+
+    const v147terms = await evaluate(`(function(){
+      var st = window.__GAME__;
+      st.selectUnit(null);                       // 回到首页面板（帮助 / 术语所在）
+      var right = document.querySelector('.right');
+      var txt = right.textContent;
+      var sec = null, secs = right.querySelectorAll('.sec');
+      for (var i=0;i<secs.length;i++){ if (secs[i].textContent.indexOf('术语（与《09》术语表一致）') >= 0) sec = secs[i]; }
+      return { page: document.body.textContent, hasSec: !!sec, secTxt: sec ? sec.textContent : '', rightTxt: txt };
+    })()`);
+    ok(v147terms.hasSec, '右栏应有「术语（与《09》术语表一致）」分区');
+    ['作战集群', '火力节点', '炮火压制', '电子压制', '电子战覆盖区'].forEach(function(w){
+      ok(v147terms.secTxt.indexOf(w) >= 0, '术语分区应解释「' + w + '」');
+    });
+    ['联合作战编队', '电磁压制', '压制区', '编组'].forEach(function(w){
+      ok(v147terms.page.indexOf(w) < 0, '页面不应再出现停用词「' + w + '」');
+    });
+    eq(consoleErrors.length, 0, 'v1.47 状态提示与术语渲染不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
 
     console.log('\n' + '═'.repeat(56));
     console.log('通过 ' + pass + ' / ' + (pass + fail) + (fail ? '   失败 ' + fail : '   全部通过'));

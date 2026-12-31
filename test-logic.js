@@ -242,7 +242,7 @@ t('地形遮蔽降低期望伤害（城区 < 平原）', () => {
   ok(urban < plain, '城区伤害应更低：' + urban + ' vs ' + plain);
 });
 
-t('目标防御姿态提高抗伤（stanceMult 1.30 作用于 TA）', () => {
+t('目标防御姿态提高抗伤（防御力 ×1.25 且 stanceMult 1.30 作用于 TA）', () => {
   const g = duel();
   const a = GC.spawnUnit(g, 'U05', 'A', 5, 5);
   const b = GC.spawnUnit(g, 'U01', 'B', 9, 5);
@@ -251,11 +251,11 @@ t('目标防御姿态提高抗伤（stanceMult 1.30 作用于 TA）', () => {
   b.stance = 'defend';
   const def = GC.computeShot(g, a, b, 'direct').ED;
   ok(def < still, '防御姿态应降低伤害');
-  // ED = ATK_eff*W*(1 - TA/(TA+400))，防御姿态使 TA ×1.30
+  // v1.43：防御姿态防御力 ×1.25，再叠加 stanceMult 1.30
   const atkEff = a.atk * GC.K.STR_FACTOR[a.tier] * (0.75 + (a.morale / 100) * 0.5);
   const w = GC.wMultFor('direct', a.proto.weapon);
   const taStill = b.def * 1.00;
-  const taDef = b.def * 1.30;
+  const taDef = b.def * GC.K.DEFEND_DEF_MUL * 1.30;
   const expected = atkEff * w * (1 - taDef / (taDef + 400));
   near(def, expected, 0.2, '防御姿态期望伤害');
   near(still, atkEff * w * (1 - taStill / (taStill + 400)), 0.2, '静止期望伤害');
@@ -316,7 +316,8 @@ t('指挥链自动覆盖全域：远离 HQ 的单位仍在链内（v1.27 口径�
   tank.morale = 70;
   GC.endCommandPhase(g);
   eq(tank.chainOk, true, '指挥链自动覆盖全域，远端单位仍在链内');
-  ok(tank.morale >= 70, '链内不应因脱链扣士气，实际 ' + tank.morale);
+  // v1.45：无补给基地时断供惩罚加重（−6 士气，+3 自然回复），但不应出现脱链的 −12
+  ok(tank.morale >= 70 - 3, '链内不应因脱链扣士气，实际 ' + tank.morale);
 });
 
 t('指挥所移动当回合指挥链中断：脱链扣 12 士气（通信卫星覆盖区外）', () => {
@@ -418,7 +419,8 @@ t('单位与指挥部失联 → 无法获得补给', () => {
   u.ammo = 80;
   GC.startBattle(g);
   const res = GC.endCommandPhase(g);
-  eq(u.ammo, 80, '失联单位不应获得补给，实际 ' + u.ammo);
+  // v1.45：断供惩罚加重——无法补给且每回合流失弹药 K.SUPPLY.cut.ammoDecay
+  eq(u.ammo, 80 - GC.K.SUPPLY.cut.ammoDecay, '失联单位不应获得补给且应流失弹药，实际 ' + u.ammo);
   ok(u.supplyOk === false, 'supplyOk 应为 false');
   ok(res.events.some(e => e.type === 'supply_cut' && e.unit === u.id), '应出现断供通报');
 });
@@ -900,6 +902,7 @@ t('打后撤：同回合开火并转移；旧坐标打击判 NO_OP(target_moved)
   const g2 = duel();
   const node2 = GC.spawnUnit(g2, 'U24', 'A', 5, 5);      // id 更小 → 结算时先执行其 O12
   const shooter = GC.spawnUnit(g2, 'U07', 'B', 7, 5);
+  GC.setIntel(g2, 'B', node2.id, 2);                     // v1.44：开火需 L2 情报（位置 5,5 为最后已知）
   const r2 = GC.submitOrder(g2, shooter.id, { order: 'O03', targetId: node2.id, mode: 'direct' });
   ok(r2.ok, '敌方对节点的开火应可下达：' + JSON.stringify(r2.errors));
   node2.q = 8; node2.r = 5;                              // 模拟节点已转移
@@ -1100,12 +1103,12 @@ t('覆盖半径按作战圈层派生：全域 / 己方防空圈内 / 己方侦�
   GC.startBattle(s2.g);
   const f2 = GC.formationsOf(s2.g, 'A', s2.baseA.id)[0];
   eq(f2.zone, 'ownRecon', 'IN 空军仅在己方侦察圈内活动');
-  ok(f2.radius <= 14 && f2.radius >= 8, 'IN 空军覆盖半径应较小，实际 ' + f2.radius);
+  ok(f2.radius <= 45 && f2.radius >= 25, 'IN 空军作战半径按现实校准后应明显增大，实际 ' + f2.radius);
   r = GC.submitOrder(s2.g, s2.baseA.id, { order: 'O11', formationId: f2.id, targetHex: far });
   ok(!r.ok && r.errors.join('').indexOf('作战圈层') >= 0, '超出作战圈层应拒绝：' + r.errors.join('|'));
   // 绕飞长度上限 = 半径 + 4
   const longPath = [];
-  for (let i = 1; i <= 24; i++) longPath.push({ q: 2 + i, r: 2 });
+  for (let i = 1; i <= f2.radius + 8; i++) longPath.push({ q: 2 + i, r: 2 });
   r = GC.submitOrder(s2.g, s2.baseA.id, { order: 'O11', formationId: f2.id, targetHex: { q: 6, r: 6 }, detour: longPath });
   ok(!r.ok && r.errors.join('').indexOf('绕飞路径过长') >= 0, '绕飞过长应拒绝：' + r.errors.join('|'));
 });
@@ -1314,8 +1317,9 @@ t('指挥链加速：通信卫星覆盖区内的脱链士气惩罚减半', () =>
   t2.morale = 70;
   GC.startBattle(g2);
   GC.endCommandPhase(g2);
-  eq(70 - t2.morale, 12, '无通信卫星时脱链惩罚 −12');
-  ok(70 - withComms < 12, '有通信卫星时脱链惩罚应减半，实际 ' + (70 - withComms));
+  // v1.45：断供惩罚加重（−6 士气）叠加自然回复（+3），脱链 −12 净扣 15
+  eq(70 - t2.morale, 15, '无通信卫星时脱链 + 断供净扣 15（−12−6+3）');
+  ok(70 - withComms < 15, '有通信卫星时脱链惩罚应减半，实际 ' + (70 - withComms));
 });
 
 t('导弹预警窗口：敌方弹道导弹开火且 MDA 覆盖 → 预警并暴露发射节点', () => {
@@ -1548,7 +1552,8 @@ t('低情报时 AI 不开火，高情报时 AI 交火（难度轴可观测）', 
     return orders.length;
   }
   ok(fireCount('easy', 1) === 0, '初级在情报 1 时不应开火');
-  ok(fireCount('expert', 1) > 0, '专家在情报 1 时应能开火');
+  ok(fireCount('expert', 1) === 0, '专家在情报 1 时受引擎情报门槛约束不应开火（v1.44）');
+  ok(fireCount('expert', 2) > 0, '专家在情报 2 时应能开火');
   ok(fireCount('standard', 2) > 0, '标准在情报 2 时应能开火');
 });
 
@@ -2216,7 +2221,8 @@ t('v1.27 无人机与空中突击单位同样需要指挥链（原脱链豁免�
   GC.endCommandPhase(g);
   eq(drone.chainOk, true, '指挥链覆盖全域，无人机在链内');
   eq(heli.chainOk, true, '指挥链覆盖全域，空中突击单位在链内');
-  ok(drone.morale >= 70, '无人机不应吃脱链士气惩罚，实际 ' + drone.morale);
+  // v1.45：无补给基地断供 −6 + 自然回复 +3 → 净 −3；不应出现脱链 −12
+  ok(drone.morale >= 70 - 3, '无人机不应吃脱链士气惩罚，实际 ' + drone.morale);
   // 指挥所移动 → 全方脱链，无人机与空中突击单位同样吃惩罚（原豁免废止）
   const g2 = duel();
   const hq2 = GC.spawnUnit(g2, 'U14', 'A', 2, 2);
@@ -2279,8 +2285,8 @@ t('覆盖半径按圈层派生：全域 > 己方防空圈内 > 己方侦察圈�
   eq(radius.CN, 99, 'CN 全域不设限');
   eq(radius.RF, 99, 'RF 全域不设限');
   ok(radius.UK > radius.IN, '约翰牛（己方防空圈内）半径应大于白象（己方侦察圈内）：' + radius.UK + ' vs ' + radius.IN);
-  ok(radius.IN <= 14, '印的空军半径应很小，实际 ' + radius.IN);
-  ok(radius.IR <= 14, '伊的空军半径应很小，实际 ' + radius.IR);
+  ok(radius.IN >= 25 && radius.IN <= 45, '印的空军作战半径应按现实校准（≥25），实际 ' + radius.IN);
+  ok(radius.IR >= 25 && radius.IR <= 45, '伊的空军作战半径应按现实校准（≥25），实际 ' + radius.IR);
 });
 
 t('防区外投弹：仅中美可用，且完全不受拦截', () => {
@@ -2781,26 +2787,32 @@ t('v1.27 电子战强度表与十三阵营装备口径', () => {
   });
 });
 
-t('v1.27 电子压制：无反制手段 → 完全失去指挥链并丧失行动/侦察/作战', () => {
+t('v1.27/v1.45 电子压制：无反制手段 → 失去指挥链并产生命令延迟/降级（非二元禁用）', () => {
   const g = duel();                       // A = 中（CN），B = 俄（RF）
   const ewUnit = GC.spawnUnit(g, 'U48', 'A', 8, 8);        // 中方电子对抗营
   const victim = GC.spawnUnit(g, 'U05', 'B', 9, 8);        // 俄方单位（己方无电子战载体）
   GC.spawnUnit(g, 'U14', 'B', 2, 2);
   GC.startBattle(g);
+  GC.setIntel(g, 'B', ewUnit.id, 3);       // 先具备目标情报，避免被 P0 情报门槛拒绝
   const st = GC.ewStatus(g, victim);
   eq(st.suppress, 100, '应受到种花家电子战的 100 压制');
   eq(st.counter, 0, '己方无反制手段');
   eq(st.ratio, 1, '影响比例应为 100%');
   eq(st.tier, 'heavy', '应为重度压制');
   eq(GC.inCommandChain(g, victim), false, '重度压制 → 失去指挥链');
-  // 不得下达任何主动指令
+  // v1.45：不再二元禁用；命令被接受但延迟 + 降级（指挥链中断 cost 2 + 重度压制 cost 2 → 2 回合延迟 + 降级）
+  const link = GC.commandLinkFor(g, victim);
+  ok(link.delay >= 1 && link.degraded, '重度压制 + 指挥链中断应产生延迟与降级：' + JSON.stringify(link));
   const r1 = GC.submitOrder(g, victim.id, { order: 'O03', targetId: ewUnit.id, mode: 'direct' });
-  ok(!r1.ok, '重度压制下不得开火：' + JSON.stringify(r1.errors));
+  ok(r1.ok, '重度压制下仍可下达开火指令（延迟/降级执行）：' + JSON.stringify(r1.errors));
+  ok(r1.ok && victim.orders.length && victim.orders[victim.orders.length - 1].delayLeft >= 1, '开火指令应标记延迟');
+  victim.orders = [];                      // 清空本回合已下达指令，验证另一类主动指令同样可提交
   const r2 = GC.submitOrder(g, victim.id, { order: 'O01', path: [{ q: 9, r: 9 }] });
-  ok(!r2.ok && r2.errors.join('').indexOf('电子') >= 0, '重度压制下不得机动：' + JSON.stringify(r2.errors));
-  const r3 = GC.submitOrder(g, victim.id, { order: 'O15', radius: 2 });
-  ok(!r3.ok, '重度压制下不得下达防御等主动指令');
-  // 侦察能力丧失：视野归零
+  ok(r2.ok, '重度压制下仍可下达机动指令（非二元禁用）：' + JSON.stringify(r2.errors));
+  // 机动预算大幅折减但不再归零
+  const mb = GC.ewMoveBudget(g, victim);
+  ok(mb >= 1 && mb < victim.mob, '重度压制下机动预算应大幅折减而非归零：' + mb);
+  // 侦察能力仍受折减：视野归零
   eq(GC.effectiveVision(g, victim), 0, '重度压制 → 视野归零');
 });
 
@@ -3217,6 +3229,7 @@ t('战斗事件携带特效所需的坐标（直瞄 / 曲射 / 节点 / 空袭 /
   const tank = GC.spawnUnit(g, 'U05', 'A', 6, 6);
   const foe = GC.spawnUnit(g, 'U01', 'B', 9, 6);
   GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
   GC.submitOrder(g, tank.id, { order: 'O03', targetId: foe.id, mode: 'direct' });
   const res = GC.endCommandPhase(g);
   const fire = res.events.find(e => e.type === 'fire');
@@ -4150,15 +4163,15 @@ t('v1.38 pickRandomScenario：等概率、确定性、边界与空池', () => {
   eq(GC.pickRandomScenario('all', 0.37), GC.pickRandomScenario('all', 0.37), '同 rand 应得同结果（可复现）');
 });
 
-t('v1.38 战场评价：六维度结构、分数范围与只读性', () => {
+t('v1.38 战场评价：五维度结构、分数范围与只读性（v1.47 改五维）', () => {
   const g = duel();
   GC.spawnUnit(g, 'U01', 'A', 5, 5);
   GC.spawnUnit(g, 'U01', 'B', 10, 5);
   GC.startBattle(g);
   const ev = GC.evaluateBattle(g);
-  eq(ev.dims.map(d => d.key).join(','), 'survival,loss_ratio,speed,ammo_efficiency,objective,intel_efficiency', '六维键名与顺序（《09》§ScoreDimension）');
-  eq(ev.max, 30, '满分 30');
-  eq(ev.total, ev.dims.reduce((s, d) => s + d.score, 0), '总分 = 六维之和');
+  eq(ev.dims.map(d => d.key).join(','), 'survival,loss_ratio,speed,ammo_efficiency,objective', '五维键名与顺序（《09》§ScoreDimension）');
+  eq(ev.max, 25, '满分 25');
+  eq(ev.total, ev.dims.reduce((s, d) => s + d.score, 0), '总分 = 五维之和');
   ev.dims.forEach(d => {
     ok(Number.isInteger(d.score) && d.score >= 0 && d.score <= 5, d.key + ' 分值应为 0~5 整数，实际 ' + d.score);
     ok(typeof d.name === 'string' && d.name.length > 0 && typeof d.text === 'string' && d.text.length > 0, d.key + ' 应有名称与口径文案');
@@ -4170,7 +4183,7 @@ t('v1.38 战场评价：六维度结构、分数范围与只读性', () => {
   eq(snap(), before, '评价不得改动对局状态');
 });
 
-t('v1.38 战场评价：口径（存续 / 损失比 / 回合数 / 弹药 / 情报）', () => {
+t('v1.38 战场评价：口径（存续 / 损失比 / 回合数 / 弹药）', () => {
   const g = duel();
   const a1 = GC.spawnUnit(g, 'U01', 'A', 5, 5), a2 = GC.spawnUnit(g, 'U01', 'A', 6, 5);
   const b1 = GC.spawnUnit(g, 'U01', 'B', 10, 5), b2 = GC.spawnUnit(g, 'U01', 'B', 11, 5);
@@ -4186,26 +4199,13 @@ t('v1.38 战场评价：口径（存续 / 损失比 / 回合数 / 弹药 / 情�
   eq(ev.dims[2].score, 5, '未用回合 → 5 分');
   eq(ev.dims[3].score, 4, '弹药 6/100 = 0.06 → 4 分');
   near(ev.raw.ammoEff, 0.06, 1e-12, '弹药效率 = 造成敌方降档 ÷ 己方耗弹');
-  eq(ev.raw.intelUp, 0, '无情报升级');
-  eq(ev.raw.senseAct, 0, '无感知行动');
-  eq(ev.dims[5].score, 3, '无数据按 3 分计');
-  // 情报口径：分子 = intel 事件 + recon.found + air_recon.boosted + 成像/雷达过顶；分母 = 视野扫描 + 自动前探 + 空袭侦察 + 成像/雷达过顶
-  g.stats.visionScans.A = 4; g.stats.reconScans.A = 1;
-  g.log.push({ turn: 1, events: [
-    { type: 'intel', side: 'A' }, { type: 'intel', side: 'A' }, { type: 'intel', side: 'B' },
-    { type: 'recon', side: 'A', found: 2 },
-    { type: 'air_recon', side: 'A', boosted: 1 },
-    { type: 'space_pass', side: 'A', capabilityId: 'IMAGING', intelBoosted: 1 },
-    { type: 'space_pass', side: 'A', capabilityId: 'COMMS', intelBoosted: 0 }
-  ] });
-  const ev2 = GC.evaluateBattle(g);
-  eq(ev2.raw.intelUp, 6, '情报升级只计己方：intel 2 + recon 2 + 空袭侦察 1 + 成像过顶 1');
-  eq(ev2.raw.senseAct, 7, '感知行动：视野 4 + 自动前探 1 + 空袭侦察 1 + 成像过顶 1（通信卫星不计）');
-  near(ev2.raw.intelEff, 6 / 7, 1e-12, '情报效率 = 升级 ÷ 感知行动');
-  ok(ev2.dims[5].text.indexOf('感知行动') >= 0, '情报维度文案应写明口径：' + ev2.dims[5].text);
+  eq(ev.raw.intelUp, undefined, 'v1.47 起不再统计情报升级（情报效率维度已删除）');
+  eq(ev.raw.senseAct, undefined, 'v1.47 起不再统计感知行动');
+  eq(ev.dims.length, 5, '不再有第 6 维（情报效率）');
 });
 
-t('v1.38 战场评价：评级门槛与封顶（S/A/B/C、战败与平局）', () => {
+
+t('v1.38 战场评价：评级门槛与封顶（S/A/B/C、战败与平局；v1.47 五维门槛 22/18/13）', () => {
   const base = () => {
     const g = duel();
     for (let i = 0; i < 4; i++) GC.spawnUnit(g, 'U01', 'A', 5 + i, 5);
@@ -4214,14 +4214,12 @@ t('v1.38 战场评价：评级门槛与封顶（S/A/B/C、战败与平局）', (
     g.units.forEach(u => { if (u.side === 'B') u.tier = 0; });        // 敌方降档 8
     g.roundsPlayed = 1;
     g.stats.ammoSpent.A = 10;
-    g.stats.visionScans.A = 10;
-    g.log.push({ turn: 1, events: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(() => ({ type: 'intel', side: 'A' })) });
     g.result = { winner: 'A', reason: '测试' };
     return g;
   };
   let ev = GC.evaluateBattle(base());
-  eq(ev.total, 30, '满分局总分');
-  eq(ev.grade, 'S', '总分 30 且获胜且损失比 0 → S');
+  eq(ev.total, 25, '满分局总分');
+  eq(ev.grade, 'S', '总分 25 且获胜且损失比 0 → S');
   eq(ev.capped, null, '获胜不封顶');
   // S 附加条件：损失比 > 40% → 降为 A
   let g = base();
@@ -4229,26 +4227,26 @@ t('v1.38 战场评价：评级门槛与封顶（S/A/B/C、战败与平局）', (
   ev = GC.evaluateBattle(g);
   eq(ev.raw.lossRatio, 0.5, '损失比');
   eq(ev.lossRatioOk, false, '损失比 0.5 > 40%');
-  ok(ev.total >= 26, '总分仍 ≥26，实际 ' + ev.total);
+  ok(ev.total >= 22, '总分仍 ≥22，实际 ' + ev.total);
   eq(ev.grade, 'A', 'S 附加条件不满足 → A');
   eq(ev.sBlocked, 'loss_ratio', '应标注 S 被损失比挡住');
-  // 21~25 → A
-  g = base(); g.log = [];
+  // 18~21 → A
+  g = base(); g.stats.ammoSpent.A = 100000;
   ev = GC.evaluateBattle(g);
-  eq(ev.total, 25, '扣掉情报 5 分');
-  eq(ev.grade, 'A', '25 分 → A');
-  // 15~20 → B
-  g = base(); g.log = []; g.stats.ammoSpent.A = 100000;
+  eq(ev.total, 20, '扣掉弹药 5 分 → 20');
+  eq(ev.grade, 'A', '20 分 → A');
+  // 13~17 → B
+  g = base(); g.stats.ammoSpent.A = 100000; g.roundsPlayed = g.scenario.spec.maxTurns;
   ev = GC.evaluateBattle(g);
-  eq(ev.total, 20, '再扣弹药 5 分');
-  eq(ev.grade, 'B', '20 分 → B');
-  // < 15 → C
-  g = base(); g.log = []; g.stats.ammoSpent.A = 100000;
-  g.roundsPlayed = g.scenario.spec.maxTurns;                          // 打满回合 → 回合数 0 分
+  eq(ev.total, 15, '再扣回合 5 分 → 15');
+  eq(ev.grade, 'B', '15 分 → B');
+  // < 13 → C
+  g = base(); g.stats.ammoSpent.A = 100000; g.roundsPlayed = g.scenario.spec.maxTurns;
   g.units.filter(u => u.side === 'A')[0].tier = 0;                   // 存续 4 分、损失比 3 分
   ev = GC.evaluateBattle(g);
   eq(ev.total, 12, '12 分');
   eq(ev.grade, 'C', '12 分 → C');
+
   // 战败 / 平局 / 未结束：一律封顶 C
   g = base(); g.result = { winner: 'B', reason: '测试' };
   ev = GC.evaluateBattle(g);
@@ -4264,7 +4262,7 @@ t('v1.38 战场评价：评级门槛与封顶（S/A/B/C、战败与平局）', (
   eq(ev.capped, 'unfinished', '封顶原因：未结束');
 });
 
-t('v1.38 评分累计器：开火耗弹、视野扫描与自动侦察扫描', () => {
+t('v1.38 评分累计器：开火耗弹（v1.47 起不再统计感知行动）', () => {
   const g = duel();
   const x = GC.spawnUnit(g, 'U05', 'A', 5, 5);
   const y = GC.spawnUnit(g, 'U01', 'B', 6, 5);
@@ -4275,18 +4273,9 @@ t('v1.38 评分累计器：开火耗弹、视野扫描与自动侦察扫描', ()
   ok(r.ok, '应能下达火力：' + r.errors.join('|'));
   GC.endCommandPhase(g);
   eq(g.stats.ammoSpent.A, GC.constants.AMMO_COST.direct, '直瞄开火耗弹 10 点');
-  eq(x.ammo, x.ammoMax - GC.constants.AMMO_COST.direct, '单位弹药仍按原规则扣减');
-  eq(g.stats.visionScans.A, 1, '每回合每个在场单位记 1 次视野扫描');
-  eq(g.stats.visionScans.B, 1, '敌方同样计数');
-  eq(g.stats.reconScans.A, 0, '无侦察单位时不记自动侦察扫描');
-  // 有侦察单位时记自动前探扫描
-  const g2 = duel();
-  GC.spawnUnit(g2, 'U03', 'A', 5, 5);
-  GC.spawnUnit(g2, 'U01', 'B', 20, 10);
-  GC.startBattle(g2);
-  GC.endCommandPhase(g2);
-  eq(g2.stats.reconScans.A, 1, '侦察单位自动前探记 1 次扫描');
-  eq(g2.stats.reconScans.B, 0, '敌方无侦察单位');
+  // v1.45：无补给基地时断供额外流失弹药（K.SUPPLY.cut.ammoDecay）
+  eq(x.ammo, x.ammoMax - GC.constants.AMMO_COST.direct - GC.K.SUPPLY.cut.ammoDecay, '单位弹药按开火耗弹 + 断供流失扣减');
+  eq(Object.keys(g.stats).join(','), 'ammoSpent', '评分累计器只剩弹药（感知行动随情报效率维度一并移除）');
 });
 /* =========================================================================
  * 22. 火炮与反坦克机动（v1.40）：可伴随装甲突进
@@ -4454,6 +4443,914 @@ t('防空 / 电子战 / 机步营机动全阵营同源（不跨阵营分叉）',
       eq(u.mob, GC.UNITS[u.uid].mob, fid + ' ' + u.name + ' 机动应与原型一致');
     });
   });
+});
+
+/* =========================================================================
+ * 25. v1.43：防御加成 / 三倍压制士气 / 联合作战编队 / 空军半径
+ * ====================================================================== */
+group('25. 防御加成 / 三倍压制士气 / 联合作战编队 / 空军半径（v1.43）');
+
+t('v1.43 防御姿态防御力获得加成（×1.25）', () => {
+  const g = duel();
+  const a = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  const b = GC.spawnUnit(g, 'U01', 'B', 9, 5);
+  a.morale = 50; b.morale = 50;
+  const still = GC.computeShot(g, a, b, 'direct').ED;
+  b.stance = 'defend';
+  const def = GC.computeShot(g, a, b, 'direct').ED;
+  ok(def < still * 0.97, '防御姿态应降低来袭伤害：' + def + ' vs ' + still);
+  const taDef = b.def * GC.K.DEFEND_DEF_MUL * 1.30;
+  const atkEff = a.atk * GC.K.STR_FACTOR[a.tier] * (0.75 + (a.morale / 100) * 0.5);
+  const expected = atkEff * GC.wMultFor('direct', a.proto.weapon) * (1 - taDef / (taDef + 400));
+  near(def, expected, 0.2, '防御姿态伤害应含防御力加成');
+});
+
+t('v1.43 被 3 倍及以上作战单位围困：士气大幅下降', () => {
+  const g = duel();
+  const def = GC.spawnUnit(g, 'U05', 'B', 8, 8);
+  GC.spawnUnit(g, 'U01', 'A', 9, 8);
+  GC.spawnUnit(g, 'U01', 'A', 8, 9);
+  GC.spawnUnit(g, 'U01', 'A', 7, 9);
+  GC.startBattle(g);
+  def.morale = 70;
+  const res = GC.resolveTurn(g);
+  ok(res.events.some(e => e.type === 'outnumbered' && e.unit === def.id), '应产生三倍围困士气事件');
+  ok(def.morale <= 70 - 10, '围困应使士气大幅下降（至少 −10），实际 ' + def.morale);
+});
+
+t('v1.43 被 3 倍及以上作战单位集火打击：士气大幅下降', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const def = GC.spawnUnit(g, 'U05', 'B', 14, 8);
+  const a1 = GC.spawnUnit(g, 'U05', 'A', 11, 8);
+  const a2 = GC.spawnUnit(g, 'U05', 'A', 12, 8);
+  const a3 = GC.spawnUnit(g, 'U05', 'A', 12, 7);
+  GC.startBattle(g);
+  def.morale = 80;
+  GC.setIntel(g, 'A', def.id, 3);
+  [a1, a2, a3].forEach(u => {
+    u.orders = [{ unitId: u.id, side: 'A', order: 'O03', targetId: def.id, mode: 'direct' }];
+  });
+  const res = GC.resolveTurn(g);
+  ok(res.events.some(e => e.type === 'outnumbered' && e.unit === def.id), '应产生三倍集火士气事件');
+  ok(def.morale <= 80 - 10, '三倍集火应使士气大幅下降，实际 ' + def.morale);
+});
+
+t('v1.43 联合作战编队：获得协同能力（合力/防御 +15%，共享编队防御）', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const b = GC.spawnUnit(g, 'U01', 'A', 6, 6);
+  const foe = GC.spawnUnit(g, 'U05', 'B', 9, 6);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  const c = GC.createCluster(g, 'A', [a.id, b.id]).cluster;
+  const st = GC.clusterStats(g, c);
+  eq(st.joint, true, '编队应获得联合作战能力标记');
+  eq(st.effAtk, Math.round(st.atk * (1 + GC.K.CLUSTER_JOINT_BONUS)), '协同攻击力应含编队加成');
+  eq(st.effDef, Math.round(st.def * (1 + GC.K.CLUSTER_JOINT_BONUS)), '协同防御力应含编队加成');
+  eq(st.jointAssault, true, '编队应继承成员的攻坚特性');
+  // 编队成员防御共享之和 × 协同，再乘防御姿态加成
+  const solo = GC.spawnUnit(g, 'U01', 'B', 12, 12);
+  const shotSolo = GC.computeShot(g, foe, solo, 'direct').ED;
+  const shotCl = GC.computeShot(g, foe, a, 'direct').ED;
+  ok(shotCl < shotSolo, '攻击联合作战编队成员应比攻击孤立单位更难造成伤害：' + shotCl + ' vs ' + shotSolo);
+  // 统一机动：已在目标格的成员允许空路径，整队仍可机动
+  const mv = GC.clusterMove(g, c, { q: 7, r: 6 });
+  ok(mv.ok, '联合作战编队应可统一机动：' + JSON.stringify(mv.errors));
+});
+
+t('v1.43 非中美空军作战半径按现实状况校准，中美维持全域', () => {
+  const R = GC.K.AIR_OPERATING_RADIUS;
+  ['UK', 'FR', 'DE', 'JP', 'KR', 'IN', 'IR', 'PK', 'KP', 'SA'].forEach(fid => {
+    const g = duel({ playerFaction: fid });
+    const base = GC.spawnAirBase(g, 'A', 2, 2);
+    const f = GC.formationsOf(g, 'A', base.id)[0];
+    ok(f.radius >= 20, fid + ' 空军作战半径应按现实校准（≥20），实际 ' + f.radius);
+    eq(f.radius, R[fid], fid + ' 半径应取校准表值');
+  });
+  ['CN', 'US'].forEach(fid => {
+    const g = duel({ playerFaction: fid });
+    const base = GC.spawnAirBase(g, 'A', 2, 2);
+    eq(GC.formationsOf(g, 'A', base.id)[0].radius, 99, fid + ' 维持全域 99');
+  });
+});
+
+/* =========================================================================
+ * 26. P0 玩法审查修复（v1.44）
+ * ====================================================================== */
+group('26. P0 玩法审查修复（v1.44）');
+
+t('v1.44 引擎层 O03 情报门槛：情报 0/1 拒绝，L2 可下达', () => {
+  const g = duel();
+  const tank = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const foe = GC.spawnUnit(g, 'U01', 'B', 8, 6);
+  GC.startBattle(g);
+  let r = GC.submitOrder(g, tank.id, { order: 'O03', targetId: foe.id, mode: 'direct' });
+  ok(!r.ok && r.errors.join('').indexOf('情报不足') >= 0, '情报 0 应拒绝开火：' + r.errors.join('|'));
+  GC.setIntel(g, 'A', foe.id, 1);
+  r = GC.submitOrder(g, tank.id, { order: 'O03', targetId: foe.id, mode: 'direct' });
+  ok(!r.ok && r.errors.join('').indexOf('情报不足') >= 0, '情报 1 应拒绝开火：' + r.errors.join('|'));
+  GC.setIntel(g, 'A', foe.id, 2);
+  r = GC.submitOrder(g, tank.id, { order: 'O03', targetId: foe.id, mode: 'direct' });
+  ok(r.ok, '情报 2 应允许开火：' + JSON.stringify(r.errors));
+});
+
+t('v1.44 暴露火力节点坐标已确认，可按 L1 情报开火', () => {
+  const g = duel();
+  const node = GC.spawnUnit(g, 'U24', 'A', 5, 5);
+  const shooter = GC.spawnUnit(g, 'U07', 'B', 7, 5);
+  GC.startBattle(g);
+  node.nodeExposure = 'located';
+  GC.setIntel(g, 'B', node.id, 1);
+  const r = GC.submitOrder(g, shooter.id, { order: 'O03', targetId: node.id, mode: 'direct' });
+  ok(r.ok, '暴露节点应视为坐标已知可开火：' + JSON.stringify(r.errors));
+});
+
+t('v1.44 L2 最后已知位置语义：距离/结算统一，目标移动后落空；L3 精确', () => {
+  // 目标未移动：L2 正常结算
+  const g = duel();
+  const tank = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const foe = GC.spawnUnit(g, 'U01', 'B', 8, 6);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 2);
+  let r = GC.submitOrder(g, tank.id, { order: 'O03', targetId: foe.id, mode: 'direct' });
+  ok(r.ok, 'L2 目标未移动应可开火：' + JSON.stringify(r.errors));
+  const res = GC.endCommandPhase(g);
+  const fire = res.events.find(e => e.type === 'fire' && e.target === foe.id);
+  ok(fire && !fire.stale, '目标仍在最后已知位置时不应判情报过时');
+  ok(fire.H > 0, '目标未移动时应有正常命中期望：' + fire.H);
+
+  // 目标移动离开最后已知位置：按旧位置下令，结算落空且不造成伤害
+  const g2 = duel();
+  const tank2 = GC.spawnUnit(g2, 'U05', 'A', 6, 6);
+  const foe2 = GC.spawnUnit(g2, 'U01', 'B', 8, 6);
+  GC.startBattle(g2);
+  GC.setIntel(g2, 'A', foe2.id, 2);          // 最后已知 (8,6)
+  foe2.q = 12; foe2.r = 6;                   // 实际已移动
+  const r2 = GC.submitOrder(g2, tank2.id, { order: 'O03', targetId: foe2.id, mode: 'direct' });
+  ok(r2.ok, 'L2 目标即使移动，仍可按最后已知位置下令：' + JSON.stringify(r2.errors));
+  const hp0 = foe2.dmgAcc;
+  const res2 = GC.endCommandPhase(g2);
+  const fire2 = res2.events.find(e => e.type === 'fire' && e.target === foe2.id);
+  ok(fire2 && fire2.stale && !fire2.hit && fire2.damage === 0, 'L2 目标离开最后已知位置应判落空');
+  eq(fire2.to.q, 8); eq(fire2.to.r, 6);
+  eq(foe2.dmgAcc, hp0, '落空不应造成伤害');
+
+  // L2 距离按最后已知位置：实际位置超出射程但旧位置在射程内 → 校验通过
+  const g3 = duel();
+  const tank3 = GC.spawnUnit(g3, 'U05', 'A', 6, 6);
+  const foe3 = GC.spawnUnit(g3, 'U01', 'B', 8, 6);
+  GC.startBattle(g3);
+  GC.setIntel(g3, 'A', foe3.id, 2);
+  foe3.q = 30; foe3.r = 6;
+  const r3 = GC.submitOrder(g3, tank3.id, { order: 'O03', targetId: foe3.id, mode: 'direct' });
+  ok(r3.ok, 'L2 射程应按最后已知位置判定：' + JSON.stringify(r3.errors));
+
+  // L3 精确：目标移动后按真实位置校验
+  const g4 = duel();
+  const tank4 = GC.spawnUnit(g4, 'U05', 'A', 6, 6);
+  const foe4 = GC.spawnUnit(g4, 'U01', 'B', 8, 6);
+  GC.startBattle(g4);
+  GC.setIntel(g4, 'A', foe4.id, 3);
+  foe4.q = 30; foe4.r = 6;
+  const r4 = GC.submitOrder(g4, tank4.id, { order: 'O03', targetId: foe4.id, mode: 'direct' });
+  ok(!r4.ok && r4.errors.join('').indexOf('超出射程') >= 0, 'L3 应按真实位置判定超程：' + r4.errors.join('|'));
+});
+
+t('v1.44 AI 只用最后已知位置算距离/命中（不读取真实坐标）', () => {
+  // ① AI 相信目标在射程内（最后已知 12,10），真实位置已远离 → AI 开火但结算落空
+  const g = duel({ aiDifficulty: 'standard' });
+  GC.clearUnits(g); g.units = [];
+  const tank = GC.spawnUnit(g, 'U05', 'B', 10, 10);
+  const foe = GC.spawnUnit(g, 'U01', 'A', 12, 10);
+  GC.setIntel(g, 'B', foe.id, 2);
+  foe.q = 30; foe.r = 10;
+  GC.startBattle(g);
+  const ords = GC.aiOrders(g).filter(o => o.order === 'O03' && o.targetId === foe.id && o.unitId === tank.id);
+  ok(ords.length > 0, 'AI 应按最后已知位置（射程内）决定开火');
+  const hp0 = foe.dmgAcc;
+  const res = GC.endCommandPhase(g);
+  const fire = res.events.find(e => e.type === 'fire' && e.target === foe.id);
+  ok(fire && fire.stale && fire.damage === 0, 'AI 按旧位置射击应落空');
+  eq(foe.dmgAcc, hp0, 'AI 落空不应读取真实位置造成伤害');
+
+  // ② 目标真实位置在射程内，但最后已知位置在射程外 → AI 不应开火
+  const g2 = duel({ aiDifficulty: 'standard' });
+  GC.clearUnits(g2); g2.units = [];
+  GC.spawnUnit(g2, 'U05', 'B', 10, 10);
+  const foe2 = GC.spawnUnit(g2, 'U01', 'A', 30, 10);
+  GC.setIntel(g2, 'B', foe2.id, 2);          // 最后已知 (30,10) 在射程外
+  foe2.q = 12; foe2.r = 10;                  // 真实位置 (12,10) 在射程内
+  GC.startBattle(g2);
+  const ords2 = GC.aiOrders(g2).filter(o => o.order === 'O03' && o.targetId === foe2.id);
+  eq(ords2.length, 0, 'AI 不应利用真实坐标对射程外的最后已知位置开火');
+});
+
+t('v1.44 reachableHexes：与 findPath 同口径返回预算内可达格', () => {
+  const g = duel();
+  const u = GC.spawnUnit(g, 'U05', 'A', 10, 10);
+  const cells = GC.reachableHexes(g, u, 2, false);
+  ok(cells.length > 0, '应返回可达格');
+  eq(cells.length, GC.hrings(u, 2).length - 1, '全平地预算 2 应覆盖半径 2 内除自身外的全部格');
+  ok(cells.every(c => c.cost <= 2), '所有可达格消耗不应超过预算');
+  for (const c of cells.slice(0, 6)) {
+    const p = GC.findPath(g.map, u, { q: c.q, r: c.r }, 2);
+    ok(p && p.length, '可达格应能被 findPath 到达');
+  }
+  eq(GC.reachableHexes(g, u, 0, false).length, 0, '预算 0 应无可达格');
+  GC.setTerrain(g, 11, 10, 'T07');
+  const cells2 = GC.reachableHexes(g, u, 1, false);
+  ok(!cells2.some(c => c.q === 11 && c.r === 10), '不可通行水域不应出现在可达预览');
+});
+
+t('v1.44 computeShot 返回完整命中分解字段（供 UI 可视化）', () => {
+  const g = duel();
+  const a = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const b = GC.spawnUnit(g, 'U01', 'B', 8, 6);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', b.id, 3);
+  const c = GC.computeShot(g, a, b, 'direct');
+  ok(typeof c.dArc === 'number', '应返回 dArc');
+  ok(typeof c.rawH === 'number', '应返回夹取前 rawH');
+  ok(typeof c.apBonus === 'number', '应返回 apBonus');
+  const sum = c.breakdown.H0 + c.dAtk + c.dDef + c.dDist + c.dTerr + c.dIntel + c.dMorale +
+    c.dStance + c.dHeight + c.dState + c.scBonus + c.adBonus + c.dZone + c.dArc + c.apBonus;
+  near(sum, c.rawH, 0.08, '各项分解之和应等于 rawH');
+  const ind = GC.computeShot(g, a, b, 'indirect');
+  ok(ind.dArc < 0, '曲射应带弧度命中惩罚 dArc');
+});
+
+t('v1.44 balance-check 终局分类：有生力量计为歼灭，不再误报 0', () => {
+  const BC = require('./balance-check.js');
+  eq(BC.classifyReason('敌有生力量大部分被消灭'), 'attrition', '有生力量应归入歼灭');
+  eq(BC.classifyReason('我方有生力量大部分被消灭'), 'attrition');
+  eq(BC.classifyReason('双方有生力量均已大部损失，战役无果'), 'attrition');
+  eq(BC.classifyReason('摧毁敌方指挥部，战役目标达成'), 'hq');
+  eq(BC.classifyReason('全部控制点已占领，战役目标达成'), 'allVp');
+  eq(BC.classifyReason('回合一到，按控制点比分判定'), 'turnLimit');
+  eq(BC.classifyReason('回合一到，控制点同分（2 : 2），按存活有生力量裁决（3 : 1）'), 'turnLimit', '回合到裁决含「有生力量」不应误归歼灭');
+  eq(BC.classifyReason('歼灭任务达成：敌方一线作战单位已被全歼'), 'task');
+  eq(BC.classifyReason('限时夺点任务失败：时限内未占领 3 个据点（1 : 2）'), 'task');
+  eq(BC.classifyReason('未结束'), 'unfinished');
+});
+
+/* =========================================================================
+ * 23. P1 玩法审查修复（v1.45）：侦察落地 / 命令延迟 / 压制 / 警戒射击 /
+ *     补给线 / 意图模糊提示 / ROE / 胜负结构再平衡
+ * ====================================================================== */
+group('23. P1 玩法修复（v1.45）');
+
+t('P1-1 侦察落地：侦察单位真实前出（移动 + 耗 MP/弹药 + 可能暴露）', () => {
+  const g = duel();
+  const rec = GC.spawnUnit(g, 'U03', 'A', 5, 5);
+  GC.spawnUnit(g, 'U01', 'B', 20, 12);
+  GC.startBattle(g);
+  const q0 = rec.q, r0 = rec.r, a0 = rec.ammo;
+  const ev = [];
+  GC.autoReconPhase(g, ev);
+  ok(rec.q !== q0 || rec.r !== r0, '侦察单位应真实前出移动');
+  ok(rec.ammo < a0, '前出应消耗弹药/MP：' + a0 + '→' + rec.ammo);
+  ok(ev.some(e => e.type === 'recon_move' && e.unit === rec.id), '应记录前出移动事件');
+  // 暴露：前出落入敌方视野 → 敌方获得 L2 情报 + 暴露事件（敌方特种侦察组视野 12，超出安全距离仍能发现前出侦察）
+  const g2 = duel();
+  const rec2 = GC.spawnUnit(g2, 'U03', 'A', 5, 5);
+  const foe = GC.spawnUnit(g2, 'U54', 'B', 18, 5);
+  GC.startBattle(g2);
+  const ev2 = [];
+  GC.autoReconPhase(g2, ev2);
+  ok(GC.intelOf(g2, 'B', rec2.id) >= 2, '前出落入敌视野应暴露（敌方情报 ≥L2）：rec@' + rec2.q + ',' + rec2.r + ' intel=' + GC.intelOf(g2, 'B', rec2.id));
+  ok(ev2.some(e => e.type === 'recon_exposed' && e.unit === rec2.id), '应记录侦察暴露事件');
+  eq(rec2.exposed, true, '暴露标记应置位');
+  // 已主动下令的侦察单位不自动前出
+  const g3 = duel();
+  const rec3 = GC.spawnUnit(g3, 'U03', 'A', 5, 5);
+  GC.spawnUnit(g3, 'U01', 'B', 20, 12);
+  GC.startBattle(g3);
+  rec3.orders.push({ unitId: rec3.id, side: 'A', order: 'O15', radius: 2 });
+  const q3 = rec3.q, r3 = rec3.r;
+  GC.autoReconPhase(g3, []);
+  eq(rec3.q, q3); eq(rec3.r, r3);
+});
+
+t('P1-2 指挥链梯度：距离 → 延迟；远距 + 电子战 → 延迟 + 降级；卫星补偿', () => {
+  // IR 无 COMMS 卡：距离 > 8 直接延迟 1 回合
+  const g = duel({ playerFaction: 'IR', aiFaction: 'CN' });
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const near = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  const far = GC.spawnUnit(g, 'U05', 'A', 13, 2);
+  const ln = GC.commandLinkFor(g, near);
+  const lf = GC.commandLinkFor(g, far);
+  eq(ln.delay, 0, '指挥半径内应即时'); eq(ln.degraded, false);
+  eq(lf.delay, 1, '超出指挥半径应延迟 1 回合'); eq(lf.degraded, false, '单纯距离只延迟不降级');
+  ok(lf.reasons.join('|').indexOf('超出') >= 0, '应说明距离原因');
+  // 远距（>16）+ 重度电子压制 → 延迟 + 降级
+  GC.spawnUnit(g, 'U48', 'B', 14, 2);
+  const lf2 = GC.commandLinkFor(g, far);
+  ok(lf2.delay >= 1 && lf2.degraded, '远距 + 电子战应延迟并降级：' + JSON.stringify(lf2));
+  // 通信卫星覆盖补偿：CN 方找一个在 COMMS 覆盖内且距 HQ > 8 的位置
+  const g2 = duel({ playerFaction: 'CN', aiFaction: 'RF' });
+  GC.spawnUnit(g2, 'U14', 'A', 2, 2);
+  const comms = GC.spaceCardsOf(g2, 'A').find(c => c.capabilityId === 'COMMS');
+  let spot = null;
+  for (const c of g2.map.cells.values()) {
+    if (GC.hdist({ q: 2, r: 2 }, c) > 8 && GC.hdist(comms.anchor, c) <= comms.coverageRadius) { spot = c; break; }
+  }
+  ok(!!spot, '应找到 COMMS 覆盖内且超出指挥半径的位置');
+  const far2 = GC.spawnUnit(g2, 'U05', 'A', spot.q, spot.r);
+  const lf3 = GC.commandLinkFor(g2, far2);
+  eq(lf3.cost, 0, '通信卫星应补偿距离代价');
+  eq(lf3.delay, 0, '补偿后应即时');
+});
+
+t('P1-2 延迟命令次回合执行；命令降级命中 −8%', () => {
+  const g = duel({ playerFaction: 'IR', aiFaction: 'CN' });
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const far = GC.spawnUnit(g, 'U05', 'A', 13, 2);
+  GC.startBattle(g);
+  far.orders.push({ unitId: far.id, side: 'A', order: 'O01', path: [{ q: 13, r: 3 }] });
+  const r1 = GC.resolveTurn(g);
+  eq(far.q, 13); eq(far.r, 2, '首回合延迟不执行');
+  ok(r1.events.some(e => e.type === 'cmd_delay' && e.unit === far.id), '应通报命令延迟');
+  ok(far.orders.length === 1 && far.orders[0].order === 'O01', '延迟命令应保留到次回合');
+  GC.resolveTurn(g);
+  eq(far.q, 13); eq(far.r, 3, '次回合应执行延迟命令');
+  // 降级命中惩罚
+  const g2 = duel();
+  const a = GC.spawnUnit(g2, 'U05', 'A', 6, 6);
+  const b = GC.spawnUnit(g2, 'U01', 'B', 8, 6);
+  GC.startBattle(g2);
+  GC.setIntel(g2, 'A', b.id, 3);
+  const c0 = GC.computeShot(g2, a, b, 'direct');
+  a.cmdDegradedNow = true;
+  const c1 = GC.computeShot(g2, a, b, 'direct');
+  near(c0.rawH - c1.rawH, GC.K.CMD_LINK.degradedHitPenalty, 0.011, '命令降级命中期望应 −8%（rawH）');
+  eq(c1.dCmd, -GC.K.CMD_LINK.degradedHitPenalty);
+});
+
+t('P1-3 压制状态与炮兵协同：战力/防御/命中下降，突击对压制目标加成', () => {
+  const g = duel();
+  const art = GC.spawnUnit(g, 'U08', 'A', 5, 5);
+  art.deployLeft = 0;
+  const tgt = GC.spawnUnit(g, 'U05', 'B', 8, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', tgt.id, 3);
+  art.orders.push({ unitId: art.id, side: 'A', order: 'O03', targetId: tgt.id, mode: 'indirect' });
+  const res = GC.resolveTurn(g);
+  ok(tgt.pinnedTurns > 0, '曲射命中后目标应进入压制');
+  ok(res.events.some(e => e.type === 'suppressed' && e.unit === tgt.id), '应产生压制通报');
+  // 被压制目标：更易命中、防御下降
+  const g2 = duel();
+  const art2 = GC.spawnUnit(g2, 'U08', 'A', 5, 5);
+  const t2 = GC.spawnUnit(g2, 'U05', 'B', 8, 5);
+  const base = GC.computeShot(g2, art2, t2, 'indirect');
+  t2.pinnedTurns = 1;
+  const pinned = GC.computeShot(g2, art2, t2, 'indirect');
+  ok(pinned.H > base.H, '攻击被压制目标命中应提高');
+  ok(pinned.ED > base.ED, '被压制目标防御下降、伤害期望提高');
+  eq(pinned.dSuppress, GC.K.SUPPRESS.vulnBonus);
+  // 被压制射手：火力 ×0.7、命中 −0.15
+  const g3 = duel();
+  const s3 = GC.spawnUnit(g3, 'U05', 'A', 6, 6);
+  const t3 = GC.spawnUnit(g3, 'U01', 'B', 8, 6);
+  const sBase = GC.computeShot(g3, s3, t3, 'direct');
+  s3.pinnedTurns = 1;
+  const sPin = GC.computeShot(g3, s3, t3, 'direct');
+  ok(sPin.H < sBase.H, '被压制方命中应下降');
+  ok(sPin.ED < sBase.ED, '被压制方火力下降、伤害期望降低');
+  eq(sPin.dSuppress, -GC.K.SUPPRESS.hitPenalty);
+  // 突击 × 压制协同：攻坚单位对被压制目标额外 +0.08 命中、伤害 ×1.15
+  const g4 = duel();
+  const ass = GC.spawnUnit(g4, 'U05', 'A', 6, 6);
+  const t4 = GC.spawnUnit(g4, 'U05', 'B', 8, 6);
+  const cUn = GC.computeShot(g4, ass, t4, 'direct');
+  t4.pinnedTurns = 1;
+  const cPin = GC.computeShot(g4, ass, t4, 'direct');
+  ok(cPin.H > cUn.H, '攻坚对被压制目标命中应提高');
+  ok(cPin.dSuppress > GC.K.SUPPRESS.vulnBonus, '攻坚应叠加额外命中加成');
+  ok(cPin.ED > cUn.ED, '攻坚对被压制目标伤害应 ×1.15');
+});
+
+t('P1-3 压制持续到下一回合结束并自动恢复', () => {
+  const g = duel();
+  const u = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  GC.startBattle(g);
+  u.pinnedTurns = GC.K.SUPPRESS.turns; u.pinnedTurn = g.turn;
+  const t0 = g.turn;
+  GC.resolveTurn(g);
+  ok(u.pinnedTurns > 0, '施加当回合结束不应立即恢复');
+  // 第二回合结束恢复
+  GC.resolveTurn(g);
+  eq(u.pinnedTurns, 0, '下一回合结束后应恢复');
+  ok(t0 < g.turn, '回合号应推进');
+});
+
+t('P1-4 警戒射击并入防御姿态：触发 / 每回合 1 次 / 耗弹 / 被压制失效', () => {
+  const g = duel();
+  const def = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  const mov = GC.spawnUnit(g, 'U05', 'B', 9, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', mov.id, 3);
+  const t0 = g.turn;
+  GC.submitOrder(g, def.id, { order: 'O02' });
+  GC.submitOrder(g, mov.id, { order: 'O01', path: [{ q: 8, r: 5 }, { q: 7, r: 5 }, { q: 6, r: 5 }] });
+  const a0 = def.ammo;
+  const res = GC.endCommandPhase(g);
+  const ow = res.events.filter(e => e.type === 'overwatch' && e.unit === def.id);
+  eq(ow.length, 1, '防御姿态应对进入射程的机动敌军触发 1 次警戒射击');
+  eq(def.overwatchUsedTurn, t0, '警戒射击每回合限 1 次（记录回合）');
+  ok(def.ammo < a0, '警戒射击应消耗弹药');
+  // 被压制防御方无法警戒射击
+  const g2 = duel();
+  const def2 = GC.spawnUnit(g2, 'U05', 'A', 5, 5);
+  const mov2 = GC.spawnUnit(g2, 'U05', 'B', 9, 5);
+  GC.startBattle(g2);
+  GC.setIntel(g2, 'A', mov2.id, 3);
+  def2.pinnedTurns = 1; def2.pinnedTurn = g2.turn;
+  GC.submitOrder(g2, def2.id, { order: 'O02' });
+  GC.submitOrder(g2, mov2.id, { order: 'O01', path: [{ q: 8, r: 5 }, { q: 7, r: 5 }, { q: 6, r: 5 }] });
+  const res2 = GC.endCommandPhase(g2);
+  eq(res2.events.filter(e => e.type === 'overwatch' && e.unit === def2.id).length, 0, '被压制单位不可警戒射击');
+});
+
+t('P1-5 补给线可视化与可切断；断供惩罚加重', () => {
+  const g = duel({ playerFaction: 'RF' });
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const base = GC.spawnUnit(g, 'U15', 'A', 5, 5);
+  const u = GC.spawnUnit(g, 'U05', 'A', 8, 5);
+  u.ammo = 80; u.morale = 70;
+  GC.startBattle(g);
+  GC.endCommandPhase(g);
+  let lines = GC.supplyLines(g, 'A');
+  const ln = lines.find(l => l.unitId === u.id);
+  ok(ln && ln.ok && !ln.cut, '正常补给线应通畅');
+  ok(ln.path && ln.path.length > 0 && ln.basePos, '应返回可视化的补给路径与基地位置');
+  eq(ln.mode, 'ground', 'RF 应为陆路补给');
+  // 敌方遮断区覆盖目标 → 陆路被切断
+  g.interdictions.push({ id: 'Z1', side: 'B', q: 8, r: 5, baseId: null });
+  lines = GC.supplyLines(g, 'A');
+  const cut = lines.find(l => l.unitId === u.id);
+  ok(cut && cut.cut && !cut.ok, '敌方遮断区应切断补给线');
+  ok(/遮断|切断|陆路/.test(cut.reason), '应给出断供原因：' + cut.reason);
+  // 断供惩罚：士气 −6 / 弹药 −5 / 机动折减 / 防御下降
+  eq(GC.K.MORALE_NO_SUPPLY, -6, '断供士气惩罚应加重为 −6');
+  const ammo0 = u.ammo, mor0 = u.morale;
+  GC.endCommandPhase(g);
+  eq(u.supplyOk, false, '应处于断供状态');
+  eq(u.ammo, Math.max(0, ammo0 - GC.K.SUPPLY.cut.ammoDecay), '断供应持续流失弹药');
+  ok(u.morale < mor0, '断供士气应下降');
+  const mb = GC.ewMoveBudget(g, u);
+  ok(mb < u.mob, '断供机动应折减：' + mb + ' < ' + u.mob);
+  const g2 = duel();
+  const a2 = GC.spawnUnit(g2, 'U05', 'A', 6, 6);
+  const t2 = GC.spawnUnit(g2, 'U05', 'B', 8, 6);
+  const cOk = GC.computeShot(g2, a2, t2, 'direct');
+  t2.supplyOk = false;
+  const cCut = GC.computeShot(g2, a2, t2, 'direct');
+  ok(cCut.ED > cOk.ED, '断供目标防御应下降');
+});
+
+t('P1-5 空中补给线可被敌方制空权切断', () => {
+  const g = duel({ playerFaction: 'US', aiFaction: 'RF' });
+  const base = GC.spawnUnit(g, 'U15', 'A', 5, 5);
+  const u = GC.spawnUnit(g, 'U01', 'A', 8, 5);
+  g.formations.forEach(f => { f.state = f.side === 'A' ? 'lost' : 'ready'; });
+  eq(GC.airSuperiority(g).holder, 'B', '应判定 B 掌握制空权');
+  const d = GC.supplyDelivery(g, base, u);
+  ok(!d.ok && /制空权/.test(d.reason), '敌方制空权应切断空中补给线：' + JSON.stringify(d));
+});
+
+t('P1-6 敌方意图模糊提示：方向/区间/置信度，仅 L3 给具体坐标', () => {
+  const g = duel();
+  const e = GC.spawnUnit(g, 'U05', 'B', 10, 5);
+  GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  GC.startBattle(g);
+  eq(GC.enemyIntentHints(g, 'A').length, 0, '未探明敌人不应给出意图');
+  GC.setIntel(g, 'A', e.id, 1);
+  const h1 = GC.enemyIntentHints(g, 'A')[0];
+  eq(h1.confidence, '低');
+  ok(h1.direction && h1.direction !== '—', 'L1 应给出方向性线索');
+  ok(!/[（(]\d+,\d+[）)]/.test(h1.text), 'L1 不应泄露具体坐标：' + h1.text);
+  GC.setIntel(g, 'A', e.id, 2);
+  const h2 = GC.enemyIntentHints(g, 'A')[0];
+  eq(h2.confidence, '中');
+  ok(/\d+~\d+ 回合/.test(h2.text), 'L2 应给出到达时间区间：' + h2.text);
+  ok(!/[（(]\d+,\d+[）)]/.test(h2.text), 'L2 不应泄露具体坐标：' + h2.text);
+  GC.setIntel(g, 'A', e.id, 3);
+  const h3 = GC.enemyIntentHints(g, 'A')[0];
+  eq(h3.confidence, '高');
+  ok(h3.text.indexOf('置信高') >= 0 && /[（(]\d+,\d+[）)]|据守/.test(h3.text), 'L3 可给出更具体的据点/坐标：' + h3.text);
+});
+
+t('P1-7 ROE 自动交战规则：hold/free/l3/armor/return', () => {
+  const g = duel();
+  const a = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  const b = GC.spawnUnit(g, 'U05', 'B', 8, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', b.id, 2);
+  eq(GC.roeOf(a), 'hold', '默认手动开火');
+  eq(GC.pickRoeTarget(g, a, 'B'), null, '默认不自动交战');
+  ok(!GC.setRoe(g, a.id, 'bogus').ok, '非法 ROE 应被拒绝');
+  GC.setRoe(g, a.id, 'free');
+  ok(!!GC.pickRoeTarget(g, a, 'B'), '见敌即打应能选择 L2 目标');
+  GC.setRoe(g, a.id, 'l3');
+  eq(GC.pickRoeTarget(g, a, 'B'), null, '只打精确目标：L2 不应开火');
+  GC.setIntel(g, 'A', b.id, 3);
+  ok(!!GC.pickRoeTarget(g, a, 'B'), '只打精确目标：L3 应可开火');
+  // armor：非高价值目标不自动打
+  const g2 = duel();
+  const a2 = GC.spawnUnit(g2, 'U05', 'A', 5, 5);
+  const inf = GC.spawnUnit(g2, 'U01', 'B', 8, 5);
+  GC.startBattle(g2);
+  GC.setIntel(g2, 'A', inf.id, 3);
+  GC.setRoe(g2, a2.id, 'armor');
+  eq(GC.pickRoeTarget(g2, a2, 'B'), null, '优先装甲：非高价值步兵不应自动开火');
+  inf.proto = Object.assign({}, inf.proto, { armor: true });
+  ok(!!GC.pickRoeTarget(g2, a2, 'B'), '优先装甲：装甲目标应自动开火');
+  // return：未受攻击且远距离不还击
+  const g3 = duel();
+  const a3 = GC.spawnUnit(g3, 'U05', 'A', 5, 5);
+  const b3 = GC.spawnUnit(g3, 'U05', 'B', 10, 5);
+  GC.startBattle(g3);
+  GC.setIntel(g3, 'A', b3.id, 3);
+  GC.setRoe(g3, a3.id, 'return');
+  eq(GC.pickRoeTarget(g3, a3, 'B'), null, '被攻击才还击：未受攻击且敌远时不开火');
+  a3.lastHitTurn = g3.turn - 1;
+  ok(!!GC.pickRoeTarget(g3, a3, 'B'), '被攻击才还击：上回合遭攻击后应还击');
+  // 实际自动交战：free 待机单位在 endCommandPhase 自动开火
+  const g4 = duel();
+  const sh = GC.spawnUnit(g4, 'U05', 'A', 5, 5);
+  const foe = GC.spawnUnit(g4, 'U05', 'B', 9, 5);
+  GC.startBattle(g4);
+  GC.setIntel(g4, 'A', foe.id, 3);
+  GC.setRoe(g4, sh.id, 'free');
+  const res = GC.endCommandPhase(g4);
+  ok(res.events.some(e => e.type === 'fire' && e.unit === sh.id), 'ROE free 待机单位应自动开火');
+});
+
+t('P1-8 胜负结构再平衡：歼灭阈值上调 + 控制点连续优势任务达成', () => {
+  eq(GC.K.WIN_ATTRITION_RATIO, 0.30, '歼灭阈值应上调至 30%（经平衡校准）');
+  const mk = () => GC.createGame({ scenario: 'S1', seed: 20261129, playerFaction: 'CN', aiFaction: 'RF', aiDifficulty: 'standard' });
+  // ① 剩余战斗单位 = floor(initialCombat × 35%) → 歼灭胜
+  const g = mk();
+  const baseCombat = GC.aliveUnits(g, 'B').filter(u => u.form !== 'C' && u.role !== 'airbase').length;
+  const threshold = Math.floor(baseCombat * GC.K.WIN_ATTRITION_RATIO);
+  const killCount = baseCombat - threshold;
+  GC.aliveUnits(g, 'B').filter(u => u.form !== 'C' && u.role !== 'airbase' && u.uid !== 'U14').slice(0, killCount).forEach(u => { u.alive = false; u.tier = 0; });
+  const r = GC.checkEnd(g);
+  ok(r && r.winner === 'A' && r.reason.indexOf('有生力量') >= 0, '达到 35% 阈值应判歼灭胜：' + (r && r.reason));
+  // ② 控制点连续领先：1 回合不触发，达到 K.VP_WIN_HOLD_TURNS 触发任务达成
+  const g2 = mk();
+  g2.scenario.vps.forEach((v, i) => { v.owner = i < 3 ? 'A' : 'B'; });
+  g2.vpLeadStreak = { A: 1, B: 0 };
+  eq(GC.checkEnd(g2), null, '仅领先 1 回合不应提前结束');
+  g2.vpLeadStreak = { A: GC.K.VP_WIN_HOLD_TURNS, B: 0 };
+  const r2 = GC.checkEnd(g2);
+  ok(r2 && r2.winner === 'A' && r2.reason.indexOf('控制点优势') >= 0, '连续领先应判任务达成：' + (r2 && r2.reason));
+  // ③ 分类器将新终局原因归入任务达成
+  const BC = require('./balance-check.js');
+  eq(BC.classifyReason('连续 2 回合保持控制点优势（3 : 1），战役目标达成'), 'task');
+});
+
+/* =========================================================================
+ * 27. 规则一致性回归（v1.46 · D-3 / B4 / B8）
+ *   目的：把「引擎—UI 同口径」写成可复现断言，防止情报门槛 / 曲射预览 /
+ *   托管账单一类问题在后续迭代中复发。
+ * ====================================================================== */
+group('27. 规则一致性回归（v1.46 · D-3 / B4 / B8）');
+
+t('D-3 引擎—UI 同口径：炮兵曲射预览与 fireOption / validateOrder / 实际结算一致', () => {
+  const g = duel();
+  const art = GC.spawnUnit(g, 'U08', 'A', 6, 6);
+  art.deployLeft = 0;                                   // 自走炮需完成阵地展开
+  const base = GC.spawnUnit(g, 'U15', 'B', 16, 6);      // 距离 10：曲射（14）在程内，无直瞄射程、不会还击
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', base.id, 3);
+  // ① UI 预览路径：fireOption（射程 + 视线）→ computeShot(…, intelTargetView, kind)
+  const tpos = GC.intelTargetPos(g, 'A', base);
+  const opt = GC.fireOption(g, art, tpos);
+  ok(opt.ok, '炮兵对 10 格目标应可射击');
+  eq(opt.kind, 'indirect', '直瞄射程为 0 的炮兵，预览必须走曲射（不应再显示「超出直瞄条件」）');
+  const calc = GC.computeShot(g, art, GC.intelTargetView(g, 'A', base), opt.kind);
+  // ② 引擎口径：同一 mode 的指令必须被接受（预览能打 ⇔ 引擎放行）
+  eq(GC.validateOrder(g, art, { order: 'O03', targetId: base.id, mode: opt.kind }).length, 0, '预览可打时引擎必须放行');
+  // ③ 实际结算的 kind 与 H 必须与预览逐位一致
+  const sub = GC.submitOrder(g, art.id, { order: 'O03', targetId: base.id, mode: opt.kind });
+  ok(sub.ok, '应能下达火力打击：' + JSON.stringify(sub.errors));
+  const res = GC.endCommandPhase(g);
+  const fire = res.events.find(e => e.type === 'fire' && e.unit === art.id && e.target === base.id);
+  ok(fire, '应产生开火事件');
+  eq(fire.kind, opt.kind, '结算射击方式应与预览一致');
+  near(fire.H, calc.H, 1e-9, '结算命中 H 应与预览一致');
+  near(fire.ED, calc.ED, 1e-9, '结算期望伤害应与预览一致');
+});
+
+t('D-3 预览不放宽规则：超程 / 无视线时 fireOption 与 validateOrder 同结论', () => {
+  // ① 超出曲射射程：预览不可打，引擎两种模式都拒绝
+  const g = duel();
+  const art = GC.spawnUnit(g, 'U09', 'A', 4, 4);        // 牵引炮曲射 12
+  art.deployLeft = 0;
+  const far = GC.spawnUnit(g, 'U15', 'B', 20, 4);       // 16 格
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', far.id, 3);
+  const opt = GC.fireOption(g, art, GC.intelTargetPos(g, 'A', far));
+  eq(opt.ok, false, '超程时预览必须标为不可打');
+  ok(GC.validateOrder(g, art, { order: 'O03', targetId: far.id, mode: 'indirect' }).join('').indexOf('超出射程') >= 0, '引擎应拒绝超程曲射');
+  ok(GC.validateOrder(g, art, { order: 'O03', targetId: far.id, mode: 'direct' }).length > 0, '引擎应拒绝直瞄（无直瞄射程）');
+  // ② 直瞄视线被遮挡：预览改用曲射，引擎拒绝直瞄、接受曲射
+  const g2 = duel();
+  const tank = GC.spawnUnit(g2, 'U05', 'A', 6, 6);      // 直瞄 6 / 曲射 7
+  const foe = GC.spawnUnit(g2, 'U01', 'B', 8, 6);
+  GC.setTerrain(g2, 7, 6, 'T04');                       // 中间格林地遮挡视线
+  GC.startBattle(g2);
+  GC.setIntel(g2, 'A', foe.id, 3);
+  const opt2 = GC.fireOption(g2, tank, GC.intelTargetPos(g2, 'A', foe));
+  eq(opt2.kind, 'indirect', '直瞄视线被遮挡时预览应改用曲射');
+  ok(GC.validateOrder(g2, tank, { order: 'O03', targetId: foe.id, mode: 'direct' }).join('').indexOf('无视线') >= 0, '引擎应拒绝无视线直瞄');
+  eq(GC.validateOrder(g2, tank, { order: 'O03', targetId: foe.id, mode: 'indirect' }).length, 0, '引擎应接受曲射');
+});
+
+t('D-3 情报门槛对曲射同样生效：L1 时预览可算，引擎仍必须拒绝', () => {
+  const g = duel();
+  const art = GC.spawnUnit(g, 'U08', 'A', 6, 6);
+  art.deployLeft = 0;
+  const foe = GC.spawnUnit(g, 'U01', 'B', 12, 6);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 1);                        // 仅「那里有个东西」
+  const opt = GC.fireOption(g, art, GC.intelTargetPos(g, 'A', foe));
+  ok(opt.ok, '预览只按射程 / 视线判定，不看情报等级（情报门槛由引擎统一把关）');
+  const errs = GC.validateOrder(g, art, { order: 'O03', targetId: foe.id, mode: opt.kind });
+  ok(errs.join('').indexOf('情报不足') >= 0, '引擎必须按情报门槛拒绝：' + errs.join('|'));
+  GC.setIntel(g, 'A', foe.id, 2);
+  eq(GC.validateOrder(g, art, { order: 'O03', targetId: foe.id, mode: 'indirect' }).length, 0, 'L2 起应放行曲射');
+});
+
+t('B4 地形防御口径：上图数值 = TERRAIN.defBonus，防御姿态下按该值降低被命中', () => {
+  eq(GC.TERRAIN.T06.defBonus, 0.25, '工事防御 +25%');
+  eq(GC.TERRAIN.T08.defBonus, 0.20, '丘陵防御 +20%');
+  eq(GC.TERRAIN.T05.defBonus, 0.15, '居民区防御 +15%');
+  const g = duel();
+  const shooter = GC.spawnUnit(g, 'U05', 'A', 6, 6);
+  const tgt = GC.spawnUnit(g, 'U01', 'B', 8, 6);
+  GC.startBattle(g);
+  tgt.stance = 'defend';
+  GC.setTerrain(g, 8, 6, 'T01');
+  const plain = GC.computeShot(g, shooter, tgt, 'direct');
+  GC.setTerrain(g, 8, 6, 'T08');
+  const hill = GC.computeShot(g, shooter, tgt, 'direct');
+  near(plain.H - hill.H, GC.TERRAIN.T08.defBonus, 0.011, '丘陵防御加成应使被命中 −0.20');
+  ok(hill.ED < plain.ED, '丘陵遮蔽应同时降低期望伤害');
+});
+
+t('B8 autoPlan：托管预案的 CP 与实际扣点同口径，前出暴露预演与实际一致', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 3, 3);                    // 指挥所
+  const base = GC.spawnUnit(g, 'U15', 'A', 4, 4);       // 补给基地
+  const thirsty = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  thirsty.ammo = 40;                                    // ≤ 紧急补给阈值 70
+  GC.spawnUnit(g, 'U01', 'B', 24, 14);
+  GC.startBattle(g);
+  const plan = GC.autoPlan(g, 'A');
+  const res = plan.items.find(i => i.order === 'O09' && i.unitId === base.id);
+  ok(res, '应预演紧急补给：' + plan.items.map(i => i.order).join('|'));
+  eq(res.cp, GC.ORDERS.O09.cp, '紧急补给应标明 1 CP');
+  eq(plan.cpTotal, res.cp, 'CP 合计应等于各条托管指令之和');
+  const cp0 = GC.cpSpent(g, 'A');
+  // 按预案逐条下达：引擎计费必须与预案账单一致（cpSpent 在补员阶段清零，故在下达后立即核对）
+  plan.items.forEach(i => {
+    const r = GC.submitOrder(g, i.unitId, {
+      order: i.order, targetId: i.targetId, targetHex: i.targetHex, auto: true, roeAuto: i.roeAuto
+    });
+    ok(r.ok, '预案条目应可原样下达：' + i.order + ' ' + JSON.stringify(r.errors));
+  });
+  eq(GC.cpSpent(g, 'A') - cp0, plan.cpTotal, '实际 CP 消耗应与预案一致');
+  const turn = GC.endCommandPhase(g);
+  ok(turn.events.some(e => e.type === 'resupply' && e.unit === base.id), '实际结算应执行紧急补给');
+  // 前出侦察预演：与 autoReconPhase 的实际暴露结果一致
+  const g2 = duel();
+  const rec = GC.spawnUnit(g2, 'U03', 'A', 5, 5);
+  GC.spawnUnit(g2, 'U54', 'B', 18, 5);
+  GC.startBattle(g2);
+  const p2 = GC.autoPlan(g2, 'A');
+  const rp = p2.recon.find(x => x.unitId === rec.id);
+  ok(rp && rp.steps > 0, '应预演前出格数：' + JSON.stringify(rp));
+  eq(rp.exposed, true, '预演应标出暴露风险');
+  const ev = [];
+  GC.autoReconPhase(g2, ev);
+  ok(ev.some(e => e.type === 'recon_exposed' && e.unit === rec.id), '实际前出应发生暴露，与预案一致');
+});
+
+/* =========================================================================
+ * 30. v1.47 崩溃闭环 / 逆境反击 / 术语统一 / 评分五维（《14》§五 B10 · C4+A12 · C5）
+ * ====================================================================== */
+group('30. v1.47 崩溃闭环 / 逆境反击 / 术语 / 评分（B10 · C4+A12 · C5）');
+
+const fsTerm = require('fs');
+const pathTerm = require('path');
+const readSrc = f => fsTerm.readFileSync(pathTerm.join(__dirname, f), 'utf8');
+
+t('B10 术语统一：源码不再出现「联合作战编队 / 编组 / 电磁压制 / 压制区」', () => {
+  const ui = readSrc('src/ui.js');
+  const core = readSrc('src/game-core.js');
+  const all = ui + core;
+  ['联合作战编队', '电磁压制', '压制区', '电磁压制范围'].forEach(w => {
+    ok(all.indexOf(w) < 0, 'UI / 引擎源码不应再出现「' + w + '」');
+  });
+  eq((ui.match(/编组/g) || []).length, 0, 'UI 源码不应再用「编组」指代集群组建');
+  ok(ui.indexOf('组建集群') >= 0, '集群组建按钮应改称「组建集群」');
+  ok(ui.indexOf('炮火压制') >= 0, '压制状态应称「炮火压制」');
+  ok(ui.indexOf('电子战覆盖区') >= 0, '干扰范围应称「电子战覆盖区」');
+  const terms = readSrc('docs/09-术语表与附录-v1.0.md');
+  ['**作战集群**', '**火力节点**', '**炮火压制**', '**电子压制**', '**电子战覆盖区**'].forEach(w => {
+    ok(terms.indexOf(w) >= 0, '《09》术语表应给出正名「' + w + '」');
+  });
+  ok(terms.indexOf('禁用「联合作战编队」') >= 0 || terms.indexOf('禁用「电磁压制」') >= 0, '《09》应显式禁停用词');
+});
+
+// 固定的补给基地做包围兵力：mob 0，AI 无法移走 → 围困判定可确定
+function ringFoes(g, q, r, n) {
+  return [[0, 1], [1, 0], [-1, 0], [0, -1], [1, -1], [-1, 1]].slice(0, n)
+    .map(([dq, dr]) => GC.spawnUnit(g, 'U15', 'B', q + dq, r + dr));
+}
+
+t('C4 崩溃风险：三条负循环逐条量化，缺一条不算崩溃边缘', () => {
+  const g = duel({ playerFaction: 'RF', aiFaction: 'US' });
+  const u = GC.spawnUnit(g, 'U01', 'A', 10, 10);
+  ringFoes(g, 10, 10, 3);
+  GC.startBattle(g);
+  u.supplyOk = false; u.chainOk = false; u.morale = 30;
+  const risk = GC.collapseRiskOf(g, u);
+  eq(risk.outnumbered, true, '3 倍围困应成立（敌 3 : 我 1）');
+  eq(risk.supplyCut, true, '断供应成立');
+  eq(risk.lowMorale, true, '士气 30 ≤ 40 应算低士气');
+  eq(risk.triple, true, '三条齐备应判定为崩溃边缘');
+  eq(risk.risk, 100, '三条齐备风险应为 100');
+  ok(risk.factors.map(f => f.key).indexOf('outnumbered') >= 0, '风险明细应列出围困');
+  u.supplyOk = true;
+  eq(GC.collapseRiskOf(g, u).triple, false, '有补给时不应判定崩溃边缘');
+  u.supplyOk = false; u.morale = 80;
+  eq(GC.collapseRiskOf(g, u).triple, false, '士气高于门槛时不应判定崩溃边缘');
+});
+
+t('A12 崩溃：第 1 回合只预警（士气保底 1、单位存活），第 2 回合有退路 → 溃退', () => {
+  const g = duel({ playerFaction: 'RF', aiFaction: 'US' });
+  const u = GC.spawnUnit(g, 'U01', 'A', 10, 10);
+  ringFoes(g, 10, 10, 3);                                  // 留出 3 个空邻格 → 有退路
+  GC.startBattle(g);
+  u.morale = 30; u.supplyOk = false; u.chainOk = false;
+  const t1 = GC.endCommandPhase(g);
+  eq(t1.events.filter(e => e.type === 'collapse_warn').length, 1, '第 1 回合应给出崩溃边缘预警');
+  eq(u.alive, true, '预警回合单位不应直接消失');
+  eq(u.collapseTurns, 1, '崩溃计数应为 1');
+  ok(u.morale >= 1, '预警回合士气应保底 ≥1（避免被士气归零抢先抹掉）：' + u.morale);
+  ok(t1.events.some(e => e.type === 'collapse_warn' && /崩溃边缘/.test(e.text)), '事件文案应含「崩溃边缘」');
+  const t2 = GC.endCommandPhase(g);
+  eq(u.alive, false, '第 2 回合仍成立应崩溃');
+  eq(t2.events.filter(e => e.type === 'rout' || e.type === 'surrender').length, 1, '应产生 1 条崩溃事件');
+  eq(t2.events.some(e => e.type === 'surrender'), false, '有退路时应溃退而非投降');
+  eq(u.losses, 0, '溃退不计战损（losses 保持 0）');
+});
+
+t('A12 投降：可退格 ≤1（合围）→ 投降并计战损', () => {
+  const g = duel({ playerFaction: 'RF', aiFaction: 'US' });
+  const u = GC.spawnUnit(g, 'U01', 'A', 10, 10);
+  ringFoes(g, 10, 10, 5);                                   // 6 邻格封 5 个 → 可退格 1
+  GC.startBattle(g);
+  u.morale = 30; u.supplyOk = false; u.chainOk = false;
+  eq(GC.retreatGaps(g, u), 1, '可退格应为 1');
+  eq(GC.retreatRouteExists(g, u), true, '严格意义上仍有 1 个可退格');
+  GC.endCommandPhase(g);
+  const t2 = GC.endCommandPhase(g);
+  const sur = t2.events.filter(e => e.type === 'surrender');
+  eq(sur.length, 1, '可退格 ≤1 视为合围，应投降');
+  eq(u.alive, false, '投降后应退出战场');
+  eq(u.losses, 1, '投降应按覆没口径计战损');
+  eq(sur[0].gaps, 1, '投降事件应记录可退格数');
+  ok(/投降/.test(sur[0].text) && /战损/.test(sur[0].text), '投降事件应写明计战损：' + sur[0].text);
+});
+
+t('A12 合围口径：可退格 ≥2 仍然只溃退，不投降', () => {
+  const g = duel({ playerFaction: 'RF', aiFaction: 'US' });
+  const u = GC.spawnUnit(g, 'U01', 'A', 10, 10);
+  ringFoes(g, 10, 10, 4);                                   // 留 2 个可退格
+  GC.startBattle(g);
+  u.morale = 30; u.supplyOk = false; u.chainOk = false;
+  eq(GC.retreatGaps(g, u), 2, '可退格应为 2');
+  GC.endCommandPhase(g);
+  const t2 = GC.endCommandPhase(g);
+  eq(t2.events.filter(e => e.type === 'surrender').length, 0, '可退格 2 不应投降');
+  eq(t2.events.filter(e => e.type === 'rout').length, 1, '应溃退');
+  eq(u.losses, 0, '溃退不计战损');
+});
+
+t('A12 崩溃解除：条件不再成立时计数清零并提示脱离崩溃边缘', () => {
+  const g = duel({ playerFaction: 'RF', aiFaction: 'US' });
+  const u = GC.spawnUnit(g, 'U01', 'A', 10, 10);
+  const foes = ringFoes(g, 10, 10, 3);
+  GC.startBattle(g);
+  u.morale = 30; u.supplyOk = false; u.chainOk = false;
+  GC.endCommandPhase(g);
+  eq(u.collapseTurns, 1, '先进入崩溃边缘');
+  foes.forEach(f => { f.alive = false; });                  // 解除围困
+  const t2 = GC.endCommandPhase(g);
+  eq(u.collapseTurns, 0, '围困解除后崩溃计数应清零');
+  ok(t2.events.some(e => e.type === 'collapse_relieved' && e.unit === u.id), '应提示脱离崩溃边缘');
+  eq(u.alive, true, '解除后不应崩溃');
+});
+
+t('C4 种花家：同一处境不崩溃、不投降，转入「逆境反击」且士气有下限', () => {
+  const g = duel({ playerFaction: 'CN', aiFaction: 'US' });
+  const cn = GC.spawnUnit(g, 'U40', 'A', 10, 10);
+  ringFoes(g, 10, 10, 6);                                   // 全包围，其它阵营会投降
+  GC.startBattle(g);
+  eq(GC.isLastStandFaction(cn), true, '种花家应识别为逆境反击阵营');
+  cn.morale = 30; cn.supplyOk = false; cn.chainOk = false;
+  const t1 = GC.endCommandPhase(g);
+  eq(cn.alive, true, '种花家部队不应崩溃/投降');
+  eq(cn.lastStand, true, '应转入逆境反击');
+  ok(t1.events.some(e => e.type === 'last_stand' && e.unit === cn.id), '应给出逆境反击状态提示');
+  cn.morale = 8; cn.supplyOk = false;
+  const t2 = GC.endCommandPhase(g);
+  eq(cn.alive, true, '连续绝境仍不应溃散');
+  ok(cn.morale >= GC.K.COLLAPSE.lastStand.moraleFloor, '士气不应低于下限 ' + GC.K.COLLAPSE.lastStand.moraleFloor + '，实际 ' + cn.morale);
+  eq(t2.events.filter(e => e.type === 'rout' || e.type === 'surrender').length, 0, '不应产生溃退/投降事件');
+  eq(cn.collapseTurns, 0, '种花家不参与崩溃计数');
+});
+
+t('C4 逆境反击结算生效：命中 +0.05、防御 ×1.2（Δ逆境项与 ED 双向可验）', () => {
+  const g = duel({ playerFaction: 'CN', aiFaction: 'US' });
+  const cn = GC.spawnUnit(g, 'U40', 'A', 6, 6);
+  const foe = GC.spawnUnit(g, 'U05', 'B', 11, 6);
+  GC.startBattle(g);
+  // 让目标蹲工事并取防御姿态，把 H 压到未饱和区间（H 夹在 0.05~0.95）
+  GC.setTerrain(g, 11, 6, 'T06');
+  foe.stance = 'defend';
+  cn.lastStand = false;
+  const off = GC.computeShot(g, cn, foe, 'direct');
+  cn.lastStand = true;
+  const on = GC.computeShot(g, cn, foe, 'direct');
+  eq(off.dLastStand, 0, '未进入逆境时不应有 Δ逆境');
+  near(on.dLastStand, GC.K.COLLAPSE.lastStand.hitBonus, 1e-6, '逆境命中项应等于配置值 +0.05');
+  ok(on.H < GC.K.H_MAX && off.H < GC.K.H_MAX, '用例应落在未饱和区间：' + off.H + ' / ' + on.H);
+  // 逆境同时抬火力（Δatk 变化）与命中（+0.05），故合计提升 = Δatk 差 + 命中项
+  near(on.H - off.H, (on.dAtk - off.dAtk) + GC.K.COLLAPSE.lastStand.hitBonus, 1e-6, '命中合计应提高「Δatk 增量 + 0.05」');
+  ok(on.H > off.H, '逆境合计命中应更高：' + off.H + ' → ' + on.H);
+  ok(on.ED > off.ED, '逆境火力 ×1.15 应抬高期望伤害：' + off.ED + ' → ' + on.ED);
+  // 防御端：由敌军视角计算，CN 逆境使被命中更难
+  cn.lastStand = false;
+  const defOff = GC.computeShot(g, foe, cn, 'direct');
+  cn.lastStand = true;
+  const defOn = GC.computeShot(g, foe, cn, 'direct');
+  eq(defOn.targetLastStand, true, '应识别目标处于逆境反击');
+  ok(defOn.H < defOff.H, '逆境防御 ×1.2 应降低被命中：' + defOff.H + ' → ' + defOn.H);
+});
+
+t('C4 逆境反击：被命中后对攻击者还击一次（耗弹、有事件、命中则造成伤害）', () => {
+  const g = duel({ playerFaction: 'CN', aiFaction: 'US' });
+  const cn = GC.spawnUnit(g, 'U40', 'A', 6, 6);
+  const foe = GC.spawnUnit(g, 'U05', 'B', 8, 6);
+  GC.startBattle(g);
+  cn.lastStand = true;
+  let hits = 0, events = 0, dmgSeen = 0, textOk = true;
+  for (let i = 0; i < 60; i++) {
+    cn.ammo = 200;
+    foe.alive = true; foe.tier = 4; foe.dmgAcc = 0;            // 复原被还击目标，隔离单次还击
+    const ev = [];
+    const fired = GC.lastStandCounter(g, cn, foe, ev);
+    if (fired) events++;
+    ev.filter(e => e.type === 'last_stand_counter').forEach(e => {
+      if (e.text.indexOf('逆境反击') < 0) textOk = false;
+      if (e.hit) { hits++; dmgSeen += e.damage; }
+    });
+  }
+  eq(events, 60, '逆境部队每次被命中都应还击');
+  ok(textOk, '还击事件文案应含「逆境反击」');
+  ok(hits > 0, '60 次还击中至少应有命中（命中率不低）');
+  ok(dmgSeen > 0, '命中应造成实际伤害，累计伤害 ' + dmgSeen);
+  // 非逆境不还击
+  cn.lastStand = false;
+  eq(GC.lastStandCounter(g, cn, foe, []), false, '非逆境状态不应触发还击');
+});
+
+t('C5 评分改为五维：无 intel_efficiency、满分 25、S 门槛 22', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U01', 'A', 6, 6);
+  GC.spawnUnit(g, 'U01', 'B', 10, 6);
+  GC.startBattle(g);
+  GC.endCommandPhase(g);
+  const ev = GC.evaluateBattle(g);
+  eq(ev.max, 25, '满分应为五维 25');
+  eq(ev.dims.length, 5, '维度数应为 5');
+  eq(ev.dims.map(d => d.key).join(','), 'survival,loss_ratio,speed,ammo_efficiency,objective', '维度顺序应固定');
+  eq(ev.dims.some(d => d.key === 'intel_efficiency'), false, '不应再有情报效率维度');
+  eq(ev.dims.reduce((s, d) => s + d.score, 0), ev.total, '总分应等于各维度之和');
+  eq(ev.raw.senseAct, undefined, '不应再输出感知行动次数');
+  eq(ev.raw.intelUp, undefined, '不应再输出情报升级数');
+  ok(!(ev.grade === 'S' && ev.total < 22), 'S 级必须总分 ≥22（实际 ' + ev.total + '）');
+  ok(!(ev.grade === 'A' && ev.total < 18), 'A 级必须总分 ≥18（实际 ' + ev.total + '）');
+  ok(!(ev.grade === 'B' && ev.total < 13), 'B 级必须总分 ≥13（实际 ' + ev.total + '）');
+  eq(g.stats.reconScans, undefined, '感知行动计数器已随维度移除');
+  eq(g.stats.visionScans, undefined, '视野扫描计数器已随维度移除');
 });
 
 /* =========================================================================

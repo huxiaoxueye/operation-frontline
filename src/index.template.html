@@ -216,7 +216,7 @@ canvas.map.panning{cursor:grabbing}
   display:flex;align-items:center;gap:6px;margin-bottom:6px;padding:6px 8px;font-size:11.5px;
   color:var(--gold);background:#2b2412;border:1px solid #5a4a1e;border-radius:4px;
 }
-/* ---------- 编组 / 自动托管（v1.33） ---------- */
+/* ---------- 集群组建 / 自动托管（v1.33） ---------- */
 .left-head{display:flex;align-items:center;gap:6px;margin:12px 0 7px;border-bottom:1px solid var(--line)}
 .left-head h3{margin:0;flex:1;border-bottom:none;padding:0 0 4px 7px}
 .group-btn{flex:0 0 auto;margin-bottom:3px;padding:2px 9px;font-size:11px;border-radius:4px;background:var(--bg2);border:1px solid var(--line);color:var(--fg2);cursor:pointer}
@@ -235,11 +235,74 @@ canvas.map.panning{cursor:grabbing}
 .unit-row.aim:hover{background:#2b2412;border-color:#e0b44f}
 .foe-go{margin-left:auto;font-size:10px;color:#ffd166;white-space:nowrap}
 .auto-box{margin:4px 0 8px;padding:6px 8px;border-radius:4px;background:rgba(99,196,147,.08);border:1px solid rgba(99,196,147,.28)}
+/* ── v1.46 右栏信息层级（B9）：决策卡 + 可折叠分区 + 托管预案（B8） ── */
+.decision-card{
+  margin:5px 0 8px;padding:6px 9px 7px;border-radius:5px;
+  background:linear-gradient(180deg,rgba(90,169,214,.13),rgba(90,169,214,.05));
+  border:1px solid rgba(90,169,214,.42);border-left:3px solid var(--accent);
+}
+.dc-head{display:flex;align-items:baseline;gap:7px;margin-bottom:3px}
+.dc-name{font-size:12.5px;font-weight:700;color:var(--fg);letter-spacing:.3px;margin-bottom:2px}
+.dc-t{font-size:10px;letter-spacing:2px;color:var(--accent);font-weight:700}
+.dc-state{font-size:11px;color:#9fd8ff;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc-state.todo{color:#ffd166}
+.dc-row{display:flex;gap:7px;font-size:11.5px;line-height:1.5;padding:1.5px 0}
+.dc-k{flex:0 0 72px;color:var(--fg3);font-size:10.5px;white-space:nowrap}
+.dc-v{flex:1;min-width:0;color:var(--fg);word-break:break-word;font-variant-numeric:tabular-nums}
+.sec{margin:6px 0}
+/* 可折叠分区标题用 .right 前缀提高优先级，避免被全局 button 样式覆盖 */
+.right .sec-head{
+  display:flex;align-items:center;gap:5px;width:100%;padding:3px 2px;cursor:pointer;
+  background:none;border:none;border-top:1px solid var(--line);color:var(--fg2);
+  font-size:11px;font-weight:600;letter-spacing:.4px;text-align:left;border-radius:0;
+}
+.right .sec-head:hover{color:var(--fg);border-top-color:var(--accent2);background:none}
+.sec-arrow{flex:0 0 auto;color:var(--fg3);font-size:10px}
+.sec-t{flex:0 0 auto}
+.sec-hint{flex:1;min-width:0;color:var(--fg3);font-weight:400;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.sec-body{padding:2px 0 4px}
+.sec.collapsed .sec-body{display:none}
+.plan-box{margin:4px 0 8px;padding:5px 8px;border-radius:4px;background:rgba(99,196,147,.10);border:1px solid rgba(99,196,147,.34)}
+/* v1.46（B8）：首屏常驻的托管预算行 */
+.auto-strip{display:flex;align-items:baseline;gap:6px;font-size:10.5px;line-height:1.4;padding:3px 6px;margin:4px 0 2px;border-radius:4px;background:rgba(99,196,147,.12);border:1px solid rgba(99,196,147,.30)}
+.as-k{flex:0 0 auto;color:#8fd6a8;font-weight:700;letter-spacing:.5px}
+.as-v{flex:1;min-width:0;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-head{display:flex;align-items:baseline;gap:6px;margin-bottom:3px}
+.plan-title{font-size:10.5px;color:#8fd6a8;font-weight:700;flex:1;min-width:0}
+.plan-cp{font-size:10.5px;color:var(--fg3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.plan-cp.spend{color:#ffd166;font-weight:700}
+.plan-row{display:flex;align-items:baseline;gap:6px;font-size:10.5px;line-height:1.45;padding:1px 0;border-bottom:1px dashed rgba(255,255,255,.045)}
+.plan-row:last-child{border-bottom:none}
+.plan-k{flex:0 0 88px;color:#9fd8c0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-v{flex:1;min-width:0;color:var(--fg2);word-break:break-word}
+.plan-cp2{flex:0 0 auto;color:#ffd166;font-weight:700;font-variant-numeric:tabular-nums}
+.plan-row.risk .plan-v{color:#ffb49a}
+.plan-row.recon .plan-k{color:#a9dcff}
+.plan-empty{font-size:10.5px;color:var(--fg3);padding:2px 0}
+.plan-foot{font-size:10px;color:var(--fg3);padding-top:3px;line-height:1.45}
+.plan-foot.warn{color:#e8c070}
+.tips-box{margin:2px 0}
+/* v1.47：图例里的掩体符号改成与地图同款的淡色晕染 + 三点，不再用数字块 */
+.lg-cover{width:15px!important;height:15px;flex:0 0 15px!important;border-radius:3px;
+  background:
+    radial-gradient(circle at 31% 74%, rgba(210,186,140,.95) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 50% 74%, rgba(210,186,140,.95) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 69% 74%, rgba(210,186,140,.95) 0 1px, transparent 1.6px),
+    rgba(210,186,140,.16);
+  box-shadow:inset 0 0 0 1px rgba(210,186,140,.22)}
+
 .unit-auto{margin:6px 0}
 .auto-row{display:flex;gap:6px;font-size:11px;line-height:1.5;padding:1px 0}
 .auto-k{flex:0 0 42px;color:#8fd6a8;font-weight:600}
 .auto-v{flex:1;color:var(--fg2);word-break:break-word}
 .cluster-manage{margin:6px 0;padding:6px 8px;border-radius:4px;background:rgba(224,180,79,.07);border:1px solid rgba(224,180,79,.3)}
+.roe-box{margin:6px 0;padding:6px 8px;border-radius:4px;background:rgba(120,200,255,.06);border:1px solid rgba(120,200,255,.26)}
+.roe-title{font-size:11px;color:#9fd8ff;margin-bottom:4px;font-weight:600}
+/* v1.46（B9）：ROE 压成「标题 + 当前值 + 三个按钮」，说明改由 hover 提供，首屏不再被长文占用 */
+.roe-title{display:flex;align-items:baseline;gap:6px;margin-bottom:3px}
+.roe-cur{margin-left:auto;font-weight:700;color:#cfe8ff;font-size:10.5px}
+.roe-box{padding:5px 8px;margin:5px 0}
+.roe-btn.active{background:#17324a;border-color:#3d7ea6;color:#dff0ff}
 .cm-title{font-size:11px;color:#ffd166;margin-bottom:4px}
 .cl-member{display:flex;align-items:center;gap:5px;font-size:11px;padding:2px 0;border-bottom:1px dashed rgba(255,255,255,.06)}
 .cl-m-name{flex:1 1 80px;cursor:pointer;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -274,6 +337,7 @@ canvas.map.panning{cursor:grabbing}
   width:22px;height:22px;flex:0 0 22px;border-radius:3px;background:var(--fc,#3a4655);
   display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;color:#0d1117;
 }
+.u-badge.wide{width:26px;flex:0 0 26px;font-size:8.5px;letter-spacing:-0.5px;line-height:1.05;text-align:center;}
 .u-info{flex:1;min-width:0}
 .u-name{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:3px}
 .u-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -517,6 +581,12 @@ button:focus-visible,.obtn:focus-visible,.hint-toggle:focus-visible{outline:2px 
 /* 任务目标卡：胜利条件与进度常驻右栏 */
 .obj-box{background:rgba(10,15,22,.5);border:1px solid var(--line);border-left:2px solid var(--gold);border-radius:4px;padding:6px 9px;margin-bottom:2px}
 .obj-title{font-size:12px;color:var(--fg);line-height:1.5;font-weight:600}
+/* v1.46（B9）：选中单位时任务目标压成单行、指令说明单行截断，把首屏让给决策卡与敌方列表 */
+.obj-box.compact{padding:3px 8px;display:flex;gap:8px;align-items:baseline}
+.obj-box.compact .obj-title{display:block;flex:1;min-width:0;font-size:11px;line-height:1.3;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.obj-box.compact .obj-prog{flex:0 0 auto;font-size:10.5px;line-height:1.3;margin-top:0;white-space:nowrap}
+.right .order-dock .odesc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dc-row{line-height:1.4}
 .obj-prog{font-size:11px;color:var(--fg2);line-height:1.55;margin-top:3px;font-variant-numeric:tabular-nums}
 .panel.right{padding-bottom:22px}
 .panel h3{margin:12px 0 6px}
@@ -547,6 +617,9 @@ button.coach-close{margin-top:5px;padding:2px 8px;font-size:10.5px}
 /* 敌方行：长单位名不再把命中预估挤成竖排——放不下时整块换行 */
 .unit-row.foe{flex-wrap:wrap;row-gap:1px}
 .unit-row.foe .dv{flex:0 0 auto;white-space:nowrap}
+.dv-break{flex:1 0 100%;font-size:10px;line-height:1.35;color:#9fb0c4;font-family:"Cascadia Mono",Consolas,monospace;word-break:break-word}
+.hud-box.fx-cue .fx-info{font-weight:600;white-space:nowrap}
+.hud-box.fx-cue button{padding:2px 8px;font-size:11px}
 .logbar{position:relative}
 button.log-toggle{margin-top:3px;padding:1px 5px;font-size:10.5px;line-height:1.3;background:var(--bg2);color:var(--fg3);border:1px solid var(--line);border-radius:3px;cursor:pointer;align-self:flex-start}
 button.log-toggle:hover{color:var(--fg);border-color:var(--accent2)}
