@@ -1930,7 +1930,7 @@ function connect(wsUrl) {
     ok(polish.badRows === 0, '左栏单位行状态条不溢出且名称可截断：bad=' + polish.badRows);
     ok(polish.undoBtn && polish.undoDisabled0 === false, '顶栏应提供可用的「重来本回合」按钮');
     ok(polish.hintOpen1 === true && polish.hintTips >= 10 && polish.hintOpen2 === false, '点击「作战目标」可展开 / 收起完整提示：' + polish.hintTips);
-    ok(polish.lgItems === 13 && polish.lgSyms === 6 && polish.lgGrid2 === false, '图例可展开（13 地形 + 6 符号，含 v1.46 地形防御晕染说明）并可再次收起：' + polish.lgItems + '/' + polish.lgSyms);
+    ok(polish.lgItems === 13 && polish.lgSyms === 8 && polish.lgGrid2 === false, '图例可展开（13 地形 + 8 符号，含 v1.46 地形防御晕染 + v1.48 射界/目标弧/烟幕说明）并可再次收起：' + polish.lgItems + '/' + polish.lgSyms);
     await shot('34-界面优化-初始');
     const polish2 = await evaluate(`(function(){
       var st = window.__GAME__, GC = window.GameCore;
@@ -2386,6 +2386,75 @@ function connect(wsUrl) {
       ok(v147terms.page.indexOf(w) < 0, '页面不应再出现停用词「' + w + '」');
     });
     eq(consoleErrors.length, 0, 'v1.47 状态提示与术语渲染不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
+
+    /* ------------------------------------------- 41. v1.48 射界 / 目标弧 / 烟幕 / 体系态势 */
+    group('41. v1.48 机动硬规则 · 射界 / 目标弧 / 烟幕 / 体系态势');
+
+    const v148 = await evaluate(`(function(){
+      var st = window.__GAME__, G = st.game, GC = st.core;
+      var us = G.units.filter(function(x){ return x.side==='A' && x.alive && x.form!=='C' && x.role!=='airbase' && x.proto.direct>0; });
+      var u = us[0];
+      if (!u) return { ok:false };
+      st.selectUnit(u.id);
+      var right = document.querySelector('.right');
+      var rows = [].map.call(right.querySelectorAll('.d-row'), function(r){ return r.textContent; }).join('|');
+      var arcBtns = [].map.call(right.querySelectorAll('.arc-btn'), function(b){ return b.textContent.trim(); });
+      var target = null, bs = right.querySelectorAll('.arc-btn');
+      for (var i=0;i<bs.length;i++){ if (bs[i].textContent.indexOf('全向')>=0) target = bs[i]; }
+      if (target) target.click();
+      return { ok:true, facing: GC.facingOf(u), arc:u.arc, rows:rows, arcBtns:arcBtns.join('|') };
+    })()`);
+    ok(v148.ok, '应能选中己方直瞄单位检查射界 / 目标弧读数');
+    ok(v148.arcBtns.indexOf('正面') >= 0 && v148.arcBtns.indexOf('宽') >= 0 && v148.arcBtns.indexOf('全向') >= 0,
+      '右栏应提供目标弧三档设置（正面 / 宽 / 全向），实际 ' + v148.arcBtns);
+    ok(v148.rows.indexOf('朝向 / 射界') >= 0, '单位详情应能读出「朝向 / 射界」');
+    ok(v148.rows.indexOf('目标弧') >= 0, '单位详情应能读出「目标弧」');
+    ok(v148.rows.indexOf('疲劳') >= 0, '单位详情应能读出「疲劳」');
+    eq(v148.arc, 'full', '点击「全向」后目标弧应切换为 full，实际 ' + v148.arc);
+
+    const v148smoke = await evaluate(`(function(){
+      var st = window.__GAME__, G = st.game, GC = st.core;
+      var art = G.units.filter(function(x){ return x.side==='A' && x.alive && GC.smokeCapable(x); })[0];
+      // 当前编成可能没有炮兵 / 工兵：直接用测试钩子补一个自走炮连，保证回归口径确定
+      if (!art) {
+        var spot = null, cells = Array.from(G.map.cells.values());
+        for (var i=0;i<cells.length;i++){
+          var c = cells[i];
+          if (c.terrain === 'T07' || c.terrain === 'T11' || c.terrain === 'T12') continue;
+          if (GC.foreignOccupant(G, c.q, c.r, null)) continue;
+          if (c.q > 2 && c.q < G.scenario.spec.width - 3) { spot = c; break; }
+        }
+        if (!spot) return { ok:false, reason:'无空格可放置炮兵' };
+        art = GC.spawnUnit(G, 'U08', 'A', spot.q, spot.r);
+      }
+      if (!art) return { ok:false, reason:'编成中无发烟单位' };
+      st.selectUnit(art.id);
+      var dock = document.querySelector('.dock-pin') || document.querySelector('.right');
+      var labels = [].map.call(dock.querySelectorAll('button'), function(b){ return b.textContent.trim(); }).join('|');
+      return { ok:true, labels: labels };
+    })()`);
+    ok(v148smoke.ok, '编成中应有具备发烟能力的单位：' + (v148smoke.reason || ''));
+    ok((v148smoke.labels || '').indexOf('烟幕') >= 0, '炮兵 / 工兵指令坞应出现「烟幕」：' + v148smoke.labels);
+
+    const v148sys = await evaluate(`(function(){
+      var btns = document.querySelectorAll('.maptools button'), b = null;
+      for (var i=0;i<btns.length;i++){ if (btns[i].textContent.trim()==='体系') b = btns[i]; }
+      if (!b) return { ok:false };
+      b.click();
+      var legend = document.querySelector('.sys-legend');
+      var secs = [].filter.call(document.querySelectorAll('.sec-t'), function(t){ return t.textContent.indexOf('体系态势')>=0; });
+      return { ok:true, on: b.classList.contains('on'), hasLegend: !!legend,
+               legendTxt: legend ? legend.textContent : '', secs: secs.length };
+    })()`);
+    ok(v148sys.ok, '地图工具栏应有「体系」图层开关');
+    ok(v148sys.on, '点击后「体系」按钮应处于开启态');
+    ok(v148sys.hasLegend, '开启后应出现体系态势图例');
+    ['制空权', '防空覆盖', '天基覆盖', '电子战覆盖区', '预警窗口'].forEach(function(w){
+      ok((v148sys.legendTxt || '').indexOf(w) >= 0, '体系态势图层应在一层里读出「' + w + '」');
+    });
+    ok(v148sys.secs > 0, '右栏应有「体系态势（多域）」分区');
+    await shot('41-v148体系图层与射界');
+    eq(consoleErrors.length, 0, 'v1.48 射界 / 体系图层渲染不应产生页面异常，实际 ' + consoleErrors.length + (consoleErrors.length ? '：' + consoleErrors.slice(0, 2).join(' | ') : ''));
 
     console.log('\n' + '═'.repeat(56));
     console.log('通过 ' + pass + ' / ' + (pass + fail) + (fail ? '   失败 ' + fail : '   全部通过'));

@@ -303,6 +303,20 @@ canvas.map.panning{cursor:grabbing}
 .roe-cur{margin-left:auto;font-weight:700;color:#cfe8ff;font-size:10.5px}
 .roe-box{padding:5px 8px;margin:5px 0}
 .roe-btn.active{background:#17324a;border-color:#3d7ea6;color:#dff0ff}
+/* v1.48（C3）：多域统一「体系态势」面板 */
+.sys-box{margin:6px 0;padding:6px 8px;border-radius:4px;background:rgba(140,210,255,.05);border:1px solid rgba(140,210,255,.22)}
+.sys-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.sys-title{font-size:11px;color:#9fd8ff;font-weight:600}
+.sys-head .obtn{margin-left:auto}
+.sys-box .d-row{padding:1px 0}
+.sys-detail{font-size:10px;color:var(--fg3);line-height:1.35;margin:0 0 3px 2px}
+.arc-btn.active{background:#17324a;border-color:#3d7ea6;color:#dff0ff}
+/* v1.48：体系态势图层图例（地图左下）——.hud-box 默认是横向 flex，这里要竖排 */
+.sys-legend{flex-direction:column;align-items:stretch;gap:2px}
+.sys-legend .lg-title{margin-bottom:2px}
+.sys-legend .d-row{display:flex;gap:8px;align-items:baseline;font-size:10.5px;line-height:1.55;border-bottom:none;padding:0}
+.sys-legend .dk{min-width:86px;font-weight:600;color:#cfe0f2;flex:none}
+.sys-legend .dv{color:var(--fg2);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-title{font-size:11px;color:#ffd166;margin-bottom:4px}
 .cl-member{display:flex;align-items:center;gap:5px;font-size:11px;padding:2px 0;border-bottom:1px dashed rgba(255,255,255,.06)}
 .cl-m-name{flex:1 1 80px;cursor:pointer;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -303,6 +303,20 @@ canvas.map.panning{cursor:grabbing}
 .roe-cur{margin-left:auto;font-weight:700;color:#cfe8ff;font-size:10.5px}
 .roe-box{padding:5px 8px;margin:5px 0}
 .roe-btn.active{background:#17324a;border-color:#3d7ea6;color:#dff0ff}
+/* v1.48（C3）：多域统一「体系态势」面板 */
+.sys-box{margin:6px 0;padding:6px 8px;border-radius:4px;background:rgba(140,210,255,.05);border:1px solid rgba(140,210,255,.22)}
+.sys-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.sys-title{font-size:11px;color:#9fd8ff;font-weight:600}
+.sys-head .obtn{margin-left:auto}
+.sys-box .d-row{padding:1px 0}
+.sys-detail{font-size:10px;color:var(--fg3);line-height:1.35;margin:0 0 3px 2px}
+.arc-btn.active{background:#17324a;border-color:#3d7ea6;color:#dff0ff}
+/* v1.48：体系态势图层图例（地图左下）——.hud-box 默认是横向 flex，这里要竖排 */
+.sys-legend{flex-direction:column;align-items:stretch;gap:2px}
+.sys-legend .lg-title{margin-bottom:2px}
+.sys-legend .d-row{display:flex;gap:8px;align-items:baseline;font-size:10.5px;line-height:1.55;border-bottom:none;padding:0}
+.sys-legend .dk{min-width:86px;font-weight:600;color:#cfe0f2;flex:none}
+.sys-legend .dv{color:var(--fg2);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-title{font-size:11px;color:#ffd166;margin-bottom:4px}
 .cl-member{display:flex;align-items:center;gap:5px;font-size:11px;padding:2px 0;border-bottom:1px dashed rgba(255,255,255,.06)}
 .cl-m-name{flex:1 1 80px;cursor:pointer;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -858,7 +872,8 @@ O11: { id: 'O11', name: '空袭', cat: 2, catName: '火力打击', cp: 0, active
 O13: { id: 'O13', name: '天基调度', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, spaceOnly: true },
 O14: { id: 'O14', name: '战场遮断', cat: 1, catName: '指挥控制', cp: 0, active: true, passive: false, airOnly: true },
 O15: { id: 'O15', name: '防御', cat: 6, catName: '防御', cp: 1, active: true, passive: false },
-O16: { id: 'O16', name: '火箭军支援', cat: 2, catName: '火力打击', cp: 2, active: true, passive: false, hqOnly: true }
+O16: { id: 'O16', name: '火箭军支援', cat: 2, catName: '火力打击', cp: 2, active: true, passive: false, hqOnly: true },
+O17: { id: 'O17', name: '烟幕', cat: 4, catName: '工程', cp: 1, active: true, passive: false, smokeOnly: true }
 };
 const AMMO_COST = { direct: 10, ap: 15, indirect: 20 };
 const K = {
@@ -938,6 +953,35 @@ counterAmmo: 5          // 每次反击耗弹
 OVERWATCH: {
 enabled: true,
 maxPerTurn: 1
+},
+STACKING: { enabled: true },
+ZOC: { enabled: true, ignoreAir: true, jumpIgnores: true, pathPenalty: 1000 },
+FACING: {
+rearBlindHalf: 2,
+aaHalf: 3,
+arc: { front: 1, wide: 2, full: 3 },
+arcName: { front: '正面 ±60°', wide: '宽 ±120°', full: '全向 360°' },
+defaultArc: 'wide'
+},
+SMOKE: {
+turns: 2,               // 持续回合数
+radius: 1,              // 覆盖半径（hex）
+losBlock: true,         // 遮挡直瞄视线
+hitPenalty: 0.15,       // 目标处于烟幕中：命中 −0.15
+defMult: 1.20,          // 目标处于烟幕中：防御效能 ×1.20
+cp: 1,                  // 指挥点消耗
+engineerRadius: 1       // 工兵只能在自身相邻投送（发烟手榴弹）
+},
+FATIGUE: {
+max: 10,
+perActive: 1,           // 每回合有主动指令（机动 / 开火等）+1
+restRecover: 2,         // 待机 / 防御 −2
+moraleThreshold: 6,     // 疲劳 ≥ 该值 → 每回合额外扣士气
+moraleHit: -2,
+hitPerPoint: 0.015,     // 每点疲劳命中 −0.015（上限 hitCap）
+hitCap: 0.09,
+atkPerPoint: 0.02,      // 每点疲劳火力 −2%（上限 atkCap）
+atkCap: 0.12
 },
 AUTO_RECON_MOVE: true,
 AUTO_RECON_MOVE_ROLES: ['recon', 'uav'],   // 自动前出的兵种（察打无人机 / 空中突击保留扫描但不自动前出，避免偏离侦察定位）
@@ -1718,6 +1762,9 @@ ammo: proto.ammo, ammoMax: proto.ammo,
 tier: 4, morale: 70, dmgAcc: 0,
 stance: 'still',            // moving | still | defend | concealed
 defendRadius: 0,            // 区域防御半径（0 = 普通防御姿态）
+facing: side === 'A' ? 0 : 3,   // 朝向（与 DIRS 同序）：A 方朝 +q，B 方朝 −q
+arc: K.FACING.defaultArc,       // 目标弧（自动交战纪律）：front / wide / full
+fatigue: 0,                     // 疲劳（0~K.FATIGUE.max）
 movedThisTurn: false,       // 指挥所本回合是否移动（移动则当回合指挥链中断，v1.27）
 orders: [],
 deployLeft: proto.deploy,
@@ -1788,6 +1835,79 @@ const list = game.units.filter(u => u.alive && !u.withdrawn && u.q === q && u.r 
 for (const u of list) if (u.form !== 'C') return u;
 return list[0] || null;
 }
+function isOccupyingUnit(u) {
+return !!u && u.alive && !u.withdrawn && u.form !== 'C';
+}
+function occupancyGroupOf(game, u) {
+if (!u) return null;
+const c = (game.clusters || []).find(cl => (cl.unitIds || []).indexOf(u.id) >= 0);
+return c ? 'C' + c.id : 'U' + u.id;
+}
+function foreignOccupant(game, q, r, group) {
+for (const u of game.units) {
+if (!isOccupyingUnit(u)) continue;
+if (u.q !== q || u.r !== r) continue;
+if (group && occupancyGroupOf(game, u) === group) continue;
+return u;
+}
+return null;
+}
+function occupancyBlockSet(game, unit, extra) {
+const group = occupancyGroupOf(game, unit);
+const set = new Set();
+if (K.STACKING.enabled) {
+for (const u of game.units) {
+if (!isOccupyingUnit(u) || u.id === unit.id) continue;
+if (group && occupancyGroupOf(game, u) === group) continue;
+set.add(hkey(u.q, u.r));
+}
+}
+if (extra) for (const k of extra) set.add(k);
+return set;
+}
+function reservedHexSet(game, unit) {
+const group = occupancyGroupOf(game, unit);
+const set = new Set();
+if (!K.STACKING.enabled) return set;
+for (const u of game.units) {
+if (!u.alive || u.withdrawn || u.id === unit.id) continue;
+if (group && occupancyGroupOf(game, u) === group) continue;
+for (const o of (u.orders || [])) {
+const p = (o.order === 'O01' && o.path && o.path.length) ? o.path[o.path.length - 1]
+: (o.order === 'O12' && o.disengage && o.disengage.path && o.disengage.path.length) ? o.disengage.path[o.disengage.path.length - 1]
+: null;
+if (p) set.add(hkey(p.q, p.r));
+}
+}
+return set;
+}
+function zocSourceUnits(game, side) {
+return aliveUnits(game, side).filter(u => {
+if (u.form === 'C' || u.role === 'airbase') return false;
+if (K.ZOC.ignoreAir && u.proto && u.proto.air) return false;
+return true;
+});
+}
+function zocHexSet(game, side) {
+if (!K.ZOC.enabled) return new Set();
+const src = zocSourceUnits(game, side);
+let sig = side + ':' + src.length;
+for (const e of src) sig += '|' + e.q + ',' + e.r;
+if (game._zocCache && game._zocCache.sig === sig) return game._zocCache.set;
+const set = new Set();
+for (const e of src) {
+for (const h of hneighbors(e)) {
+if (game.map.cells.has(hkey(h.q, h.r))) set.add(hkey(h.q, h.r));
+}
+}
+game._zocCache = { sig: sig, set: set };
+return set;
+}
+function inZoc(game, side, hex) {
+if (!K.ZOC.enabled || !hex) return false;
+for (const e of zocSourceUnits(game, side)) if (hdist(e, hex) === 1) return true;
+return false;
+}
 function factionOf(game, side) { return FACTIONS[side === 'A' ? game.playerFaction : game.aiFaction]; }
 function tagsOf(game, side) { return factionOf(game, side).tags; }
 function effectiveVision(game, u) {
@@ -1823,11 +1943,71 @@ if (!c) return Infinity;
 if (c.road) return 1;
 return TERRAIN[c.terrain].mp;
 }
-function findPath(map, start, goal, maxCost, flat) {
+function smokeAt(game, hex) {
+if (!game || !game.smokes || !hex) return null;
+for (const s of game.smokes) {
+if (s.turnsLeft <= 0) continue;
+if (hdist(s, hex) <= (s.radius || 0)) return s;
+}
+return null;
+}
+function inSmoke(game, hex) { return !!smokeAt(game, hex); }
+function smokeBlocksLOS(game, from, to) {
+if (!K.SMOKE.losBlock || !game.smokes || !game.smokes.length) return false;
+const line = hline(from, to);
+for (let i = 1; i < line.length - 1; i++) if (inSmoke(game, line[i])) return true;
+return false;
+}
+function smokeCapable(u) {
+if (!u || !u.alive || u.withdrawn || u.form === 'C' || u.role === 'airbase') return false;
+return !!(u.proto && (u.proto.art || u.proto.clearing));
+}
+const DIR_CUBE = DIRS.map(d => [d[0], -d[0] - d[1], d[1]]);
+function hexDirIndex(from, to) {
+const dx = to.q - from.q, dz = to.r - from.r, dy = -dx - dz;
+const len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+let best = 0, bestDot = -Infinity;
+for (let i = 0; i < 6; i++) {
+const v = DIR_CUBE[i];
+const dot = (dx * v[0] + dy * v[1] + dz * v[2]) / len;
+if (dot > bestDot) { bestDot = dot; best = i; }
+}
+return best;
+}
+function dirDelta(a, b) { const d = Math.abs((a | 0) - (b | 0)) % 6; return d > 3 ? 6 - d : d; }
+function facingOf(u) { return (u && u.facing !== undefined) ? u.facing : 0; }
+function setFacing(u, dir) { if (u) u.facing = ((dir % 6) + 6) % 6; }
+function arcHalfOf(arc) { return K.FACING.arc[arc] !== undefined ? K.FACING.arc[arc] : K.FACING.arc[K.FACING.defaultArc]; }
+function firingArcHalf(kind, u, target) {
+if (!u) return K.FACING.aaHalf;
+if (kind === 'indirect') return K.FACING.aaHalf;
+if (u.form === 'C' || (u.proto && (u.proto.fixed || (u.proto.aa && target && target.proto && target.proto.air)))) return K.FACING.aaHalf;
+return K.FACING.rearBlindHalf;
+}
+function inFiringArc(u, target, kind) {
+if (!u || !target) return true;
+const half = firingArcHalf(kind, u, target);
+if (half >= 3) return true;
+return dirDelta(hexDirIndex(u, target), facingOf(u)) <= half;
+}
+function inTargetArc(u, pos) {
+if (!u || !pos) return true;
+return dirDelta(hexDirIndex(u, pos), facingOf(u)) <= arcHalfOf(u.arc);
+}
+function setArc(game, unitId, arc) {
+const u = unitById(game, unitId);
+if (!u || !u.alive) return { ok: false, error: '单位不存在' };
+if (K.FACING.arc[arc] === undefined) return { ok: false, error: '未知目标弧' };
+u.arc = arc;
+return { ok: true, arc: arc };
+}
+function findPath(map, start, goal, maxCost, flat, opts) {
+const blocked = (opts && opts.blocked) || null;
+const zoc = (opts && opts.zoc) || null;
 const startK = hkey(start.q, start.r), goalK = hkey(goal.q, goal.r);
 if (startK === goalK) return [];
-const open = [{ h: start, g: 0, f: hdist(start, goal), k: startK, parent: null }];
-const best = new Map([[startK, 0]]);
+const open = [{ h: start, g: 0, pen: 0, f: hdist(start, goal), k: startK }];
+const best = new Map([[startK, { g: 0, pen: 0 }]]);
 const came = new Map();
 let guard = 0;
 while (open.length && guard++ < 20000) {
@@ -1842,17 +2022,38 @@ return path;
 for (const nb of hneighbors(cur.h)) {
 const c = map.cells.get(hkey(nb.q, nb.r));
 if (!c) continue;
+const nk = hkey(nb.q, nb.r);
+if (blocked && blocked.has(nk)) continue;
 const step = flat ? K.FORCE_MOVE_MP : mpCost(map, nb);
 const g = cur.g + step;
 if (g > maxCost) continue;
-const nk = hkey(nb.q, nb.r);
-if (best.has(nk) && best.get(nk) <= g) continue;
-best.set(nk, g);
+const pen = cur.pen + ((zoc && zoc.has(nk) && nk !== goalK) ? K.ZOC.pathPenalty : 0);
+const prev = best.get(nk);
+if (prev && prev.g <= g && prev.pen <= pen) continue;
+best.set(nk, { g: g, pen: pen });
 came.set(nk, { q: nb.q, r: nb.r, pk: cur.k });
-open.push({ h: nb, g, f: g + hdist(nb, goal), k: nk });
+open.push({ h: nb, g: g, pen: pen, f: g + pen + hdist(nb, goal), k: nk });
 }
 }
 return null;
+}
+function planPath(game, unit, goal, maxCost, flat, extraBlocked) {
+if (!unit || !goal) return { path: null, reason: 'no_goal' };
+const foe = unit.side === 'A' ? 'B' : 'A';
+const blocked = occupancyBlockSet(game, unit, extraBlocked);
+if (blocked.has(hkey(goal.q, goal.r))) return { path: null, reason: 'goal_occupied' };
+const jump = K.ZOC.jumpIgnores && isAirAssaultUnit(unit);
+const zoc = (K.ZOC.enabled && !jump) ? zocHexSet(game, foe) : null;
+const raw = findPath(game.map, unit, goal, maxCost, flat, { blocked: blocked, zoc: zoc });
+if (raw === null) return { path: null, reason: 'unreachable' };
+if (!raw.length) return { path: [], reason: 'already_there' };
+let path = raw, zocStopped = false;
+if (zoc) {
+for (let i = 0; i < raw.length - 1; i++) {
+if (zoc.has(hkey(raw[i].q, raw[i].r))) { path = raw.slice(0, i + 1); zocStopped = true; break; }
+}
+}
+return { path: path, zocStopped: zocStopped, reason: null };
 }
 function pathCost(map, path, flat) {
 let c = 0;
@@ -1862,6 +2063,10 @@ return c;
 function reachableHexes(game, u, budget, flat) {
 const map = game.map;
 if (!u || !(budget > 0)) return [];
+const foe = u.side === 'A' ? 'B' : 'A';
+const blocked = occupancyBlockSet(game, u);
+const jump = K.ZOC.jumpIgnores && isAirAssaultUnit(u);
+const zoc = (K.ZOC.enabled && !jump) ? zocHexSet(game, foe) : null;
 const startK = hkey(u.q, u.r);
 const best = new Map([[startK, 0]]);
 const open = [{ h: { q: u.q, r: u.r }, g: 0 }];
@@ -1872,9 +2077,11 @@ for (let i = 1; i < open.length; i++) if (open[i].g < open[bi].g) bi = i;
 const cur = open.splice(bi, 1)[0];
 const ck = hkey(cur.h.q, cur.h.r);
 if (cur.g > best.get(ck)) continue;
+if (zoc && ck !== startK && zoc.has(ck)) continue;
 for (const nb of hneighbors(cur.h)) {
 const nk = hkey(nb.q, nb.r);
 if (!map.cells.has(nk)) continue;
+if (blocked.has(nk)) continue;
 const step = flat ? K.FORCE_MOVE_MP : mpCost(map, nb);
 const g = cur.g + step;
 if (g > budget) continue;
@@ -1888,11 +2095,19 @@ return out;
 }
 function fireOption(game, unit, targetPos) {
 const dist = hdist(unit, targetPos);
-const directOk = unit.proto.direct > 0 && dist <= directRange(game, unit) && hasLOS(game.map, unit, targetPos);
+const hasDirect = unit.proto.direct > 0;
+const inDirectRange = hasDirect && dist <= directRange(game, unit);
+const losOk = inDirectRange && hasLOS(game.map, unit, targetPos);
+const smokeOk = losOk && !smokeBlocksLOS(game, unit, targetPos);
+const arcOk = smokeOk && inFiringArc(unit, targetPos, 'direct');
+if (arcOk) return { ok: true, kind: 'direct', dist: dist };
 const indirectOk = unit.proto.indirect > 0 && dist <= indirectRange(game, unit);
-if (directOk) return { ok: true, kind: 'direct', dist: dist };
 if (indirectOk) return { ok: true, kind: 'indirect', dist: dist };
-return { ok: false, kind: unit.proto.direct > 0 ? 'direct' : 'indirect', dist: dist };
+let reason = 'range';
+if (inDirectRange && !losOk) reason = 'los';
+else if (losOk && !smokeOk) reason = 'smoke';
+else if (smokeOk && !arcOk) reason = 'arc';
+return { ok: false, kind: hasDirect ? 'direct' : 'indirect', dist: dist, reason: reason };
 }
 function intelOf(game, side, unitId) {
 const k = side + ':' + unitId;
@@ -2117,9 +2332,11 @@ const cost = isAirAssaultUnit(defender) ? 0 : lk.counterAmmo;
 if (!isAirAssaultUnit(defender) && defender.ammo < cost) return false;
 const dist = hdist(defender, attacker);
 let kind = null;
-if (defender.direct > 0 && dist <= directRange(game, defender) && hasLOS(game.map, defender, attacker)) kind = 'direct';
+if (defender.direct > 0 && dist <= directRange(game, defender) && hasLOS(game.map, defender, attacker) &&
+!smokeBlocksLOS(game, defender, attacker)) kind = 'direct';
 else if (defender.indirect > 0 && dist <= indirectRange(game, defender)) kind = 'indirect';
 if (!kind) return false;
+if (kind === 'direct') setFacing(defender, hexDirIndex(defender, attacker));
 game._countering = true;
 if (cost > 0) { spendAmmo(game, defender, cost); defender.ammo = Math.max(0, defender.ammo - cost); }
 const shot = rollShot(game, defender, attacker, kind);
@@ -2160,9 +2377,10 @@ dZone -= K.ZONE_DEF_PENALTY;
 if (shooter.proto && shooter.proto.assault) dZone += K.ASSAULT_BONUS;
 }
 const inRange = dist <= range;
+const smokeBlocked = direct && smokeBlocksLOS(game, shooter, target);
 const hasLos = (shooter.ignoreLOS || (shooter.proto.aa && isAirTarget)) ? true : hasLOS(map, shooter, target);
-const losOk = direct ? hasLos : true;
-const losPenalty = direct && !hasLos ? 0.25 : 0;   // 无 LOS 的直瞄视为无效（《04》§3.3 直瞄需 LOS）
+const losOk = direct ? (hasLos && !smokeBlocked) : true;
+const losPenalty = direct && (!hasLos || smokeBlocked) ? 0.25 : 0;   // 无 LOS 的直瞄视为无效（《04》§3.3 直瞄需 LOS）
 const cmdDeg = !!(shooter.cmdDegradedNow || (game._cmdDegraded && game._cmdDegraded.has(shooter.id)));
 const dCmd = cmdDeg ? -K.CMD_LINK.degradedHitPenalty : 0;
 const shooterPinned = isSuppressed(shooter);
@@ -2170,11 +2388,17 @@ const targetPinned = isSuppressed(target);
 const dSuppress = (shooterPinned ? -K.SUPPRESS.hitPenalty : 0)
 + (targetPinned ? K.SUPPRESS.vulnBonus : 0)
 + (targetPinned && shooter.proto && shooter.proto.assault ? K.SUPPRESS.assaultBonus : 0);
+const fatigue = clamp(shooter.fatigue || 0, 0, K.FATIGUE.max);
+const dFatigue = -Math.min(K.FATIGUE.hitCap, fatigue * K.FATIGUE.hitPerPoint);
+const obscured = inSmoke(game, target);
+const dObsc = obscured ? -K.SMOKE.hitPenalty : 0;
+const arcBlocked = direct && !inFiringArc(shooter, target, 'direct');
 const stand = K.COLLAPSE.lastStand;
 const shooterLastStand = !!shooter.lastStand;
 const targetLastStand = !!target.lastStand;
 const atkEff = shooter.atk * strFactor(shooter.tier) * moraleFactor(shooter.morale)
-* (shooterPinned ? K.SUPPRESS.atkMult : 1) * (shooterLastStand ? stand.atkMult : 1);
+* (shooterPinned ? K.SUPPRESS.atkMult : 1) * (shooterLastStand ? stand.atkMult : 1)
+* (1 - Math.min(K.FATIGUE.atkCap, fatigue * K.FATIGUE.atkPerPoint));
 let dAtk = clamp((atkEff - 100) * 0.0015, -0.12, 0.12);
 let defEff = target.def;
 const targetCluster = clusterOfUnit(game, target);
@@ -2185,6 +2409,7 @@ if (tcst.size >= K.CLUSTER_MIN_UNITS) defEff = tcst.def * (1 + K.CLUSTER_JOINT_B
 if (target.stance === 'defend') defEff *= K.DEFEND_DEF_MUL;
 if (targetPinned) defEff *= K.SUPPRESS.defMult;                       // v1.45：被压制防御 ×0.80
 if (targetLastStand) defEff *= stand.defMult;                         // v1.47：逆境反击防御 ×1.20
+if (obscured) defEff *= K.SMOKE.defMult;                              // v1.48：烟幕遮蔽防御 ×1.20
 if (target.supplyOk === false && !isAirAssaultUnit(target)) defEff *= K.SUPPLY.cut.defMult;  // v1.45：断供防御下降
 let dDef = clamp(-(defEff - 100) * 0.0012, -0.10, 0.05);
 const optimal = direct ? Math.max(1, Math.floor(range * 0.5)) : range;
@@ -2212,7 +2437,7 @@ const apAny = !!(shooter.proto && shooter.proto.ap);
 const apKill = apAny && target.form !== 'C' && target.def <= 60;
 const dLastStand = shooterLastStand ? stand.hitBonus : 0;
 let H = K.H0_DIRECT + (direct ? 0 : (K.H0_INDIRECT - K.H0_DIRECT));
-H += dAtk + dDef + dDist + dTerr + dIntel + dMorale + dStance + dHeight + dState + scBonus + adBonus + dZone + dArc + dCmd + dSuppress + dLastStand;
+H += dAtk + dDef + dDist + dTerr + dIntel + dMorale + dStance + dHeight + dState + scBonus + adBonus + dZone + dArc + dCmd + dSuppress + dLastStand + dFatigue + dObsc;
 if (apAny) H += 0.15;                        // 精确制导：命中期望提升
 if (apKill) H += 0.25;                       // 营级以下：毁灭打击
 const rawH = H;                      // 夹取前的原始命中（v1.44：供命中分解可视化）
@@ -2222,6 +2447,7 @@ H *= (K.NODE_FORCED_DISENGAGE.indexOf(target.faction) >= 0) ? K.NODE_STUCK_HIT_M
 H = clamp(H, K.H_MIN, K.H_MAX);
 }
 if (losPenalty > 0) H = 0;           // 直瞄无 LOS：无法命中
+if (arcBlocked) H = 0;               // v1.48：目标在射界外（后方盲区）→ 非法射击
 if (!inRange) H = 0;
 if (shooter.ammo <= 0 && shooter.form !== 'C') H = 0;
 const coverMul = tterr ? tterr.cover : 1;
@@ -2244,6 +2470,8 @@ dIntel, dAtk: round2(dAtk), dDef: round2(dDef), dDist: round2(dDist),
 dTerr, dMorale: round2(dMorale), dStance: round2(dStance), dHeight, dState, scBonus, adBonus,
 dZone: round2(dZone), dArc, dCmd: round2(dCmd), dSuppress: round2(dSuppress),
 dLastStand: round2(dLastStand), shooterLastStand, targetLastStand,
+dFatigue: round2(dFatigue), dObsc: round2(dObsc), fatigue: fatigue, obscured: obscured,
+arcBlocked: !!arcBlocked, smokeBlocked: !!smokeBlocked,
 apBonus: round2((apAny ? 0.15 : 0) + (apKill ? 0.25 : 0)),
 rawH: round2(rawH),
 shooterPinned, targetPinned,
@@ -3018,6 +3246,7 @@ if (!hasActive) {
 if (def.direct > 0 || def.indirect > 0) out.push('O03');
 if (!def.fixed) out.push('O01');       // 固定设施（补给基地）不可机动
 out.push('O15');   // 防御（已合并旧 O02 防御与旧 O15 区域防御，默认半径 2）
+if (smokeCapable(unit)) out.push('O17');
 if (unit.uid === K.ROCKET_SUPPORT.callerUid && rocketHasSupport(game, unit.side)) out.push('O16');
 }
 return out;
@@ -3184,11 +3413,29 @@ const last = order.path[order.path.length - 1];
 if (isAirAssaultUnit(unit)) {
 const jr = jumpReachOk(game, unit, last);
 if (!jr.ok) errs.push(unit.name + jr.reason);
+if (K.STACKING.enabled) {
+const occ = foreignOccupant(game, last.q, last.r, occupancyGroupOf(game, unit));
+if (occ) errs.push('落点 (' + last.q + ',' + last.r + ') 已被 ' + occ.name + ' 占据（单位不可重叠）');
+}
 } else {
 const flat = moveIsFlat(unit, forced);
 const cost = pathCost(game.map, order.path, flat);
 const budget = forced ? unit.mob : ewMoveBudget(game, unit);
 if (cost > budget) errs.push((forced ? '强行军机动值不足' : '机动力不足') + '：需要 ' + cost + '，仅有 ' + budget + (budget < unit.mob ? '（受电子压制折减）' : ''));
+const group = occupancyGroupOf(game, unit);
+const reserved = reservedHexSet(game, unit);
+for (let i = 0; i < order.path.length; i++) {
+const step = order.path[i];
+const prev = i === 0 ? unit : order.path[i - 1];
+if (hdist(prev, step) !== 1) { errs.push('机动路径不连续：(' + step.q + ',' + step.r + ') 与上一步不相邻'); break; }
+const occ = foreignOccupant(game, step.q, step.r, group);
+if (occ) { errs.push('途经格 (' + step.q + ',' + step.r + ') 已被 ' + occ.name + ' 占据（单位不可重叠）'); break; }
+if (reserved.has(hkey(step.q, step.r))) { errs.push('落点 (' + step.q + ',' + step.r + ') 本回合已被其他单位预定（单位不可重叠）'); break; }
+if (i < order.path.length - 1 && inZoc(game, unit.side === 'A' ? 'B' : 'A', step)) {
+errs.push('机动路径穿越敌方控制区（ZOC）：进入 (' + step.q + ',' + step.r + ') 后本回合必须停止，不能贴敌穿行');
+break;
+}
+}
 }
 for (const step of order.path) {
 const c = game.map.cells.get(hkey(step.q, step.r));
@@ -3211,6 +3458,12 @@ const range = kind === 'direct' ? directRange(game, unit) : indirectRange(game, 
 const tpos = intelTargetPos(game, unit.side, t);
 if (hdist(unit, tpos) > range) errs.push('目标超出射程');
 if (kind === 'direct' && !hasLOS(game.map, unit, tpos)) errs.push('无视线，无法直瞄');
+if (kind === 'direct' && !inFiringArc(unit, tpos, 'direct')) {
+errs.push('目标在本单位射界外（正后方 60° 盲区）：需先机动转向，或改用曲射');
+}
+if (kind === 'direct' && smokeBlocksLOS(game, unit, tpos)) {
+errs.push('烟幕遮断视线，无法直瞄');
+}
 if (unit.ammo <= 0) errs.push('弹药耗尽');
 }
 }
@@ -3374,6 +3627,21 @@ const tchain = rocketChainState(game, unit.side, order.targetHex);
 if (tchain === 'no_recon') errs.push('目标区域未完成侦察：需目标区半径 ' + rs.blast + ' 内存在已侦察的敌方地面单位');
 }
 }
+if (order.order === 'O17') {
+if (!smokeCapable(unit)) errs.push(unit.name + ' 不具备发烟能力（仅炮兵 / 工兵可投放烟幕）');
+if (!order.targetHex) errs.push('未指定烟幕投放区域');
+else if (!game.map.cells.has(hkey(order.targetHex.q, order.targetHex.r))) errs.push('烟幕投放区不在地图内');
+else {
+const d = hdist(unit, order.targetHex);
+if (unit.role === 'engineer') {
+if (d > K.SMOKE.engineerRadius) errs.push('工兵只能在自身相邻 ' + K.SMOKE.engineerRadius + ' 格投放烟幕（发烟手榴弹）');
+} else {
+const rng = indirectRange(game, unit);
+if (d > rng) errs.push('烟幕投放区超出烟幕炮射程（' + rng + ' hex）');
+else if (unit.ammo < AMMO_COST.indirect) errs.push('弹药不足（发烟需 ' + AMMO_COST.indirect + '）');
+}
+}
+}
 if (order.order === 'O12') {
 if (unit.form !== 'C') { errs.push('火力节点打击仅限形态 C 节点'); return errs; }
 if (unit.nodeState === 'deploying') errs.push(unit.name + '仍在部署中（剩余 ' + unit.nodeDeployLeft + ' 回合）');
@@ -3395,9 +3663,17 @@ if (!order.disengage.path || !order.disengage.path.length) errs.push('打后撤�
 else {
 const cost = pathCost(game.map, order.disengage.path);
 if (cost > unit.nodeMp) errs.push('打后撤机动值不足：需要 ' + cost + '，仅有 ' + unit.nodeMp);
-for (const step of order.disengage.path) {
-const blocker = unitAt(game, step.q, step.r);
-if (blocker && blocker.side !== unit.side) { errs.push('打后撤路径被敌方单位封锁'); break; }
+const dg = occupancyGroupOf(game, unit);
+for (let i = 0; i < order.disengage.path.length; i++) {
+const step = order.disengage.path[i];
+const blocker = foreignOccupant(game, step.q, step.r, dg);
+if (blocker) { errs.push('打后撤路径被 ' + blocker.name + ' 占据（单位不可重叠）'); break; }
+const prev = i === 0 ? unit : order.disengage.path[i - 1];
+if (hdist(prev, step) !== 1) { errs.push('打后撤路径不连续'); break; }
+if (i < order.disengage.path.length - 1 && inZoc(game, unit.side === 'A' ? 'B' : 'A', step)) {
+errs.push('打后撤路径穿越敌方控制区（ZOC）：进入 (' + step.q + ',' + step.r + ') 后必须停止');
+break;
+}
 }
 }
 }
@@ -3477,7 +3753,8 @@ return hdist(u, a) - hdist(u, b);
 const flat = moveIsFlat(u, false);
 for (const vp of vps) {
 if (hdist(u, vp) < 1) continue;
-const route = findPath(game.map, u, vp, Math.max(u.mob * 8, budget * 3), flat);
+const plan = planPath(game, u, vp, Math.max(u.mob * 8, budget * 3), flat);
+const route = plan.path;
 if (!route || !route.length) continue;
 const step = [];
 let cost = 0;
@@ -3609,6 +3886,7 @@ if (roe === 'l3' && lv < 3) continue;
 if (roe === 'armor' && !isHighValueTarget(e)) continue;
 const pos = intelTargetPos(game, u.side, e);
 if (roe === 'return' && !(u.lastHitTurn >= game.turn - 1 || hdist(u, pos) <= 3)) continue;
+if (!inTargetArc(u, pos)) continue;
 const tryKinds = [];
 if (u.direct > 0 && hdist(u, pos) <= directRange(game, u) && hasLOS(game.map, u, pos)) tryKinds.push('direct');
 if (u.indirect > 0 && hdist(u, pos) <= indirectRange(game, u)) tryKinds.push('indirect');
@@ -3876,6 +4154,7 @@ if (c) resolveClusterAttack(game, c, o, events);
 } else doFire(game, u, o, events);
 }
 else if (o.order === 'O05') { doEngineer(game, u, o, events); }
+else if (o.order === 'O17') { doSmoke(game, u, o, events); }
 else if (o.order === 'O09') { doResupply(game, u, o, events); }
 else if (o.order === 'O01') {
 if (o.clusterMove && o.clusterId && !clusterMoveAnnounced.has(o.clusterId)) {
@@ -3893,6 +4172,8 @@ else if (o.order === 'O15') { doZoneDefend(game, u, o, events); }
 pruneClusters(game, events);       // 阵亡后成员不足 2 人的集群自动解散
 supplyPhase(game, events);
 moralePhase(game, events);
+fatiguePhase(game, events);        // v1.48：疲劳（A6/J）
+smokePhase(game, events);          // v1.48：烟幕计时与消散（A6/J）
 nodePhase(game, events);
 airPhase(game, events);
 spaceJamPhase(game, events);
@@ -4688,11 +4969,13 @@ if (!target || !game.map.cells.has(hkey(target.q, target.r))) return { ok: false
 const plans = [];
 for (const u of st.members) {
 const budget = ewMoveBudget(game, u);
-const path = findPath(game.map, u, target, budget, moveIsFlat(u, false));
-if (path === null) {
-return { ok: false, errors: [u.name + ' 无法机动到 (' + target.q + ',' + target.r + ')：剩余 ' + budget + ' MP，请分步集结或先靠近目标'] };
+const plan = planPath(game, u, target, budget, moveIsFlat(u, false));
+if (!plan.path || plan.zocStopped) {
+const why = plan.reason === 'goal_occupied' ? '目标格已有其他单位'
+: plan.zocStopped ? '敌方控制区阻挡（需先绕行）' : '路径不可达';
+return { ok: false, errors: [u.name + ' 无法机动到 (' + target.q + ',' + target.r + ')：' + why + '，请分步集结或先靠近目标'] };
 }
-plans.push({ u: u, path: path });
+plans.push({ u: u, path: plan.path });
 }
 for (const p of plans) {
 p.u.orders = [{ unitId: p.u.id, side: p.u.side, order: 'O01', path: p.path, clusterId: c.id, clusterMove: true }];
@@ -5021,6 +5304,7 @@ lastStandCounter(game, t, u, events);
 const fg = hitGrade(t, shot.hit, tier0);
 fireEv.tierLoss = fg.tierLoss; fireEv.killed = fg.killed; fireEv.grade = fg.grade;
 fireEv.text = u.name + ' 对 ' + t.name + ' 实施' + (kind === 'direct' ? '直瞄射击' : '曲射打击') + '：' + fg.label;
+if (kind === 'direct' && !isAirAssaultUnit(u)) setFacing(u, hexDirIndex(u, t));
 if (u.proto.art) { u.exposed = true; u.heat++; }
 if (game.focus && game.focus.side === u.side && game.focus.targetId === t.id && game.focus.until >= game.turn) {
 events.push({ type: 'focus', side: u.side, text: '集火指令生效：' + t.name + ' 遭集中打击', key: true });
@@ -5088,6 +5372,8 @@ if (!kind) continue;
 const rng = kind === 'direct' ? directRange(game, d) : indirectRange(game, d);
 if (hdist(d, mover) > rng) continue;
 if (kind === 'direct' && !hasLOS(game.map, d, mover)) continue;
+if (kind === 'direct' && smokeBlocksLOS(game, d, mover)) continue;   // v1.48：烟幕遮断直瞄
+if (!inTargetArc(d, mover)) continue;                                // v1.48：目标弧外的机动不触发警戒射击
 if (intelOf(game, d.side, mover.id) < 2) continue;
 if (isAirAssaultUnit(d) && d.ammo <= 0) continue;
 const cost = kind === 'direct' ? ((d.proto.weapon === 'atgm') ? AMMO_COST.ap : AMMO_COST.direct) : AMMO_COST.indirect;
@@ -5115,21 +5401,33 @@ function doMove(game, u, o, events) {
 if (!o.path || !o.path.length) return;
 const forced = !!o.forced;
 const from = { q: u.q, r: u.r };
-const last = o.path[o.path.length - 1];
 const jumper = isAirAssaultUnit(u);
+let path = o.path;
+if (K.STACKING.enabled && !jumper) {
+const grp = occupancyGroupOf(game, u);
+for (let i = 0; i < path.length; i++) {
+if (foreignOccupant(game, path[i].q, path[i].r, grp)) { path = path.slice(0, i); break; }
+}
+if (!path.length) {
+events.push({ type: 'move_blocked', side: u.side, unit: u.id, text: u.name + ' 原地未动：预定落点已被其他单位占据（单位不可重叠）' });
+return;
+}
+}
+const last = path[path.length - 1];
 u.q = last.q; u.r = last.r;
 u.stance = 'moving';
 u.exposed = false;
+setFacing(u, hexDirIndex(path.length >= 2 ? path[path.length - 2] : from, last));
 if (u.uid === 'U14') {
 u.movedThisTurn = true;
 events.push({ type: 'cmdchain_broken', side: u.side, unit: u.id, text: u.name + ' 转移指挥位置，本回合指挥链中断，下回合自动恢复', key: true });
 }
-const cost = jumper ? 0 : pathCost(game.map, o.path, moveIsFlat(u, forced));
+const cost = jumper ? 0 : pathCost(game.map, path, moveIsFlat(u, forced));
 spendAmmo(game, u, Math.min(u.ammo, cost * K.AMMO_MOVE_PER_MP));
 u.ammo = Math.max(0, u.ammo - cost * K.AMMO_MOVE_PER_MP);
 if (u.proto.clearing) {
 const opened = [];
-for (const step of o.path) {
+for (const step of path) {
 const c = game.map.cells.get(hkey(step.q, step.r));
 if (!c || c.road) continue;
 if (TERRAIN[c.terrain].mp >= 3) { c.road = true; opened.push(step); }
@@ -5140,7 +5438,7 @@ events.push({ type: 'road_open', side: u.side, unit: u.id, count: opened.length,
 }
 if (jumper) {
 events.push({
-type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: o.path.slice(),
+type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: path.slice(),
 text: u.name + (u.proto.airdrop ? ' 实施空降' : ' 实施蛙跳机动') + '，抵达 (' + last.q + ',' + last.r + ')'
 });
 return;
@@ -5149,18 +5447,69 @@ if (forced) {
 u.forcedRest = K.FORCE_MOVE_REST;
 events.push({
 type: 'force_move', side: u.side, unit: u.id, to: { q: last.q, r: last.r },
-from: from, path: o.path.slice(),
+from: from, path: path.slice(),
 text: u.name + ' 强行军至 (' + last.q + ',' + last.r + ')，需整备 ' + K.FORCE_MOVE_REST + ' 回合，本回合无法开火', key: true
 });
 tryOverwatch(game, u, from, last, events);
 return;
 }
-events.push({ type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: o.path.slice(), text: u.name + ' 机动至 (' + last.q + ',' + last.r + ')，完成阵地转移' });
+events.push({ type: 'move', side: u.side, unit: u.id, to: { q: last.q, r: last.r }, from: from, path: path.slice(), text: u.name + ' 机动至 (' + last.q + ',' + last.r + ')，完成阵地转移' });
 tryOverwatch(game, u, from, last, events);
 }
 function doHold(game, u, o, events) {
 u.stance = 'defend';
 events.push({ type: 'hold', side: u.side, unit: u.id, text: u.name + ' 转入防御，就地坚守' });
+}
+function doSmoke(game, u, o, events) {
+const t = o.targetHex;
+if (!t) return;
+if (u.role !== 'engineer') {
+spendAmmo(game, u, AMMO_COST.indirect);
+u.ammo = Math.max(0, u.ammo - AMMO_COST.indirect);
+}
+if (!game.smokes) game.smokes = [];
+const ex = game.smokes.find(s => s.q === t.q && s.r === t.r && s.side === u.side && s.turnsLeft > 0);
+if (ex) ex.turnsLeft = K.SMOKE.turns;
+else {
+game.smokes.push({
+id: 'SM' + (game.nextSmokeId++), side: u.side, q: t.q, r: t.r,
+radius: K.SMOKE.radius, turnsLeft: K.SMOKE.turns, createdTurn: game.turn, byName: u.name
+});
+}
+events.push({
+type: 'smoke', side: u.side, unit: u.id, targetHex: { q: t.q, r: t.r }, radius: K.SMOKE.radius, turns: K.SMOKE.turns,
+text: u.name + ' 在 (' + t.q + ',' + t.r + ') 地域投放烟幕（半径 ' + K.SMOKE.radius + ' 格，持续 ' + K.SMOKE.turns + ' 回合）：遮挡视线并对区内目标形成遮蔽', key: true
+});
+}
+function smokePhase(game, events) {
+if (!game.smokes || !game.smokes.length) return;
+for (const s of game.smokes) {
+if (s.createdTurn === game.turn) continue;
+if (s.turnsLeft > 0) s.turnsLeft -= 1;
+if (s.turnsLeft === 0) {
+events.push({ type: 'smoke_dissipate', side: s.side, targetHex: { q: s.q, r: s.r }, text: '烟幕在 (' + s.q + ',' + s.r + ') 地域消散' });
+}
+}
+game.smokes = game.smokes.filter(s => s.turnsLeft > 0);
+}
+function fatiguePhase(game, events) {
+const STRAIN = ['O01', 'O03', 'O11', 'O12', 'O16', 'O17'];
+for (const u of game.units) {
+if (!u.alive || u.withdrawn || u.form === 'C' || u.role === 'airbase') continue;
+const fought = (u.orders || []).some(o => STRAIN.indexOf(o.order) >= 0);
+const prev = u.fatigue || 0;
+const next = clamp(prev + (fought ? K.FATIGUE.perActive : -K.FATIGUE.restRecover), 0, K.FATIGUE.max);
+u.fatigue = next;
+if (next >= K.FATIGUE.moraleThreshold) {
+u.morale = clamp(u.morale + K.FATIGUE.moraleHit, 0, 100);
+if (prev < K.FATIGUE.moraleThreshold) {
+events.push({
+type: 'fatigue', side: u.side, unit: u.id, fatigue: next,
+text: u.name + ' 连续作战疲劳累积至 ' + next + '/' + K.FATIGUE.max + '：命中与火力下降，士气持续消耗', key: true
+});
+}
+}
+}
 }
 function supplyPhase(game, events) {
 for (const side of ['A', 'B']) {
@@ -5407,13 +5756,41 @@ if (!goal) return null;
 const flat = moveIsFlat(u, false);
 const turns = (opts && opts.turns) || K.AI_ADVANCE_TURNS;
 const stopDist = (opts && opts.stopDist) || 0;   // 保持距离（电子战单位不贴脸，v1.27）
+const extra = (opts && opts.blocked) || null;    // 本回合已被其他单位预定的落点（v1.48）
 const budget = Math.max(u.mob, u.mob * turns);
-const path = findPath(game.map, u, goal, budget, flat);
-if (!path || !path.length) return null;
+const grp = occupancyGroupOf(game, u);
+let dest = { q: goal.q, r: goal.r };
+if (foreignOccupant(game, dest.q, dest.r, grp)) {
+let best = null, bd = Infinity;
+for (const h of hrings(goal, 1)) {
+if (!game.map.cells.has(hkey(h.q, h.r))) continue;
+if (foreignOccupant(game, h.q, h.r, grp)) continue;
+if (extra && extra.has(hkey(h.q, h.r))) continue;
+const d = hdist(u, h);
+if (d < bd) { bd = d; best = h; }
+}
+if (!best) return null;
+dest = { q: best.q, r: best.r };
+}
+const plan = planPath(game, u, dest, budget, flat, extra);
+const path = plan.path;
+if (!path || !path.length) {
+const canForce = u.forceMove && (u.forcedRest || 0) === 0;
+if (canForce) {
+const fp = planPath(game, u, dest, budget, true, extra);
+if (fp.path && fp.path.length) {
+const fs = [];
+let fc = 0;
+for (const h of fp.path) { fc += K.FORCE_MOVE_MP; if (fc > u.mob) break; fs.push(h); }
+if (fs.length) return { unitId: u.id, order: 'O01', path: fs, forced: true };
+}
+}
+return null;
+}
 const step = [];
 let cost = 0;
 for (const h of path) {
-if (stopDist > 0 && hdist(h, goal) <= stopDist) break;
+if (stopDist > 0 && hdist(h, dest) <= stopDist) break;
 const c = flat ? K.FORCE_MOVE_MP : TERRAIN[cellTerrainId(game.map, h)].mp;
 if (cost + c > u.mob) break;
 cost += c; step.push(h);
@@ -5421,12 +5798,17 @@ cost += c; step.push(h);
 if (!step.length) {
 const canForce = u.forceMove && (u.forcedRest || 0) === 0;
 if (canForce) {
-const flatPath = findPath(game.map, u, goal, budget, true);
-if (flatPath && flatPath.length) return { unitId: u.id, order: 'O01', path: flatPath, forced: true };
+const fp = planPath(game, u, dest, budget, true, extra);
+if (fp.path && fp.path.length) {
+const fs = [];
+let fc = 0;
+for (const h of fp.path) { fc += K.FORCE_MOVE_MP; if (fc > u.mob) break; fs.push(h); }
+if (fs.length) return { unitId: u.id, order: 'O01', path: fs, forced: true };
+}
 }
 return null;
 }
-return { unitId: u.id, order: 'O01', path: step };
+return { unitId: u.id, order: 'O01', path: step, zocStopped: !!plan.zocStopped };
 }
 function nearestFreeVP(game, from) {
 let best = null, bd = 1e9;
@@ -5456,6 +5838,14 @@ const myUnits = aliveUnits(game, side);
 const randW = K.AI_RANDOM_WEIGHT[diff];
 const skill = K.AI_SKILL[diff] || K.AI_SKILL.standard;
 let cpLeft = Math.max(0, cpPool(game, side) - cpSpent(game, side));
+const reserved = new Set();
+const holdHex = (mo) => {
+if (!mo || !mo.path || !mo.path.length) return mo;
+const l = mo.path[mo.path.length - 1];
+reserved.add(hkey(l.q, l.r));
+return mo;
+};
+const toward = (u2, goal, opts) => holdHex(pathTowardStep(game, u2, goal, Object.assign({ blocked: reserved }, opts || {})));
 for (const u of myUnits) {
 if (u.role === 'airbase') { aiAirOrders(game, u, orders, skill); continue; }
 if (u.form === 'C') { aiNodeOrders(game, u, orders, randW, skill); continue; }
@@ -5465,7 +5855,7 @@ if (rsOrder) { orders.push(rsOrder); cpLeft = Math.max(0, cpLeft - K.ROCKET_SUPP
 }
 if (u.uid === 'U14') { orders.push({ unitId: u.id, order: 'O02', auto: true }); continue; }
 if (u.proto.ewCarrier) {
-aiEwUnitOrders(game, u, orders, skill, cpLeft);
+aiEwUnitOrders(game, u, orders, skill, cpLeft, reserved);
 const used = orders.filter(o => o.unitId === u.id && o.order === 'O06').length;
 cpLeft = Math.max(0, cpLeft - used);
 continue;
@@ -5477,8 +5867,8 @@ const contact = knownAll.filter(e => hdist(u, intelTargetPos(game, side, e)) <= 
 if (!heldVp && !contact.length && game.rng.next() < randW) {
 const roll = game.rng.next();
 if (roll < 0.35 && u.proto.mob > 0) {
-const path = randomWalk(game, u);
-if (path) orders.push({ unitId: u.id, order: 'O01', path });
+const path = randomWalk(game, u, reserved);
+if (path) orders.push(holdHex({ unitId: u.id, order: 'O01', path }));
 }
 continue;
 }
@@ -5508,27 +5898,43 @@ orders.push({ unitId: u.id, order: 'O02', auto: true });
 } else {
 orders.push({ unitId: u.id, order: 'O03', targetId: bestShot.e.id, mode: bestShot.kind });
 if (u.proto.art) {
-const path = pathTowardStep(game, u, bestShot.pos);
+const path = toward(u, bestShot.pos);
 if (path) orders.push(path);
 }
 continue;
+}
+}
+if (smokeCapable(u) && cpLeft >= ORDERS.O17.cp &&
+(u.role === 'engineer' || u.ammo >= AMMO_COST.indirect)) {
+const hurt = aliveUnits(game, side)
+.filter(x => x.id !== u.id && x.form !== 'C' && x.role !== 'airbase' &&
+(x.lastHitTurn === game.turn || x.lastHitTurn === game.turn - 1))
+.sort((a, b) => (a.tier - b.tier) || (a.morale - b.morale))[0];
+if (hurt) {
+const d = hdist(u, hurt);
+const inRange = u.role === 'engineer' ? d <= K.SMOKE.engineerRadius : d <= indirectRange(game, u);
+if (inRange) {
+orders.push({ unitId: u.id, order: 'O17', targetHex: { q: hurt.q, r: hurt.r } });
+cpLeft = Math.max(0, cpLeft - ORDERS.O17.cp);
+continue;
+}
 }
 }
 if (heldVp && !contact.length) { orders.push({ unitId: u.id, order: 'O02', auto: true }); continue; }
 if (known.length) {
 let nearest = known[0];
 for (const e of known) if (hdist(u, intelTargetPos(game, side, e)) < hdist(u, intelTargetPos(game, side, nearest))) nearest = e;
-const mo = pathTowardStep(game, u, intelTargetPos(game, side, nearest));
+const mo = toward(u, intelTargetPos(game, side, nearest));
 if (mo) { orders.push(mo); continue; }
 }
 const free = nearestFreeVP(game, u);
 if (free) {
-const mo = pathTowardStep(game, u, free);
+const mo = toward(u, free);
 if (mo) { orders.push(mo); continue; }
 }
 const foeVp = nearestFoeVP(game, side, u);
 if (foeVp) {
-const mo = pathTowardStep(game, u, foeVp);
+const mo = toward(u, foeVp);
 if (mo) { orders.push(mo); continue; }
 }
 orders.push({ unitId: u.id, order: 'O02', auto: true });
@@ -5560,7 +5966,7 @@ if (score > bestScore) { bestScore = score; best = targetHex; }
 if (!best) return null;
 return { unitId: hq.id, order: 'O16', targetHex: best };
 }
-function aiEwUnitOrders(game, u, orders, skill, cpLeft) {
+function aiEwUnitOrders(game, u, orders, skill, cpLeft, reserved) {
 const side = u.side;
 const foe = side === 'A' ? 'B' : 'A';
 const ewF = K.EW_FORCE[factionOf(game, side).id];
@@ -5584,9 +5990,8 @@ let nearest = known[0];
 for (const e of known) if (hdist(u, intelTargetPos(game, side, e)) < hdist(u, intelTargetPos(game, side, nearest))) nearest = e;
 const np = intelTargetPos(game, side, nearest);
 if (hdist(u, np) > 5) {
-const mo = pathTowardStep(game, u, np, { stopDist: 5 });
-if (mo) { orders.push(mo); return; }
-}
+const mo = pathTowardStep(game, u, np, { stopDist: 5, blocked: reserved });
+if (mo) { orders.push(mo); return; }      }
 }
 orders.push({ unitId: u.id, order: 'O02', auto: true });
 }
@@ -5658,9 +6063,11 @@ orders.push(order);
 }
 function nodeDisengagePath(game, u, targetHex) {
 const cands = [];
+const grp = occupancyGroupOf(game, u);
 for (const h of hrings(u, u.nodeMp)) {
-if (unitAt(game, h.q, h.r)) continue;
-const path = findPath(game.map, u, h, u.nodeMp);
+if (foreignOccupant(game, h.q, h.r, grp)) continue;
+const plan = planPath(game, u, h, u.nodeMp);
+const path = plan.path;
 if (!path || !path.length) continue;
 const cost = pathCost(game.map, path);
 if (cost > u.nodeMp) continue;
@@ -5672,14 +6079,20 @@ cands.sort((a, b) => b.score - a.score);
 return cands[0].path;
 }
 function pathToward(game, u, goal, budget) {
-const path = findPath(game.map, u, goal, budget, moveIsFlat(u, false));
-return path && path.length ? path : null;
+const plan = planPath(game, u, goal, budget, moveIsFlat(u, false));
+return plan.path && plan.path.length ? plan.path : null;
 }
-function randomWalk(game, u) {
+function randomWalk(game, u, reserved) {
+const grp = occupancyGroupOf(game, u);
+const foe = u.side === 'A' ? 'B' : 'A';
 for (let i = 0; i < 6; i++) {
 const nb = hneighbors(u)[Math.floor(game.rng.next() * 6)];
 if (!game.map.cells.has(hkey(nb.q, nb.r))) continue;
-if (TERRAIN[cellTerrainId(game.map, nb)].mp <= u.mob) return [nb];
+if (TERRAIN[cellTerrainId(game.map, nb)].mp > u.mob) continue;
+if (foreignOccupant(game, nb.q, nb.r, grp)) continue;                  // v1.48：不可重叠
+if (reserved && reserved.has(hkey(nb.q, nb.r))) continue;
+if (inZoc(game, foe, nb) && game.rng.next() < 0.5) continue;           // v1.48：尽量不主动踏入控制区
+return [nb];
 }
 return null;
 }
@@ -5735,7 +6148,9 @@ focus: null,
 clusters: [],            // 集群（《04》§16.15）
 nextClusterId: 1,
 interdictions: [],        // 战场遮断区（《04》§16.14）
-nextInterdictionId: 1
+nextInterdictionId: 1,
+smokes: [],               // 烟幕区（v1.48 · A6/J）：{ id, side, q, r, radius, turnsLeft }
+nextSmokeId: 1
 };
 game.units = game.units.concat(spawnUnits(game, game.playerFaction, 'A', 'A'));    game.units = game.units.concat(spawnUnits(game, game.aiFaction, 'B', 'B'));
 game.initialCombat = { A: countCombatUnits(game.playerFaction), B: countCombatUnits(game.aiFaction) };
@@ -6076,6 +6491,61 @@ for (const [cid, band] of sets[lvl]) game.spaceCards.push(makeSpaceCard(game, si
 }
 function spaceCardsOf(game, side) { return game.spaceCards.filter(c => c.side === side); }
 function spaceCardById(game, id) { return game.spaceCards.find(c => c.id === id); }
+function systemSituation(game, side) {
+const foe = side === 'A' ? 'B' : 'A';
+const air = airSuperiority(game);
+const adOwn = aliveUnits(game, side).filter(u => u.proto && u.proto.aa && u.form !== 'C')
+.map(u => ({ id: u.id, name: u.name, q: u.q, r: u.r, radius: adCoverageOf(u), degraded: (u.adDegradedTurns || 0) > 0, ammo: u.interceptAmmo || 0 }));
+const adFoe = aliveUnits(game, foe).filter(u => u.proto && u.proto.aa && u.form !== 'C' && intelOf(game, side, u.id) >= 1)
+.map(u => ({ id: u.id, name: u.name, q: u.q, r: u.r, radius: adCoverageOf(u), degraded: false, ammo: u.interceptAmmo || 0 }));
+const space = spaceCardsOf(game, side).filter(c => c.state !== 'jammed').map(c => ({
+id: c.id, cap: c.capabilityId, name: spaceCapName(c.capabilityId), q: c.anchor.q, r: c.anchor.r,
+radius: c.coverageRadius, global: !!c.global, charges: c.interceptCharges,
+nextIn: Math.max(0, c.lastPassRound + c.revisitTurns - game.turn)
+}));
+const ewOwn = ewZones(game).filter(z => z.side === side)
+.map(z => ({ q: z.q, r: z.r, radius: z.radius, power: z.power, kind: z.kind }));
+const ewFoe = ewZones(game).filter(z => z.side === foe && intelOf(game, side, z.sourceId) >= 1)
+.map(z => ({ q: z.q, r: z.r, radius: z.radius, power: z.power, kind: z.kind }));
+const awacs = awacsSources(game, side).map(s => ({ q: s.q, r: s.r, radius: s.radius, jam: s.jam }));
+const mda = space.filter(c => c.cap === 'MDA');
+const nextPass = space.slice().sort((a, b) => a.nextIn - b.nextIn);
+const lines = [
+{
+domain: 'air', name: '制空权',
+state: air.holder === side ? 'own' : air.holder === foe ? 'foe' : 'none',
+text: air.holder === side ? '我方掌握' : air.holder === foe ? '敌方掌握' : (air.contested ? '争夺中' : '无航空兵力'),
+detail: '战力 ' + air[side] + ' : ' + air[foe]
+},
+{
+domain: 'ad', name: '防空覆盖',
+state: adOwn.length ? 'own' : 'none',
+text: adOwn.length + ' 处 / ' + adOwn.reduce((n, a) => n + a.radius, 0) + ' 格合计',
+detail: adOwn.length ? adOwn.map(a => a.name + ' ' + a.radius + '格' + (a.degraded ? '(降级)' : '')).join('；') : '无防空单元'
+},
+{
+domain: 'space', name: '天基覆盖',
+state: space.length ? 'own' : 'none',
+text: space.length + ' 项能力',
+detail: space.length ? space.map(c => c.name + (c.global ? '(全域)' : ' ' + c.radius + '格') + '·' + (c.nextIn === 0 ? '本回合过顶' : c.nextIn + '回合后过顶')).join('；') : '无在轨能力'
+},
+{
+domain: 'ew', name: '电子战覆盖',
+state: ewOwn.length ? 'own' : (ewFoe.length ? 'foe' : 'none'),
+text: '我方 ' + ewOwn.length + ' 区' + (ewFoe.length ? ' / 敌方 ' + ewFoe.length + ' 区（已侦）' : ''),
+detail: (ewOwn.length ? '我方：' + ewOwn.map(z => 'EW' + z.power + ' ' + z.radius + '格@(' + z.q + ',' + z.r + ')').join('；') : '我方无覆盖') +
+(ewFoe.length ? '；敌方：' + ewFoe.map(z => 'EW' + z.power + ' ' + z.radius + '格').join('；') : '')
+},
+{
+domain: 'awacs', name: '预警窗口',
+state: awacs.length ? 'own' : 'none',
+text: awacs.length ? ('预警机在位 ' + awacs.length + ' 处') : (mda.length ? '仅天基导弹预警' : '无预警'),
+detail: (awacs.length ? awacs.map(s => '探测 ' + s.radius + '格/抗扰 ' + s.jam).join('；') : '预警机未升空') +
+(mda.length ? '；MDA ' + mda.map(c => c.global ? '全域' : c.radius + '格').join('/') : '')
+}
+];
+return { side: side, air: air, lines: lines, adOwn: adOwn, adFoe: adFoe, space: space, ewOwn: ewOwn, ewFoe: ewFoe, awacs: awacs, mda: mda, nextPass: nextPass };
+}
 function cardActive(c) { return c && c.state !== 'jammed'; }
 function cardCovers(c, hex) { return cardActive(c) && (!!c.global || hdist(c.anchor, hex) <= c.coverageRadius); }
 function hasCardCovering(game, side, capabilityId, hex) {
@@ -6171,6 +6641,10 @@ awacsSources, awacsOnStation, awacsCovers, awacsJamAt, adCoverageOf,
 aliveUnits, unitById, unitAt, intelOf, intelPos, intelTargetPos, intelTargetView, effectiveTargetIntel,
 computeShot, rollShot, applyDamage, fireOption,
 findPath, hasLOS, pathCost, reachableHexes, factionOf, tagsOf, effectiveVision, directRange, indirectRange,
+planPath, occupancyGroupOf, foreignOccupant, occupancyBlockSet, reservedHexSet,
+zocSourceUnits, zocHexSet, inZoc,
+hexDirIndex, dirDelta, facingOf, setFacing, inFiringArc, inTargetArc, arcHalfOf, firingArcHalf, setArc,
+smokeAt, inSmoke, smokeBlocksLOS, smokeCapable, smokePhase, fatiguePhase,
 jumpPath, jumpReachOk, isAirAssaultUnit,
 spawnUnit, setTerrain, clearUnits, setIntel, aiOrders, refreshVisionIntel,
 resolveTurn, nodeChainState, nodeDegradeMult, nodeBlastRadius,
@@ -6182,7 +6656,7 @@ isAutoReconUnit, autoReconPath, autoReconPhase, autoFallbackOrders, autoDutyLabe
 createCluster, clusterById, clusterOfUnit, clusterStats, clusterMove, clusterAttack, clusterDefend, clusterCanAct, clusterBlockReason,
 addToCluster, leaveCluster, disbandCluster, pruneClusters, clusterActedThisTurn,
 interdictionAllowed, runInterdictions, readyFormations, airSuperiorityAt, inOwnControlArea, cancelInterdiction,
-spaceCardsOf, spaceCardById, makeSpaceCard, spawnSpaceCards, cardCovers, hasCardCovering,
+spaceCardsOf, spaceCardById, makeSpaceCard, spawnSpaceCards, cardCovers, hasCardCovering, systemSituation,
 spacePassPhase, spaceJamPhase, doASAT, SPACE_CAP_NAME, spaceCapName, spaceIsGlobal, spaceCommsShield,
 rocketHasSupport, rocketState, rocketSupportStatus, rocketChainState, rocketRadius, rocketMult, rocketLaunchOrigin, rocketPreview,
 CAUSE_LABEL,
@@ -6385,7 +6859,8 @@ O12: '火力节点对目标区齐射（打后暴露）',
 O13: '调度天基能力：反卫星 / 迁移覆盖锚点',
 O14: '划定战场遮断区，阻断敌方机动',
 O15: '原地防御并建立防御圈（1CP）：默认半径 2；可改 1 / 3',
-O16: '呼叫战略火箭军：对任意已侦察目标区齐射 3 发常规导弹（2CP · 每局 3 次 · 冷却 2 回合）'
+O16: '呼叫战略火箭军：对任意已侦察目标区齐射 3 发常规导弹（2CP · 每局 3 次 · 冷却 2 回合）',
+O17: '投放烟幕（1CP）：遮挡视线、遮蔽区内目标；炮兵打曲射烟幕弹，工兵投发烟手榴弹'
 };
 let G = null;
 let selId = null;
@@ -7261,12 +7736,22 @@ draw();
 renderRocketConfirm();
 return;
 }
+if (pending && pending.kind === 'smoke') {
+const u = GC.unitById(G, selId);
+if (!u || !GC.smokeCapable(u)) { cancelPending(); return; }
+const res = GC.submitOrder(G, selId, { order: 'O17', targetHex: { q, r } });
+if (!res.ok) { flash(res.errors[0]); return; }
+logLines.push('已下达：' + u.name + ' 在 (' + q + ',' + r + ') 投放烟幕');
+pending = null;
+render();
+return;
+}
 if (pending && pending.kind === 'node_fire') {
 const node = GC.unitById(G, selId);
 if (!node || node.form !== 'C') { cancelPending(); return; }
 if (pending.disengage && !pending.path) {
-const p = GC.findPath(G.map, node, { q, r }, node.nodeMp);
-if (!p || !p.length) { flash('机动值不足，无法抵达该格'); return; }
+const p = GC.planPath(G, node, { q, r }, node.nodeMp).path;
+if (!p || !p.length) { flash('机动值不足或落点已被占据，无法抵达该格'); return; }
 pending.path = p;
 pending.dest = { q, r };
 draw();
@@ -7289,16 +7774,25 @@ if (!mu) { cancelPending(); return; }
 const isMove = pending.kind === 'move';
 const forced = isMove && pending.forced;
 let path = null;
+let zocStopped = false;
 if (GC.isAirAssaultUnit(mu)) {
 path = GC.jumpPath(mu, { q, r });
 const jr = GC.jumpReachOk(G, mu, { q, r });
 if (!jr.ok) { flash(jr.reason); return; }
+const occ = GC.foreignOccupant(G, q, r, GC.occupancyGroupOf(G, mu));
+if (occ) { flash('该格已有单位（单位不可重叠）：' + occ.name); return; }
 } else {
 const budget = forced ? mu.mob : GC.ewMoveBudget(G, mu);
-path = GC.findPath(G.map, mu, { q, r }, budget, GC.moveIsFlat(mu, forced));
-if ((!path || !path.length) && budget < mu.mob) {
-flash('电子压制下机动能力下降（可用 ' + budget + ' MP，原 ' + mu.mob + '）');
+const plan = GC.planPath(G, mu, { q, r }, budget, GC.moveIsFlat(mu, forced), GC.reservedHexSet(G, mu));
+path = plan.path;
+zocStopped = !!plan.zocStopped;
+if (!path || !path.length) {
+if (plan.reason === 'goal_occupied') {
+const occ = GC.foreignOccupant(G, q, r, GC.occupancyGroupOf(G, mu));
+flash('该格已有单位（单位不可重叠）' + (occ ? '：' + occ.name : ''));
 return;
+}
+if (budget < mu.mob) { flash('电子压制下机动能力下降（可用 ' + budget + ' MP，原 ' + mu.mob + '）'); return; }
 }
 }
 if (!path || !path.length) {
@@ -7306,7 +7800,8 @@ flash(forced ? '强行军也无法抵达该格' : '无法抵达该格');
 return;
 }
 pending.path = path;
-pending.dest = { q, r };
+pending.dest = { q: path[path.length - 1].q, r: path[path.length - 1].r };
+pending.zocStopped = zocStopped;
 draw();
 const hud = $('.maphud');
 hud.innerHTML = '';
@@ -7316,6 +7811,10 @@ const jr = GC.jumpReachOk(G, mu, { q, r });
 info.appendChild(el('span', null, (mu.proto.airdrop ? '空降' : '蛙跳') + '至 (' + q + ',' + r + ')：' + jr.reason + '（不耗机动值与弹药）'));
 } else {
 info.appendChild(el('span', null, (forced ? '强行军消耗 ' : '机动消耗 ') + GC.pathCost(G.map, path, forced) + ' / ' + mu.mob + ' MP'));
+}
+if (zocStopped) {
+info.classList.add('warn');
+info.appendChild(el('span', null, '　敌方控制区（ZOC）阻挡：本回合只能推进至 (' + pending.dest.q + ',' + pending.dest.r + ')，进入后必须停止'));
 }
 if (isMove && mu.forceMove && (mu.forcedRest || 0) === 0) {
 const fb = el('button', 'sm' + (forced ? ' primary' : ''), forced ? '强行军：开' : '强行军：关');
@@ -7360,6 +7859,10 @@ add('攻', calc.dAtk); add('防', calc.dDef); add('距', calc.dDist); add('地',
 add('情', calc.dIntel); add('士', calc.dMorale); add('姿', calc.dStance); add('高', calc.dHeight);
 add('态', calc.dState); add('链', calc.scBonus); add('防空', calc.adBonus); add('区', calc.dZone);
 add('弧', calc.dArc); if (calc.dLastStand) add('逆境', calc.dLastStand); if (calc.apBonus) add('弹', calc.apBonus);
+if (calc.dFatigue) add('疲劳', calc.dFatigue);
+if (calc.dObsc) add('遮蔽', calc.dObsc);
+if (calc.arcBlocked) parts.push('【射界外·不可直瞄】');
+else if (calc.smokeBlocked) parts.push('【烟幕遮断视线】');
 return parts.join(' ') + ' → ' + Number(calc.H).toFixed(2);
 }
 function predictOutcomeText(calc, target) {
@@ -7412,6 +7915,11 @@ if (oid === 'O16') {
 if (u.uid !== GC.K.ROCKET_SUPPORT.callerUid) { flash('仅指挥所可呼叫战略火箭军支援'); return; }
 pending = { order: 'O16', kind: 'rocket_support', targetHex: null };
 render(); return;
+}
+if (oid === 'O17') {
+if (!GC.smokeCapable(u)) { flash('该单位不具备发烟能力（仅炮兵 / 工兵可投放烟幕）'); return; }
+pending = { order: 'O17', kind: 'smoke', targetHex: null };
+render(); draw(); return;
 }
 }
 function clusterOfUnit(u) {
@@ -8632,6 +9140,18 @@ const cv = el('span', 'lg-sym-item');
 cv.appendChild(el('i', 'lg-cover'));
 cv.appendChild(el('span', null, '淡色晕染 + 格内点 = 地形防御加成（点越多越好守）'));
 sym.appendChild(cv);
+const fc = el('span', 'lg-sym-item');
+const fcd = el('i', 'lg-cover');
+fcd.style.background = 'linear-gradient(90deg,rgba(255,185,110,.85),rgba(140,225,255,.85))';
+fc.appendChild(fcd);
+fc.appendChild(el('span', null, '单位外缺口=朝向；橙扇区=射界（±120°）；青虚线扇区=目标弧（自动交战）'));
+sym.appendChild(fc);
+const sk = el('span', 'lg-sym-item');
+const skd = el('i', 'lg-cover');
+skd.style.background = 'rgba(200,206,216,.7)';
+sk.appendChild(skd);
+sk.appendChild(el('span', null, '灰色云雾=烟幕（遮断直瞄视线 / 遮蔽区内目标）'));
+sym.appendChild(sk);
 box.appendChild(sym);
 }
 function drawSpacePanel() {
@@ -8702,6 +9222,7 @@ if (pending && pending.kind === 'node_fire') renderNodeConfirm();
 if (pending && pending.kind === 'air_fire') renderAirConfirm();
 if (pending && pending.kind === 'rocket_support') renderRocketConfirm();
 draw();
+renderSystemLegend();
 }
 const HINT_TIPS = [
 '侦察班前出摸清敌情，情报 L2 才能开火（L0/L1 选不中）',
@@ -9150,23 +9671,22 @@ return plan.recon.filter(r => r.unitId === unit.id).concat(plan.items.filter(i =
 }
 function buildDecisionCard(u) {
 const card = el('div', 'decision-card');
-card.appendChild(el('div', 'dc-name', u.name + ' · ' + GC.FACTIONS[u.faction].name));
 const head = el('div', 'dc-head');
-head.appendChild(el('span', 'dc-t', '决策'));
+head.appendChild(el('span', 'dc-t', u.name + ' · ' + GC.FACTIONS[u.faction].name));
 const ord = (u.orders || []).find(o => GC.ORDERS[o.order] && GC.ORDERS[o.order].active);
 head.appendChild(el('span', 'dc-state ' + (ord ? 'done' : 'todo'),
 ord ? ('已下令：' + GC.ORDERS[ord.order].name + (ord.delayLeft > 0 ? '（在途 ' + ord.delayLeft + ' 回合）' : ''))
-: '未下令 · 可在下方指令坞下达 1 条主动指令'));
+: '未下令 · 可下达 1 条主动指令'));
 card.appendChild(head);
 const cov = coverOf(u);
 const r1 = v => Math.round(v * 10) / 10;              // 去掉 16.099999999999998 这类浮点尾巴
 const rows = [
 ['位置 / 掩体', '(' + u.q + ',' + u.r + ') ' + (cov ? cov.name + (cov.def > 0 ? ' +' + Math.round(cov.def * 100) + '%' : '') : '—')],
 ['弹药 / 士气', Math.round(u.ammo) + '/' + u.ammoMax + ' · ' + Math.round(u.morale) + ' · ' + GC.K.STR_TIER_NAME[u.tier]],
-['射程 / 视野', '直 ' + r1(GC.directRange(G, u)) + ' / 曲 ' + r1(GC.indirectRange(G, u)) + ' · 视 ' + r1(GC.effectiveVision(G, u)) + ' · ' + r1(GC.ewMoveBudget(G, u)) + ' MP']
+['射程 / 视野', '直' + r1(GC.directRange(G, u)) + '·曲' + r1(GC.indirectRange(G, u)) + '·视' + r1(GC.effectiveVision(G, u)) + '·' + r1(GC.ewMoveBudget(G, u)) + 'MP']
 ];
 const bt = bestTargetFor(u);
-if (bt) rows.push(['最佳目标', bt.enemy.name + ' · ' + (bt.kind === 'direct' ? '直瞄' : '曲射') + '命中 ' + bt.calc.H.toFixed(2) + ' · 伤害 ' + bt.calc.ED.toFixed(1)]);
+if (bt) rows.push(['最佳目标', bt.enemy.name + ' · ' + (bt.kind === 'direct' ? '直瞄' : '曲射') + ' ' + bt.calc.H.toFixed(2) + '·伤 ' + bt.calc.ED.toFixed(1)]);
 else if (u.proto.direct > 0 || u.proto.indirect > 0) rows.push(['最佳目标', '暂无可打目标（需 L2 情报且在射程内）']);
 const colSt = GC.collapseRiskOf(G, u);
 if (colSt && colSt.lastStand) rows.push(['绝境状态', '逆境反击 · 火力/防御/命中提升，被命中即还击（免疫溃退与投降）']);
@@ -9258,11 +9778,13 @@ const calc = opt.ok ? GC.computeShot(G, u, tview, opt.kind) : null;
 row.appendChild(el('span', 'u-name', e.name + '  情报L' + lv + (lv < 3 ? ' · 最后已知' : '')));
 let dvText = '超出射程 / 无视线';
 if (calc) dvText = (opt.kind === 'direct' ? '直瞄' : '曲射') + '命中 ' + calc.H.toFixed(2) + ' · 伤害 ' + calc.ED.toFixed(1) + ' · ' + predictOutcomeText(calc, e);
-else if (u.proto.direct > 0 && opt.dist <= GC.directRange(G, u) && !GC.hasLOS(G.map, u, tpos)) dvText = '无视线（无法直瞄）';
+else if (opt.reason === 'los') dvText = '无视线（无法直瞄）';
+else if (opt.reason === 'smoke') dvText = '烟幕遮断视线：直瞄不可用，可改用曲射或等烟幕消散';
+else if (opt.reason === 'arc') dvText = '目标在射界外（正后方 60° 盲区）：需先机动转向';
 row.appendChild(el('span', 'dv', dvText));
 if (calc) {
 const br = el('div', 'dv-break', '命中分解：' + shotBreakdownText(calc));
-br.title = '基=基础 攻=火力 防=目标防御 距=距离 地=地形 情=情报 士=士气 姿=姿态 高=高地 态=电子战 链=打击链 防空 区=区域防御 弧=曲射 逆境=逆境反击';
+br.title = '基=基础 攻=火力 防=目标防御 距=距离 地=地形 情=情报 士=士气 姿=姿态 高=高地 态=电子战 链=打击链 防空 区=区域防御 弧=曲射 疲劳 遮蔽 逆境=逆境反击';
 row.appendChild(br);
 }
 const canFire = G.phase === 'command' && GC.legalOrders(G, u).indexOf('O03') >= 0;
@@ -9296,6 +9818,37 @@ drawRightInto(p);
 const pin = p.querySelector('.dock-pin');
 if (pin && p.isConnected) host.appendChild(pin);
 }
+function buildSystemBox() {
+const sit = GC.systemSituation(G, 'A');
+const box = el('div', 'sys-box');
+const head = el('div', 'sys-head');
+head.appendChild(el('span', 'sys-title', '体系态势（多域）'));
+const tg = el('button', 'obtn sm' + (showSystem ? ' active' : ''), showSystem ? '图层：开' : '图层：关');
+tg.title = '在图上叠加统一的体系态势图层（制空 / 防空 / 天基 / 电子战 / 预警）';
+tg.addEventListener('click', (ev) => {
+ev.stopPropagation();
+showSystem = !showSystem;
+draw();
+renderSystemLegend();
+render();
+});
+head.appendChild(tg);
+box.appendChild(head);
+const tone = { own: '#8fd6a8', foe: '#e06a55', none: '#9aa4b2' };
+sit.lines.forEach(l => {
+const r = el('div', 'd-row');
+const k = el('span', 'dk', l.name);
+k.style.color = tone[l.state] || '#dfe8f4';
+r.appendChild(k);
+r.appendChild(el('span', 'dv', l.text));
+r.title = l.detail;
+box.appendChild(r);
+box.appendChild(el('div', 'sys-detail', l.detail));
+});
+const hint = sit.lines[0].text + ' · 防空' + sit.adOwn.length + ' · 天基' + sit.space.length +
+' · EW' + sit.ewOwn.length + ' · 预警' + (sit.awacs.length ? '在位' : (sit.mda.length ? '天基' : '无'));
+return secCollapse('体系态势（多域）', box, 'system-sit', hint);
+}
 function drawRightInto(p) {
 const live = G.phase !== 'debrief';
 const autoPlan = (G.phase === 'command' && GC.autoPlan) ? GC.autoPlan(G, 'A') : null;
@@ -9311,6 +9864,7 @@ if (foe) {
 if (selId) p.appendChild(secCollapse('上回合敌方动向', foe, 'foe-intent', '第 ' + (lastBriefing ? lastBriefing.turn : '-') + ' 回合'));
 else p.appendChild(foe);
 }
+if (!selId) p.appendChild(buildSystemBox());
 }
 if (!selId) {
 p.appendChild(el('h3', null, live ? '战场态势' : '战局结果'));
@@ -9555,6 +10109,19 @@ if (u.proto.ap) rows.push(['战役导弹营', '对营级以下单位命中 +15%�
 if (u.proto.extended) rows.push(['增程弹', '曲射射程 ' + u.indirect + ' hex']);
 if (u.defendRadius) rows.push(['区域防御', '半径 ' + u.defendRadius + ' hex（区内对敌命中 +' + Math.round(GC.K.ZONE_DEF_HIT_BONUS * 100) + '%）']);
 if (u.proto.assault) rows.push(['攻坚特性', '对区域防御中的目标命中 +' + Math.round(GC.K.ASSAULT_BONUS * 100) + '%']);
+if (u.form !== 'C') {
+const DIRS_CN = ['东', '东北', '北', '西', '西南', '南'];
+const wide = GC.firingArcHalf('direct', u, null) >= 3;
+rows.push(['朝向 / 射界 / 目标弧',
+DIRS_CN[GC.facingOf(u)] + ' · ' + (wide ? '射界全向 360°' : '射界 ±120°（正后方 60° 盲区不可直瞄）') +
+' · 目标弧 ' + GC.K.FACING.arcName[u.arc]]);
+const fat = u.fatigue || 0;
+const smokeTxt = GC.inSmoke(G, u) ? ' · 烟幕遮蔽中（命中 −' + Math.round(GC.K.SMOKE.hitPenalty * 100) + '%、防御 ×' + GC.K.SMOKE.defMult + '）' : '';
+rows.push(['疲劳 / 遮蔽', '疲劳 ' + fat + '/' + GC.K.FATIGUE.max +
+(fat > 0 ? '（命中 −' + Math.min(GC.K.FATIGUE.hitCap, fat * GC.K.FATIGUE.hitPerPoint).toFixed(3) +
+'、火力 −' + Math.round(Math.min(GC.K.FATIGUE.atkCap, fat * GC.K.FATIGUE.atkPerPoint) * 100) + '%' +
+(fat >= GC.K.FATIGUE.moraleThreshold ? '、每回合额外士气 −' + Math.abs(GC.K.FATIGUE.moraleHit) : '') + '）' : '') + smokeTxt]);
+}
 ewRows(u).forEach(([k, v]) => rows.push([k, v]));
 rows.forEach(([k, v]) => { const r = el('div', 'd-row'); r.appendChild(el('span', 'dk', k)); r.appendChild(el('span', 'dv', v)); info.appendChild(r); });
 }
@@ -9583,6 +10150,22 @@ row.appendChild(b);
 });
 rb.appendChild(row);
 p.appendChild(rb);
+const ab = el('div', 'roe-box');
+const ahead = el('div', 'roe-title');
+ahead.appendChild(el('span', null, '目标弧'));
+ahead.appendChild(el('span', 'roe-cur', '当前：' + GC.K.FACING.arcName[u.arc]));
+ahead.title = '自动交战纪律：警戒射击与 ROE 自动开火只在目标弧内触发；窄弧适合伏击，全向适合警戒';
+ab.appendChild(ahead);
+const arow = el('div', 'btn-row');
+Object.keys(GC.K.FACING.arc).forEach(k => {
+const b = el('button', 'obtn sm arc-btn' + (k === u.arc ? ' active' : ''), GC.K.FACING.arcName[k]);
+b.title = '设定目标弧：' + GC.K.FACING.arcName[k] + '（朝向 ' + ['东', '东北', '北', '西', '西南', '南'][GC.facingOf(u)] + ' 为中线）';
+b.addEventListener('click', (ev) => { ev.stopPropagation(); GC.setArc(G, u.id, k); render(); });
+arow.appendChild(b);
+});
+ab.appendChild(arow);
+p.appendChild(ab);
+p.appendChild(buildSystemBox());
 }
 if (u.form !== 'C' && detailSec) p.appendChild(detailSec);
 if (u.form !== 'C') {
@@ -9871,6 +10454,7 @@ const ZOOM_MIN = 0.55, ZOOM_MAX = 3.4;
 let drag = null, suppressClick = false;
 let wheelFactor = 1, wheelRaf = 0, wheelX = 0, wheelY = 0, wheelSettle = 0;
 let showGrid = false;          // 六角格辅助线（默认关闭，《06》§4.1）
+let showSystem = false;        // v1.48：多域统一「体系态势」图层（C3）
 let followFx = true;           // 战斗回放时镜头跟随动作
 const NB = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];   // 轴向六邻
 const HEX_COS = [], HEX_SIN = [];             // 单位六边形的六个顶点方向（预计算，绘制时不再算三角函数）
@@ -10403,7 +10987,47 @@ b.classList.toggle('on', showCover);
 draw();
 }, showCover);
 add('跟随', '战斗回放时镜头跟随动作', b => { followFx = !followFx; b.classList.toggle('on', followFx); }, true);
+box.appendChild(el('span', 'mt-sep'));
+add('体系', '多域统一「体系态势」图层：制空权 + 防空覆盖 + 天基覆盖 + 电子战覆盖区 + 预警窗口 一次读完', b => {
+showSystem = !showSystem;
+b.classList.toggle('on', showSystem);
+draw();
+renderSystemLegend();
+}, showSystem);
 return box;
+}
+let sysLegendKey = '';
+function renderSystemLegend() {
+const host = $('.maphud');
+if (!host) return;
+if (!showSystem || !G) {
+const old0 = host.querySelector('.sys-legend');
+if (old0) old0.remove();
+sysLegendKey = '';
+return;
+}
+const sit = GC.systemSituation(G, 'A');
+const key = G.turn + '|' + sit.lines.map(l => l.text + l.detail).join('|');
+const exist = host.querySelector('.sys-legend');
+if (exist && sysLegendKey === key) return;
+if (exist) exist.remove();
+sysLegendKey = key;
+const box = el('div', 'hud-box sys-legend');
+box.appendChild(el('div', 'lg-title', '体系态势图层'));
+const row = (color, name, text) => {
+const r = el('div', 'd-row');
+const k = el('span', 'dk', name);
+k.style.color = color;
+r.appendChild(k);
+r.appendChild(el('span', 'dv', text));
+box.appendChild(r);
+};
+row('#7fd1ff', '制空权', sit.lines[0].text + '（' + sit.lines[0].detail + '）');
+row('#e8a05a', '防空覆盖', sit.adOwn.length ? sit.adOwn.map(a => a.radius + '格').join(' / ') : '无');
+row('#8fc8ff', '天基覆盖', sit.space.length ? sit.space.length + ' 项' : '无');
+row('#c8a0ff', '电子战覆盖区', sit.ewOwn.length ? sit.ewOwn.length + ' 区' : (sit.ewFoe.length ? '仅敌方 ' + sit.ewFoe.length + ' 区' : '无'));
+row('#9fe4ff', '预警窗口', sit.awacs.length ? '预警机在位' : (sit.mda.length ? '天基预警' : '无'));
+host.appendChild(box);
 }
 function minimapGeom(w, h) {
 const spec = G.scenario.spec;
@@ -10676,7 +11300,20 @@ ctx.fillStyle = own ? '#ffc79a' : '#f0a89a';
 ctx.fillText('遮断', originX + p.x, originY + p.y - hexSize * 0.52);
 ctx.restore();
 }
-for (const s of GC.awacsSources(G, 'A')) {
+for (const s of (G.smokes || [])) {
+if (!(s.turnsLeft > 0)) continue;
+drawCoverage(ctx, { q: s.q, r: s.r }, s.radius || 0,
+'rgba(190,196,206,0.30)', 'rgba(226,232,240,0.65)', 'dots');
+const p = GC.hexToPixel({ q: s.q, r: s.r }, hexSize);
+ctx.save();
+ctx.font = 'bold ' + Math.round(hexSize * 0.46) + 'px sans-serif';
+ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ctx.fillStyle = '#e8eef6';
+ctx.fillText('烟幕 ' + s.turnsLeft, originX + p.x, originY + p.y - hexSize * 0.58);
+ctx.restore();
+}
+drawSystemLayer(ctx);
+for (const s of (showSystem ? [] : GC.awacsSources(G, 'A'))) {
 drawCoverage(ctx, s, s.radius, 'rgba(120,220,255,0.07)', 'rgba(140,225,255,0.45)', 'dots', true);
 const p = GC.hexToPixel({ q: s.q, r: s.r }, hexSize);
 ctx.save();
@@ -10686,7 +11323,7 @@ ctx.fillStyle = '#9fe4ff';
 ctx.fillText('预警 ' + s.radius, originX + p.x, originY + p.y - hexSize * 0.6);
 ctx.restore();
 }
-for (const z of GC.ewZones(G)) {
+for (const z of (showSystem ? [] : GC.ewZones(G))) {
 let known = z.side === 'A';
 if (!known && z.kind === 'unit') known = GC.intelOf(G, 'A', z.sourceId) >= 1;
 if (!known && z.kind === 'air') known = GC.intelOf(G, 'A', z.sourceId) >= 1;
@@ -10735,7 +11372,7 @@ ctx.fillText(vp.id.replace('VP', ''), cx, cy + 0.5);
 ctx.restore();
 }
 let ownGlobal = false, foeGlobal = false;
-for (const c of GC.spaceCardsOf(G, 'A')) {
+for (const c of (showSystem ? [] : GC.spaceCardsOf(G, 'A'))) {
 if (c.state === 'jammed') continue;
 if (c.global) { ownGlobal = true; continue; }
 drawCoverage(ctx, c.anchor, c.coverageRadius, 'rgba(120,200,255,0.10)', 'rgba(140,210,255,0.30)', 'dots', true);
@@ -10752,7 +11389,7 @@ const allCells = Array.from(G.map.cells.values());
 if (ownGlobal) drawHexOutline(ctx, allCells, 'rgba(140,210,255,0.55)', [5, 5], 1.6);
 if (foeGlobal) drawHexOutline(ctx, allCells, 'rgba(236,120,100,0.50)', [3, 5], 1.4);
 }
-for (const aa of GC.aliveUnits(G, 'B')) {
+for (const aa of (showSystem ? [] : GC.aliveUnits(G, 'B'))) {
 if (!aa.proto.aa || GC.intelOf(G, 'A', aa.id) < 1) continue;
 ctx.save();
 ctx.globalAlpha = 0.32;
@@ -10893,6 +11530,26 @@ const ir = GC.indirectRange(G, sel2);
 overlay.indirect = ir;
 drawHexOutline(ctx, GC.hrings(sel2, ir), 'rgba(190,150,255,0.58)', [3, 5], 1.6);
 }
+if (sel2.form !== 'C') {
+const pp = GC.hexToPixel(sel2, hexSize);
+const ux = originX + pp.x, uy = originY + pp.y;
+const fa = -GC.facingOf(sel2) * Math.PI / 3;
+const halfFire = GC.firingArcHalf('direct', sel2, null) * Math.PI / 3;
+const halfArc = GC.arcHalfOf(sel2.arc) * Math.PI / 3;
+if (halfFire < Math.PI - 0.01) {
+ctx.beginPath(); ctx.moveTo(ux, uy);
+ctx.arc(ux, uy, hexSize * 2.25, fa - halfFire, fa + halfFire);
+ctx.closePath();
+ctx.fillStyle = 'rgba(255,170,90,0.10)'; ctx.fill();
+ctx.strokeStyle = 'rgba(255,185,110,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+}
+ctx.beginPath(); ctx.moveTo(ux, uy);
+ctx.arc(ux, uy, hexSize * 1.5, fa - halfArc, fa + halfArc);
+ctx.closePath();
+ctx.fillStyle = 'rgba(120,220,255,0.10)'; ctx.fill();
+ctx.strokeStyle = 'rgba(140,225,255,0.62)'; ctx.lineWidth = 1;
+ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+}
 }
 lastOverlayInfo = overlay;
 if (sel2.form === 'C') {
@@ -11016,6 +11673,7 @@ ctx.restore();                                   // 结束震动位移
 drawMinimap();
 updateScaleBar();
 refreshTip();
+if (showSystem) renderSystemLegend();
 }
 function drawAirCombatMarks(ctx) {
 if (!G.airMarks || !G.airMarks.length) return;
@@ -11062,6 +11720,55 @@ x.beginPath(); x.moveTo(-2, 10); x.lineTo(10, -2); x.moveTo(-2, 2); x.lineTo(2, 
 const p = ctx.createPattern(c, 'repeat');
 coverPats[key] = p;
 return p;
+}
+function drawSystemLayer(ctx) {
+if (!showSystem || !G) return;
+const sit = GC.systemSituation(G, 'A');
+const allCells = Array.from(G.map.cells.values());
+const airCol = sit.air.holder === 'A' ? 'rgba(130,225,175,0.75)'
+: sit.air.holder === 'B' ? 'rgba(232,90,70,0.75)' : 'rgba(230,196,90,0.75)';
+drawHexOutline(ctx, allCells, airCol, [10, 6], 2.4);
+for (const a of sit.adOwn) {
+drawCoverage(ctx, a, a.radius, 'rgba(232,160,90,0.10)', 'rgba(240,180,110,0.62)', 'diag');
+const p = GC.hexToPixel(a, hexSize);
+ctx.save();
+ctx.font = 'bold ' + Math.round(hexSize * 0.42) + 'px sans-serif';
+ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ctx.fillStyle = '#ffc99a';
+ctx.fillText('防空 ' + a.radius, originX + p.x, originY + p.y + hexSize * 0.74);
+ctx.restore();
+}
+for (const a of sit.adFoe) {
+drawCoverage(ctx, a, a.radius, 'rgba(226,110,90,0.08)', 'rgba(236,130,110,0.45)', 'cross');
+const p = GC.hexToPixel(a, hexSize);
+ctx.save();
+ctx.font = 'bold ' + Math.round(hexSize * 0.40) + 'px sans-serif';
+ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ctx.fillStyle = '#f0a89a';
+ctx.fillText('敌防空 ' + a.radius, originX + p.x, originY + p.y + hexSize * 0.74);
+ctx.restore();
+}
+for (const c of sit.space) {
+if (c.global) continue;
+drawCoverage(ctx, { q: c.q, r: c.r }, c.radius, 'rgba(120,200,255,0.08)', 'rgba(140,210,255,0.42)', 'dots', true);
+}
+if (sit.space.some(c => c.global)) drawHexOutline(ctx, allCells, 'rgba(140,210,255,0.32)', [4, 8], 1.2);
+for (const z of sit.ewOwn) drawCoverage(ctx, { q: z.q, r: z.r }, z.radius, 'rgba(190,140,255,0.10)', 'rgba(200,160,255,0.60)', 'cross');
+for (const z of sit.ewFoe) drawCoverage(ctx, { q: z.q, r: z.r }, z.radius, 'rgba(226,90,200,0.08)', 'rgba(226,120,205,0.42)', 'cross');
+for (const s of sit.awacs) drawCoverage(ctx, s, s.radius, 'rgba(120,220,255,0.06)', 'rgba(140,225,255,0.42)', 'dots', true);
+const label = '体系态势｜制空 ' + sit.lines[0].text + '｜防空 ' + sit.adOwn.length + '｜天基 ' + sit.space.length +
+'｜EW ' + sit.ewOwn.length + '｜预警 ' + (sit.awacs.length ? '在位' : (sit.mda.length ? '天基' : '无'));
+ctx.save();
+ctx.font = 'bold 13px sans-serif';
+ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+const w = ctx.measureText(label).width + 18;
+ctx.fillStyle = 'rgba(9,13,19,0.80)';
+ctx.fillRect(originX + 4, originY - 2, w, 24);
+ctx.strokeStyle = airCol; ctx.lineWidth = 1.2;
+ctx.strokeRect(originX + 4, originY - 2, w, 24);
+ctx.fillStyle = '#dfe8f4';
+ctx.fillText(label, originX + 13, originY + 10);
+ctx.restore();
 }
 function drawCoverage(ctx, anchor, radius, fill, stroke, kind, outlineOnly) {
 const cells = GC.hrings(anchor, radius);
@@ -11190,6 +11897,28 @@ ctx.fillText(txt, bx, by + 0.5);
 if (u.ammo !== undefined && u.ammo <= 0) badge('弹', '#e06a55', '#ffffff');
 else if (u.supplyOk === false) badge('补', '#e0b44f');
 if (u.orders && u.orders.length) badge('令', '#e0c060');
+if ((u.fatigue || 0) >= GC.K.FATIGUE.moraleThreshold) {
+const r = Math.max(5, s * 0.24), bx = cx + s * 0.58, by = cy + s * 0.02;
+ctx.fillStyle = '#8a8f98'; ctx.beginPath(); ctx.arc(bx, by, r, 0, 6.2832); ctx.fill();
+ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+ctx.fillStyle = '#ffffff';
+ctx.font = 'bold ' + Math.round(r * 1.2) + 'px sans-serif';
+ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ctx.fillText('疲', bx, by + 0.5);
+}
+{
+const fa = -GC.facingOf(u) * Math.PI / 3;
+const rr = s * 0.92;
+const ax = cx + Math.cos(fa) * rr, ay = cy + Math.sin(fa) * rr;
+const px = Math.cos(fa + Math.PI / 2) * s * 0.16, py = Math.sin(fa + Math.PI / 2) * s * 0.16;
+const bx2 = cx + Math.cos(fa) * (rr - s * 0.2), by2 = cy + Math.sin(fa) * (rr - s * 0.2);
+ctx.beginPath();
+ctx.moveTo(ax, ay); ctx.lineTo(bx2 + px, by2 + py); ctx.lineTo(bx2 - px, by2 - py);
+ctx.closePath();
+ctx.fillStyle = 'rgba(255,240,180,0.92)';
+ctx.fill();
+ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+}
 const colSt = GC.collapseRiskOf(G, u);
 if (colSt && (colSt.lastStand || colSt.triple)) {
 const r = Math.max(5, s * 0.26);

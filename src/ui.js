@@ -63,7 +63,8 @@
     O13: '调度天基能力：反卫星 / 迁移覆盖锚点',
     O14: '划定战场遮断区，阻断敌方机动',
     O15: '原地防御并建立防御圈（1CP）：默认半径 2；可改 1 / 3',
-    O16: '呼叫战略火箭军：对任意已侦察目标区齐射 3 发常规导弹（2CP · 每局 3 次 · 冷却 2 回合）'
+    O16: '呼叫战略火箭军：对任意已侦察目标区齐射 3 发常规导弹（2CP · 每局 3 次 · 冷却 2 回合）',
+    O17: '投放烟幕（1CP）：遮挡视线、遮蔽区内目标；炮兵打曲射烟幕弹，工兵投发烟手榴弹'
   };
 
   let G = null;
@@ -1007,13 +1008,24 @@
       renderRocketConfirm();
       return;
     }
+    if (pending && pending.kind === 'smoke') {
+      // v1.48：烟幕投放（炮兵曲射 / 工兵手榴弹），合法性由引擎 validateOrder 统一判定
+      const u = GC.unitById(G, selId);
+      if (!u || !GC.smokeCapable(u)) { cancelPending(); return; }
+      const res = GC.submitOrder(G, selId, { order: 'O17', targetHex: { q, r } });
+      if (!res.ok) { flash(res.errors[0]); return; }
+      logLines.push('已下达：' + u.name + ' 在 (' + q + ',' + r + ') 投放烟幕');
+      pending = null;
+      render();
+      return;
+    }
     if (pending && pending.kind === 'node_fire') {
       const node = GC.unitById(G, selId);
       if (!node || node.form !== 'C') { cancelPending(); return; }
       // 第一次点击：目标区；第二次点击（已选打后撤）：转移落点
       if (pending.disengage && !pending.path) {
-        const p = GC.findPath(G.map, node, { q, r }, node.nodeMp);
-        if (!p || !p.length) { flash('机动值不足，无法抵达该格'); return; }
+        const p = GC.planPath(G, node, { q, r }, node.nodeMp).path;
+        if (!p || !p.length) { flash('机动值不足或落点已被占据，无法抵达该格'); return; }
         pending.path = p;
         pending.dest = { q, r };
         draw();
@@ -1037,18 +1049,29 @@
       const isMove = pending.kind === 'move';
       const forced = isMove && pending.forced;
       let path = null;
+      let zocStopped = false;
       if (GC.isAirAssaultUnit(mu)) {
         // 蛙跳 / 空降：无视地形直接跃进到目标格
         path = GC.jumpPath(mu, { q, r });
         const jr = GC.jumpReachOk(G, mu, { q, r });
         if (!jr.ok) { flash(jr.reason); return; }
+        const occ = GC.foreignOccupant(G, q, r, GC.occupancyGroupOf(G, mu));
+        if (occ) { flash('该格已有单位（单位不可重叠）：' + occ.name); return; }
       } else {
         // 电子压制削弱机动能力（《04》§16.17）：路径规划按折减后的机动值
         const budget = forced ? mu.mob : GC.ewMoveBudget(G, mu);
-        path = GC.findPath(G.map, mu, { q, r }, budget, GC.moveIsFlat(mu, forced));
-        if ((!path || !path.length) && budget < mu.mob) {
-          flash('电子压制下机动能力下降（可用 ' + budget + ' MP，原 ' + mu.mob + '）');
-          return;
+        // v1.48：与 validateOrder 同口径——不可重叠 + 敌方控制区（ZOC）硬限制
+        //   额外把「本回合已被其他单位预定的落点」一并视为不可进入，预览即校验
+        const plan = GC.planPath(G, mu, { q, r }, budget, GC.moveIsFlat(mu, forced), GC.reservedHexSet(G, mu));
+        path = plan.path;
+        zocStopped = !!plan.zocStopped;
+        if (!path || !path.length) {
+          if (plan.reason === 'goal_occupied') {
+            const occ = GC.foreignOccupant(G, q, r, GC.occupancyGroupOf(G, mu));
+            flash('该格已有单位（单位不可重叠）' + (occ ? '：' + occ.name : ''));
+            return;
+          }
+          if (budget < mu.mob) { flash('电子压制下机动能力下降（可用 ' + budget + ' MP，原 ' + mu.mob + '）'); return; }
         }
       }
       if (!path || !path.length) {
@@ -1056,7 +1079,8 @@
         return;
       }
       pending.path = path;
-      pending.dest = { q, r };
+      pending.dest = { q: path[path.length - 1].q, r: path[path.length - 1].r };
+      pending.zocStopped = zocStopped;
       draw();
       const hud = $('.maphud');
       hud.innerHTML = '';
@@ -1066,6 +1090,11 @@
         info.appendChild(el('span', null, (mu.proto.airdrop ? '空降' : '蛙跳') + '至 (' + q + ',' + r + ')：' + jr.reason + '（不耗机动值与弹药）'));
       } else {
         info.appendChild(el('span', null, (forced ? '强行军消耗 ' : '机动消耗 ') + GC.pathCost(G.map, path, forced) + ' / ' + mu.mob + ' MP'));
+      }
+      // v1.48：控制区锁定提示——只能推进到控制区边缘
+      if (zocStopped) {
+        info.classList.add('warn');
+        info.appendChild(el('span', null, '　敌方控制区（ZOC）阻挡：本回合只能推进至 (' + pending.dest.q + ',' + pending.dest.r + ')，进入后必须停止'));
       }
       if (isMove && mu.forceMove && (mu.forcedRest || 0) === 0) {
         const fb = el('button', 'sm' + (forced ? ' primary' : ''), forced ? '强行军：开' : '强行军：关');
@@ -1113,6 +1142,11 @@
     add('情', calc.dIntel); add('士', calc.dMorale); add('姿', calc.dStance); add('高', calc.dHeight);
     add('态', calc.dState); add('链', calc.scBonus); add('防空', calc.adBonus); add('区', calc.dZone);
     add('弧', calc.dArc); if (calc.dLastStand) add('逆境', calc.dLastStand); if (calc.apBonus) add('弹', calc.apBonus);
+    // v1.48：疲劳（射手）与遮蔽（目标处于烟幕中）
+    if (calc.dFatigue) add('疲劳', calc.dFatigue);
+    if (calc.dObsc) add('遮蔽', calc.dObsc);
+    if (calc.arcBlocked) parts.push('【射界外·不可直瞄】');
+    else if (calc.smokeBlocked) parts.push('【烟幕遮断视线】');
     return parts.join(' ') + ' → ' + Number(calc.H).toFixed(2);
   }
   /** 战斗预测（v1.44）：按期望伤害估算目标降档 / 击毁 */
@@ -1166,6 +1200,11 @@
       if (u.uid !== GC.K.ROCKET_SUPPORT.callerUid) { flash('仅指挥所可呼叫战略火箭军支援'); return; }
       pending = { order: 'O16', kind: 'rocket_support', targetHex: null };
       render(); return;
+    }
+    if (oid === 'O17') {
+      if (!GC.smokeCapable(u)) { flash('该单位不具备发烟能力（仅炮兵 / 工兵可投放烟幕）'); return; }
+      pending = { order: 'O17', kind: 'smoke', targetHex: null };
+      render(); draw(); return;
     }
   }
 
@@ -2480,6 +2519,19 @@
     cv.appendChild(el('i', 'lg-cover'));
     cv.appendChild(el('span', null, '淡色晕染 + 格内点 = 地形防御加成（点越多越好守）'));
     sym.appendChild(cv);
+    // v1.48：朝向 / 射界 / 目标弧 / 烟幕（A7 · A6/J）
+    const fc = el('span', 'lg-sym-item');
+    const fcd = el('i', 'lg-cover');
+    fcd.style.background = 'linear-gradient(90deg,rgba(255,185,110,.85),rgba(140,225,255,.85))';
+    fc.appendChild(fcd);
+    fc.appendChild(el('span', null, '单位外缺口=朝向；橙扇区=射界（±120°）；青虚线扇区=目标弧（自动交战）'));
+    sym.appendChild(fc);
+    const sk = el('span', 'lg-sym-item');
+    const skd = el('i', 'lg-cover');
+    skd.style.background = 'rgba(200,206,216,.7)';
+    sk.appendChild(skd);
+    sk.appendChild(el('span', null, '灰色云雾=烟幕（遮断直瞄视线 / 遮蔽区内目标）'));
+    sym.appendChild(sk);
     box.appendChild(sym);
   }
 
@@ -2555,6 +2607,7 @@
     if (pending && pending.kind === 'air_fire') renderAirConfirm();
     if (pending && pending.kind === 'rocket_support') renderRocketConfirm();
     draw();
+    renderSystemLegend();
   }
 
   const HINT_TIPS = [
@@ -3043,23 +3096,24 @@
   /** 决策卡（v1.46 · B9）：首屏只给「这回合要做什么决定」所必需的数 */
   function buildDecisionCard(u) {
     const card = el('div', 'decision-card');
-    card.appendChild(el('div', 'dc-name', u.name + ' · ' + GC.FACTIONS[u.faction].name));
     const head = el('div', 'dc-head');
-    head.appendChild(el('span', 'dc-t', '决策'));
+    // v1.48：单位名与决策状态合并为同一条头行，守住 v1.46（B9）的首屏版面预算
+    head.appendChild(el('span', 'dc-t', u.name + ' · ' + GC.FACTIONS[u.faction].name));
     const ord = (u.orders || []).find(o => GC.ORDERS[o.order] && GC.ORDERS[o.order].active);
     head.appendChild(el('span', 'dc-state ' + (ord ? 'done' : 'todo'),
       ord ? ('已下令：' + GC.ORDERS[ord.order].name + (ord.delayLeft > 0 ? '（在途 ' + ord.delayLeft + ' 回合）' : ''))
-        : '未下令 · 可在下方指令坞下达 1 条主动指令'));
+        : '未下令 · 可下达 1 条主动指令'));
     card.appendChild(head);
     const cov = coverOf(u);
     const r1 = v => Math.round(v * 10) / 10;              // 去掉 16.099999999999998 这类浮点尾巴
     const rows = [
       ['位置 / 掩体', '(' + u.q + ',' + u.r + ') ' + (cov ? cov.name + (cov.def > 0 ? ' +' + Math.round(cov.def * 100) + '%' : '') : '—')],
       ['弹药 / 士气', Math.round(u.ammo) + '/' + u.ammoMax + ' · ' + Math.round(u.morale) + ' · ' + GC.K.STR_TIER_NAME[u.tier]],
-      ['射程 / 视野', '直 ' + r1(GC.directRange(G, u)) + ' / 曲 ' + r1(GC.indirectRange(G, u)) + ' · 视 ' + r1(GC.effectiveVision(G, u)) + ' · ' + r1(GC.ewMoveBudget(G, u)) + ' MP']
+      // v1.48：压缩成单行，守住 v1.46（B9）「决策卡 + 敌方列表必须在首屏」的版面预算
+      ['射程 / 视野', '直' + r1(GC.directRange(G, u)) + '·曲' + r1(GC.indirectRange(G, u)) + '·视' + r1(GC.effectiveVision(G, u)) + '·' + r1(GC.ewMoveBudget(G, u)) + 'MP']
     ];
     const bt = bestTargetFor(u);
-    if (bt) rows.push(['最佳目标', bt.enemy.name + ' · ' + (bt.kind === 'direct' ? '直瞄' : '曲射') + '命中 ' + bt.calc.H.toFixed(2) + ' · 伤害 ' + bt.calc.ED.toFixed(1)]);
+    if (bt) rows.push(['最佳目标', bt.enemy.name + ' · ' + (bt.kind === 'direct' ? '直瞄' : '曲射') + ' ' + bt.calc.H.toFixed(2) + '·伤 ' + bt.calc.ED.toFixed(1)]);
     else if (u.proto.direct > 0 || u.proto.indirect > 0) rows.push(['最佳目标', '暂无可打目标（需 L2 情报且在射程内）']);
     // v1.47：绝境状态直接上首屏（崩溃边缘 / 逆境反击）
     const colSt = GC.collapseRiskOf(G, u);
@@ -3156,11 +3210,13 @@
         row.appendChild(el('span', 'u-name', e.name + '  情报L' + lv + (lv < 3 ? ' · 最后已知' : '')));
         let dvText = '超出射程 / 无视线';
         if (calc) dvText = (opt.kind === 'direct' ? '直瞄' : '曲射') + '命中 ' + calc.H.toFixed(2) + ' · 伤害 ' + calc.ED.toFixed(1) + ' · ' + predictOutcomeText(calc, e);
-        else if (u.proto.direct > 0 && opt.dist <= GC.directRange(G, u) && !GC.hasLOS(G.map, u, tpos)) dvText = '无视线（无法直瞄）';
+        else if (opt.reason === 'los') dvText = '无视线（无法直瞄）';
+        else if (opt.reason === 'smoke') dvText = '烟幕遮断视线：直瞄不可用，可改用曲射或等烟幕消散';
+        else if (opt.reason === 'arc') dvText = '目标在射界外（正后方 60° 盲区）：需先机动转向';
         row.appendChild(el('span', 'dv', dvText));
         if (calc) {
           const br = el('div', 'dv-break', '命中分解：' + shotBreakdownText(calc));
-          br.title = '基=基础 攻=火力 防=目标防御 距=距离 地=地形 情=情报 士=士气 姿=姿态 高=高地 态=电子战 链=打击链 防空 区=区域防御 弧=曲射 逆境=逆境反击';
+          br.title = '基=基础 攻=火力 防=目标防御 距=距离 地=地形 情=情报 士=士气 姿=姿态 高=高地 态=电子战 链=打击链 防空 区=区域防御 弧=曲射 疲劳 遮蔽 逆境=逆境反击';
           row.appendChild(br);
         }
         const canFire = G.phase === 'command' && GC.legalOrders(G, u).indexOf('O03') >= 0;
@@ -3196,6 +3252,45 @@
     const pin = p.querySelector('.dock-pin');
     if (pin && p.isConnected) host.appendChild(pin);
   }
+  /**
+   * 多域统一「体系态势」面板（v1.48 · C3）
+   *   把制空权 / 防空覆盖 / 天基覆盖 / 电子战覆盖区 / 预警窗口 收进同一个区块，
+   *   每域只给一行结论 + 一行依据，避免四个面板各说各话。
+   *   v1.46（B9）信息层级优先：默认折叠，标题行即一行读完全局体系结论。
+   */
+  function buildSystemBox() {
+    const sit = GC.systemSituation(G, 'A');
+    const box = el('div', 'sys-box');
+    const head = el('div', 'sys-head');
+    head.appendChild(el('span', 'sys-title', '体系态势（多域）'));
+    const tg = el('button', 'obtn sm' + (showSystem ? ' active' : ''), showSystem ? '图层：开' : '图层：关');
+    tg.title = '在图上叠加统一的体系态势图层（制空 / 防空 / 天基 / 电子战 / 预警）';
+    tg.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      showSystem = !showSystem;
+      draw();
+      renderSystemLegend();
+      render();
+    });
+    head.appendChild(tg);
+    box.appendChild(head);
+    const tone = { own: '#8fd6a8', foe: '#e06a55', none: '#9aa4b2' };
+    sit.lines.forEach(l => {
+      const r = el('div', 'd-row');
+      const k = el('span', 'dk', l.name);
+      k.style.color = tone[l.state] || '#dfe8f4';
+      r.appendChild(k);
+      r.appendChild(el('span', 'dv', l.text));
+      r.title = l.detail;
+      box.appendChild(r);
+      box.appendChild(el('div', 'sys-detail', l.detail));
+    });
+    // 折叠标题行直接给出一行五域结论（首屏不展开也能读）
+    const hint = sit.lines[0].text + ' · 防空' + sit.adOwn.length + ' · 天基' + sit.space.length +
+      ' · EW' + sit.ewOwn.length + ' · 预警' + (sit.awacs.length ? '在位' : (sit.mda.length ? '天基' : '无'));
+    return secCollapse('体系态势（多域）', box, 'system-sit', hint);
+  }
+
   function drawRightInto(p) {
     const live = G.phase !== 'debrief';
     // v1.46：托管预案每帧只算一次（只读推演），决策卡与托管分区共用
@@ -3216,6 +3311,9 @@
         if (selId) p.appendChild(secCollapse('上回合敌方动向', foe, 'foe-intent', '第 ' + (lastBriefing ? lastBriefing.turn : '-') + ' 回合'));
         else p.appendChild(foe);
       }
+      // v1.48（C3）：多域统一「体系态势」——制空 / 防空 / 天基 / 电子战 / 预警 一处读完
+      //   放在任务目标与托管预算之后、且默认折叠成一行：不挤占 v1.46（B9）规定的首屏决策卡 / 敌方列表
+      if (!selId) p.appendChild(buildSystemBox());
     }
     if (!selId) {
       p.appendChild(el('h3', null, live ? '战场态势' : '战局结果'));
@@ -3469,6 +3567,20 @@
       if (u.proto.extended) rows.push(['增程弹', '曲射射程 ' + u.indirect + ' hex']);
       if (u.defendRadius) rows.push(['区域防御', '半径 ' + u.defendRadius + ' hex（区内对敌命中 +' + Math.round(GC.K.ZONE_DEF_HIT_BONUS * 100) + '%）']);
       if (u.proto.assault) rows.push(['攻坚特性', '对区域防御中的目标命中 +' + Math.round(GC.K.ASSAULT_BONUS * 100) + '%']);
+      // v1.48：朝向 / 射界 / 目标弧 / 疲劳 / 烟幕遮蔽（A7 · A6/J）——压成两行，不挤占首屏
+      if (u.form !== 'C') {
+        const DIRS_CN = ['东', '东北', '北', '西', '西南', '南'];
+        const wide = GC.firingArcHalf('direct', u, null) >= 3;
+        rows.push(['朝向 / 射界 / 目标弧',
+          DIRS_CN[GC.facingOf(u)] + ' · ' + (wide ? '射界全向 360°' : '射界 ±120°（正后方 60° 盲区不可直瞄）') +
+          ' · 目标弧 ' + GC.K.FACING.arcName[u.arc]]);
+        const fat = u.fatigue || 0;
+        const smokeTxt = GC.inSmoke(G, u) ? ' · 烟幕遮蔽中（命中 −' + Math.round(GC.K.SMOKE.hitPenalty * 100) + '%、防御 ×' + GC.K.SMOKE.defMult + '）' : '';
+        rows.push(['疲劳 / 遮蔽', '疲劳 ' + fat + '/' + GC.K.FATIGUE.max +
+          (fat > 0 ? '（命中 −' + Math.min(GC.K.FATIGUE.hitCap, fat * GC.K.FATIGUE.hitPerPoint).toFixed(3) +
+            '、火力 −' + Math.round(Math.min(GC.K.FATIGUE.atkCap, fat * GC.K.FATIGUE.atkPerPoint) * 100) + '%' +
+            (fat >= GC.K.FATIGUE.moraleThreshold ? '、每回合额外士气 −' + Math.abs(GC.K.FATIGUE.moraleHit) : '') + '）' : '') + smokeTxt]);
+      }
       ewRows(u).forEach(([k, v]) => rows.push([k, v]));
       rows.forEach(([k, v]) => { const r = el('div', 'd-row'); r.appendChild(el('span', 'dk', k)); r.appendChild(el('span', 'dv', v)); info.appendChild(r); });
     }
@@ -3500,6 +3612,24 @@
       });
       rb.appendChild(row);
       p.appendChild(rb);
+      // v1.48（A7）：目标弧——自动交战纪律扇区，免费设置（不占指令位）
+      const ab = el('div', 'roe-box');
+      const ahead = el('div', 'roe-title');
+      ahead.appendChild(el('span', null, '目标弧'));
+      ahead.appendChild(el('span', 'roe-cur', '当前：' + GC.K.FACING.arcName[u.arc]));
+      ahead.title = '自动交战纪律：警戒射击与 ROE 自动开火只在目标弧内触发；窄弧适合伏击，全向适合警戒';
+      ab.appendChild(ahead);
+      const arow = el('div', 'btn-row');
+      Object.keys(GC.K.FACING.arc).forEach(k => {
+        const b = el('button', 'obtn sm arc-btn' + (k === u.arc ? ' active' : ''), GC.K.FACING.arcName[k]);
+        b.title = '设定目标弧：' + GC.K.FACING.arcName[k] + '（朝向 ' + ['东', '东北', '北', '西', '西南', '南'][GC.facingOf(u)] + ' 为中线）';
+        b.addEventListener('click', (ev) => { ev.stopPropagation(); GC.setArc(G, u.id, k); render(); });
+        arow.appendChild(b);
+      });
+      ab.appendChild(arow);
+      p.appendChild(ab);
+      // v1.48（C3）：体系态势在选中单位时也常驻（折叠成一行，排在上面的决策卡与敌方列表之后）
+      p.appendChild(buildSystemBox());
     }
     if (u.form !== 'C' && detailSec) p.appendChild(detailSec);
     if (u.form !== 'C') {
@@ -3807,6 +3937,7 @@
   let drag = null, suppressClick = false;
   let wheelFactor = 1, wheelRaf = 0, wheelX = 0, wheelY = 0, wheelSettle = 0;
   let showGrid = false;          // 六角格辅助线（默认关闭，《06》§4.1）
+  let showSystem = false;        // v1.48：多域统一「体系态势」图层（C3）
   let followFx = true;           // 战斗回放时镜头跟随动作
   const NB = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];   // 轴向六邻
   const HEX_COS = [], HEX_SIN = [];             // 单位六边形的六个顶点方向（预计算，绘制时不再算三角函数）
@@ -4376,7 +4507,49 @@
       draw();
     }, showCover);
     add('跟随', '战斗回放时镜头跟随动作', b => { followFx = !followFx; b.classList.toggle('on', followFx); }, true);
+    box.appendChild(el('span', 'mt-sep'));
+    // v1.48（C3）：多域统一「体系态势」图层——制空 / 防空 / 天基 / 电子战 / 预警 画在一层里读
+    add('体系', '多域统一「体系态势」图层：制空权 + 防空覆盖 + 天基覆盖 + 电子战覆盖区 + 预警窗口 一次读完', b => {
+      showSystem = !showSystem;
+      b.classList.toggle('on', showSystem);
+      draw();
+      renderSystemLegend();
+    }, showSystem);
     return box;
+  }
+  /** 体系态势图层图例（图层开启时显示在地图左下；按签名缓存避免逐帧重建 DOM） */
+  let sysLegendKey = '';
+  function renderSystemLegend() {
+    const host = $('.maphud');
+    if (!host) return;
+    if (!showSystem || !G) {
+      const old0 = host.querySelector('.sys-legend');
+      if (old0) old0.remove();
+      sysLegendKey = '';
+      return;
+    }
+    const sit = GC.systemSituation(G, 'A');
+    const key = G.turn + '|' + sit.lines.map(l => l.text + l.detail).join('|');
+    const exist = host.querySelector('.sys-legend');
+    if (exist && sysLegendKey === key) return;
+    if (exist) exist.remove();
+    sysLegendKey = key;
+    const box = el('div', 'hud-box sys-legend');
+    box.appendChild(el('div', 'lg-title', '体系态势图层'));
+    const row = (color, name, text) => {
+      const r = el('div', 'd-row');
+      const k = el('span', 'dk', name);
+      k.style.color = color;
+      r.appendChild(k);
+      r.appendChild(el('span', 'dv', text));
+      box.appendChild(r);
+    };
+    row('#7fd1ff', '制空权', sit.lines[0].text + '（' + sit.lines[0].detail + '）');
+    row('#e8a05a', '防空覆盖', sit.adOwn.length ? sit.adOwn.map(a => a.radius + '格').join(' / ') : '无');
+    row('#8fc8ff', '天基覆盖', sit.space.length ? sit.space.length + ' 项' : '无');
+    row('#c8a0ff', '电子战覆盖区', sit.ewOwn.length ? sit.ewOwn.length + ' 区' : (sit.ewFoe.length ? '仅敌方 ' + sit.ewFoe.length + ' 区' : '无'));
+    row('#9fe4ff', '预警窗口', sit.awacs.length ? '预警机在位' : (sit.mda.length ? '天基预警' : '无'));
+    host.appendChild(box);
   }
   function minimapGeom(w, h) {
     const spec = G.scenario.spec;
@@ -4677,8 +4850,25 @@
       ctx.restore();
     }
 
+    // 烟幕（v1.48 · A6/J）：遮挡视线并遮蔽区内目标；双方均可见（对空遮蔽同样可见）
+    for (const s of (G.smokes || [])) {
+      if (!(s.turnsLeft > 0)) continue;
+      drawCoverage(ctx, { q: s.q, r: s.r }, s.radius || 0,
+        'rgba(190,196,206,0.30)', 'rgba(226,232,240,0.65)', 'dots');
+      const p = GC.hexToPixel({ q: s.q, r: s.r }, hexSize);
+      ctx.save();
+      ctx.font = 'bold ' + Math.round(hexSize * 0.46) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#e8eef6';
+      ctx.fillText('烟幕 ' + s.turnsLeft, originX + p.x, originY + p.y - hexSize * 0.58);
+      ctx.restore();
+    }
+
+    // v1.48（C3）：多域统一「体系态势」图层——开启后用一层替代以下各域独立图层
+    drawSystemLayer(ctx);
+
     // 预警机探测覆盖（v1.29，《04》§16.18）：己方常显（青蓝虚线）
-    for (const s of GC.awacsSources(G, 'A')) {
+    for (const s of (showSystem ? [] : GC.awacsSources(G, 'A'))) {
       drawCoverage(ctx, s, s.radius, 'rgba(120,220,255,0.07)', 'rgba(140,225,255,0.45)', 'dots', true);
       const p = GC.hexToPixel({ q: s.q, r: s.r }, hexSize);
       ctx.save();
@@ -4691,7 +4881,7 @@
 
     // 电子战覆盖区（《04》§16.17，v1.27）
     //   己方覆盖常显；敌方覆盖仅在其载体已被我方侦察到时显示（战争迷雾）
-    for (const z of GC.ewZones(G)) {
+    for (const z of (showSystem ? [] : GC.ewZones(G))) {
       let known = z.side === 'A';
       if (!known && z.kind === 'unit') known = GC.intelOf(G, 'A', z.sourceId) >= 1;
       if (!known && z.kind === 'air') known = GC.intelOf(G, 'A', z.sourceId) >= 1;
@@ -4751,7 +4941,7 @@
     // 天基能力卡覆盖圈（己方蓝 / 已探测敌方红）
     // v1.34：全域覆盖（中美）不再画半径 10 的小圈，改为全图边界虚线，表示全图均在覆盖内
     let ownGlobal = false, foeGlobal = false;
-    for (const c of GC.spaceCardsOf(G, 'A')) {
+    for (const c of (showSystem ? [] : GC.spaceCardsOf(G, 'A'))) {
       if (c.state === 'jammed') continue;
       if (c.global) { ownGlobal = true; continue; }
       drawCoverage(ctx, c.anchor, c.coverageRadius, 'rgba(120,200,255,0.10)', 'rgba(140,210,255,0.30)', 'dots', true);
@@ -4770,7 +4960,7 @@
     }
 
     // 敌方防空覆盖（仅显示已被侦察到的，遵守三态显示契约）
-    for (const aa of GC.aliveUnits(G, 'B')) {
+    for (const aa of (showSystem ? [] : GC.aliveUnits(G, 'B'))) {
       if (!aa.proto.aa || GC.intelOf(G, 'A', aa.id) < 1) continue;
       ctx.save();
       ctx.globalAlpha = 0.32;
@@ -4919,6 +5109,27 @@
           overlay.indirect = ir;
           drawHexOutline(ctx, GC.hrings(sel2, ir), 'rgba(190,150,255,0.58)', [3, 5], 1.6);
         }
+        // v1.48 射界 / 目标弧 / 朝向：橙色扇区 = 射界（后方 60° 盲区），青色虚线扇区 = 目标弧（自动交战）
+        if (sel2.form !== 'C') {
+          const pp = GC.hexToPixel(sel2, hexSize);
+          const ux = originX + pp.x, uy = originY + pp.y;
+          const fa = -GC.facingOf(sel2) * Math.PI / 3;
+          const halfFire = GC.firingArcHalf('direct', sel2, null) * Math.PI / 3;
+          const halfArc = GC.arcHalfOf(sel2.arc) * Math.PI / 3;
+          if (halfFire < Math.PI - 0.01) {
+            ctx.beginPath(); ctx.moveTo(ux, uy);
+            ctx.arc(ux, uy, hexSize * 2.25, fa - halfFire, fa + halfFire);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(255,170,90,0.10)'; ctx.fill();
+            ctx.strokeStyle = 'rgba(255,185,110,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+          }
+          ctx.beginPath(); ctx.moveTo(ux, uy);
+          ctx.arc(ux, uy, hexSize * 1.5, fa - halfArc, fa + halfArc);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(120,220,255,0.10)'; ctx.fill();
+          ctx.strokeStyle = 'rgba(140,225,255,0.62)'; ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+        }
       }
       lastOverlayInfo = overlay;
       // 火力节点：可打击范围 + 目标区作用半径
@@ -5060,6 +5271,7 @@
     drawMinimap();
     updateScaleBar();
     refreshTip();
+    if (showSystem) renderSystemLegend();
   }
 
   /** 空战痕迹：在交战位置画一个逐渐淡去的交战标记 */
@@ -5114,6 +5326,67 @@
   }
 
   /** 天基覆盖圈绘制（outlineOnly：大范围覆盖只描边，避免整片纹理压住地形） */
+  /**
+   * 多域统一「体系态势」图层（v1.48 · C3）
+   *   一层画完五域：制空权（全图边界标示）、防空覆盖、天基覆盖、电子战覆盖区、预警窗口。
+   *   同一层统一配色与统一标签，取代原先各域分别上图、各说各话。
+   */
+  function drawSystemLayer(ctx) {
+    if (!showSystem || !G) return;
+    const sit = GC.systemSituation(G, 'A');
+    const allCells = Array.from(G.map.cells.values());
+    // ① 制空权：全图边界色（绿=我方 / 红=敌方 / 黄=争夺）
+    const airCol = sit.air.holder === 'A' ? 'rgba(130,225,175,0.75)'
+      : sit.air.holder === 'B' ? 'rgba(232,90,70,0.75)' : 'rgba(230,196,90,0.75)';
+    drawHexOutline(ctx, allCells, airCol, [10, 6], 2.4);
+    // ② 防空覆盖：橙（我方实线 / 已侦察敌方红虚线）
+    for (const a of sit.adOwn) {
+      drawCoverage(ctx, a, a.radius, 'rgba(232,160,90,0.10)', 'rgba(240,180,110,0.62)', 'diag');
+      const p = GC.hexToPixel(a, hexSize);
+      ctx.save();
+      ctx.font = 'bold ' + Math.round(hexSize * 0.42) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffc99a';
+      ctx.fillText('防空 ' + a.radius, originX + p.x, originY + p.y + hexSize * 0.74);
+      ctx.restore();
+    }
+    for (const a of sit.adFoe) {
+      drawCoverage(ctx, a, a.radius, 'rgba(226,110,90,0.08)', 'rgba(236,130,110,0.45)', 'cross');
+      const p = GC.hexToPixel(a, hexSize);
+      ctx.save();
+      ctx.font = 'bold ' + Math.round(hexSize * 0.40) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#f0a89a';
+      ctx.fillText('敌防空 ' + a.radius, originX + p.x, originY + p.y + hexSize * 0.74);
+      ctx.restore();
+    }
+    // ③ 天基覆盖：蓝（全域卡以全图虚线表示）
+    for (const c of sit.space) {
+      if (c.global) continue;
+      drawCoverage(ctx, { q: c.q, r: c.r }, c.radius, 'rgba(120,200,255,0.08)', 'rgba(140,210,255,0.42)', 'dots', true);
+    }
+    if (sit.space.some(c => c.global)) drawHexOutline(ctx, allCells, 'rgba(140,210,255,0.32)', [4, 8], 1.2);
+    // ④ 电子战覆盖区：紫（我方亮 / 已侦察敌方暗）
+    for (const z of sit.ewOwn) drawCoverage(ctx, { q: z.q, r: z.r }, z.radius, 'rgba(190,140,255,0.10)', 'rgba(200,160,255,0.60)', 'cross');
+    for (const z of sit.ewFoe) drawCoverage(ctx, { q: z.q, r: z.r }, z.radius, 'rgba(226,90,200,0.08)', 'rgba(226,120,205,0.42)', 'cross');
+    // ⑤ 预警窗口：青（预警机在位 = 持续窗口）
+    for (const s of sit.awacs) drawCoverage(ctx, s, s.radius, 'rgba(120,220,255,0.06)', 'rgba(140,225,255,0.42)', 'dots', true);
+    // 图层条：一行读完五域结论
+    const label = '体系态势｜制空 ' + sit.lines[0].text + '｜防空 ' + sit.adOwn.length + '｜天基 ' + sit.space.length +
+      '｜EW ' + sit.ewOwn.length + '｜预警 ' + (sit.awacs.length ? '在位' : (sit.mda.length ? '天基' : '无'));
+    ctx.save();
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 18;
+    ctx.fillStyle = 'rgba(9,13,19,0.80)';
+    ctx.fillRect(originX + 4, originY - 2, w, 24);
+    ctx.strokeStyle = airCol; ctx.lineWidth = 1.2;
+    ctx.strokeRect(originX + 4, originY - 2, w, 24);
+    ctx.fillStyle = '#dfe8f4';
+    ctx.fillText(label, originX + 13, originY + 10);
+    ctx.restore();
+  }
+
   function drawCoverage(ctx, anchor, radius, fill, stroke, kind, outlineOnly) {
     const cells = GC.hrings(anchor, radius);
     if (!outlineOnly) {
@@ -5252,6 +5525,30 @@
     if (u.ammo !== undefined && u.ammo <= 0) badge('弹', '#e06a55', '#ffffff');
     else if (u.supplyOk === false) badge('补', '#e0b44f');
     if (u.orders && u.orders.length) badge('令', '#e0c060');
+    // v1.48：疲劳 / 烟幕遮蔽角标（右上，与「令」错开）
+    if ((u.fatigue || 0) >= GC.K.FATIGUE.moraleThreshold) {
+      const r = Math.max(5, s * 0.24), bx = cx + s * 0.58, by = cy + s * 0.02;
+      ctx.fillStyle = '#8a8f98'; ctx.beginPath(); ctx.arc(bx, by, r, 0, 6.2832); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold ' + Math.round(r * 1.2) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('疲', bx, by + 0.5);
+    }
+    // v1.48：朝向缺口（朝向前方的小三角，读射界的依据）
+    {
+      const fa = -GC.facingOf(u) * Math.PI / 3;
+      const rr = s * 0.92;
+      const ax = cx + Math.cos(fa) * rr, ay = cy + Math.sin(fa) * rr;
+      const px = Math.cos(fa + Math.PI / 2) * s * 0.16, py = Math.sin(fa + Math.PI / 2) * s * 0.16;
+      const bx2 = cx + Math.cos(fa) * (rr - s * 0.2), by2 = cy + Math.sin(fa) * (rr - s * 0.2);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay); ctx.lineTo(bx2 + px, by2 + py); ctx.lineTo(bx2 - px, by2 - py);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,240,180,0.92)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+    }
     // v1.47：崩溃边缘 / 逆境反击角标（左上；与炮火压制同侧时上下错开）
     const colSt = GC.collapseRiskOf(G, u);
     if (colSt && (colSt.lastStand || colSt.triple)) {

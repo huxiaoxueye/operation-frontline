@@ -121,9 +121,12 @@ t('十三阵营齐备且标签六项', () => {
   });
 });
 
-t('指令表 12 类：手动指令精简，自动指令仅内部使用（v1.35 新增 O16 火箭军支援）', () => {
+t('指令表 13 类：手动指令精简，自动指令仅内部使用（v1.35 O16 / v1.48 O17）', () => {
   const ids = Object.keys(GC.ORDERS);
-  eq(ids.length, 12, '应为 O01/O02/O03/O05/O06/O09/O11/O12/O13/O14/O15/O16 共 12 类');
+  eq(ids.length, 13, '应为 O01/O02/O03/O05/O06/O09/O11/O12/O13/O14/O15/O16/O17 共 13 类');
+  eq(GC.ORDERS.O17.name, '烟幕', 'v1.48 新增烟幕指令');
+  eq(GC.ORDERS.O17.cp, 1, '烟幕消耗 1 CP');
+  eq(GC.ORDERS.O17.smokeOnly, true, 'O17 仅限具备发烟能力的单位');
   eq(GC.ORDERS.O04, undefined, 'O04 侦察已自动化并移除');
   eq(GC.ORDERS.O10, undefined, 'O10 撤退已移除');
   eq(GC.ORDERS.O06.cat, 1, 'C2 应为第 1 优先级');
@@ -2855,8 +2858,9 @@ t('v1.27 指挥链：指挥所移动当回合中断、下回合自动恢复；�
   eq(GC.commandChainState(g, 'A').up, true, '初始指挥链畅通');
   eq(GC.inCommandChain(g, tank), true, '单位应在链内');
   // 指挥所移动 → 当回合断链（结算时生效，士气阶段记录脱链）
-  const dest = GC.findPath(g.map, hq, { q: 3, r: 3 }, hq.mob);
-  GC.submitOrder(g, hq.id, { order: 'O01', path: dest || [{ q: 3, r: 3 }] });
+  // v1.48：单位不可重叠 → 指挥所改移到 (3,2)（(3,3) 已被己方单位占据）
+  const dest = GC.findPath(g.map, hq, { q: 3, r: 2 }, hq.mob);
+  GC.submitOrder(g, hq.id, { order: 'O01', path: dest || [{ q: 3, r: 2 }] });
   GC.endCommandPhase(g);
   eq(tank.chainOk, false, '指挥所移动当回合，单位应判为脱链');
   eq(tank.morale < 70, true, '脱链应吃士气惩罚，实际 ' + tank.morale);
@@ -4419,19 +4423,21 @@ t('防空 / 电子战 / 机步营机动不低于装甲排（7），车载类与�
 t('防空 / 电子战 / 机步营可随装甲机动 7~8 格', () => {
   const g = duel();
   GC.startBattle(g);
-  const move = (uid, steps) => {
-    const u = GC.spawnUnit(g, uid, 'A', 2, 2);
+  const move = (uid, steps, row) => {
+    const u = GC.spawnUnit(g, uid, 'A', 2, row || 2);
     const path = [];
-    for (let i = 1; i <= steps; i++) path.push({ q: 2 + i, r: 2 });
+    for (let i = 1; i <= steps; i++) path.push({ q: 2 + i, r: row || 2 });
     const r = GC.submitOrder(g, u.id, { order: 'O01', path: path });
     return r;
   };
+  // v1.48：单位不可重叠 → 各测试单位走不同横行，避免同一落点被预定
+  let row = 3;
   ['U27', 'U28', 'U29', 'U48', 'U49'].forEach(uid => {
-    const r = move(uid, 8);
+    const r = move(uid, 8, row++);
     ok(r.ok, GC.UNITS[uid].name + ' 应可机动 8 格：' + JSON.stringify(r.errors));
   });
-  ok(move('U01', 7).ok, '机步营应可机动 7 格');
-  ok(move('U02', 7).ok, '机步营（排级）应可机动 7 格');
+  ok(move('U01', 7, row++).ok, '机步营应可机动 7 格');
+  ok(move('U02', 7, row++).ok, '机步营（排级）应可机动 7 格');
 });
 
 t('防空 / 电子战 / 机步营机动全阵营同源（不跨阵营分叉）', () => {
@@ -5351,6 +5357,329 @@ t('C5 评分改为五维：无 intel_efficiency、满分 25、S 门槛 22', () =
   ok(!(ev.grade === 'B' && ev.total < 13), 'B 级必须总分 ≥13（实际 ' + ev.total + '）');
   eq(g.stats.reconScans, undefined, '感知行动计数器已随维度移除');
   eq(g.stats.visionScans, undefined, '视野扫描计数器已随维度移除');
+});
+
+/* =========================================================================
+ * v1.48：单位不可重叠 + ZOC 硬限制（A7 前置）
+ * ====================================================================== */
+group('v1.48 机动硬规则：单位不可重叠 / 敌方控制区');
+
+t('v1.48-1 单位不可重叠：落点与途经格被占据时机动被驳回', () => {
+  const g = duel();
+  const a = GC.spawnUnit(g, 'U01', 'A', 5, 5);
+  const ally = GC.spawnUnit(g, 'U01', 'A', 8, 5);
+  GC.spawnUnit(g, 'U01', 'B', 14, 2);
+  GC.startBattle(g);
+  // ① 落点被己方占据
+  let r = GC.submitOrder(g, a.id, { order: 'O01', path: [{ q: 6, r: 5 }, { q: 7, r: 5 }, { q: 8, r: 5 }] });
+  ok(!r.ok && /不可重叠/.test(r.errors.join('')), '落点被占据应驳回：' + JSON.stringify(r.errors));
+  // ② 途经格被占据（落点空闲）
+  r = GC.submitOrder(g, a.id, { order: 'O01', path: [{ q: 6, r: 5 }, { q: 7, r: 5 }, { q: 7, r: 4 }, { q: 8, r: 4 }, { q: 8, r: 5 }] });
+  ok(!r.ok, '途经被占据的落点应驳回');
+  // ③ 同一回合两个单位预定同一落点：先到先得
+  const c = GC.spawnUnit(g, 'U01', 'A', 5, 8);
+  const d = GC.spawnUnit(g, 'U01', 'A', 5, 9);
+  ok(GC.submitOrder(g, c.id, { order: 'O01', path: [{ q: 6, r: 8 }, { q: 7, r: 8 }] }).ok, '首个单位应可预定落点');
+  const r2 = GC.submitOrder(g, d.id, { order: 'O01', path: [{ q: 6, r: 9 }, { q: 7, r: 8 }] });
+  ok(!r2.ok && /预定/.test(r2.errors.join('')), '同一落点不得被两个单位预定：' + JSON.stringify(r2.errors));
+  // ④ 规划器同样不会把目标摆在被占据的格上
+  eq(GC.planPath(g, a, { q: 8, r: 5 }, a.mob).reason, 'goal_occupied', '规划器应识别被占据的目标格');
+  ok(ally);
+});
+
+t('v1.48-2 不可重叠兜底：绕过校验直接塞指令也不会重叠', () => {
+  const g = duel();
+  const u1 = GC.spawnUnit(g, 'U01', 'A', 5, 5);
+  const u2 = GC.spawnUnit(g, 'U01', 'A', 6, 5);
+  GC.startBattle(g);
+  u1.orders.push({ unitId: u1.id, side: 'A', order: 'O01', path: [{ q: 6, r: 5 }] });
+  GC.endCommandPhase(g);
+  ok(!(u1.q === u2.q && u1.r === u2.r), '结算后两单位不得占据同一格');
+  eq(u1.q + ',' + u1.r, '5,5', '被占据的落点应原地未动');
+});
+
+t('v1.48-3 ZOC 硬限制：不得贴敌穿行，进入控制区即停止', () => {
+  const g = duel();
+  const mover = GC.spawnUnit(g, 'U01', 'A', 4, 5);
+  const foe = GC.spawnUnit(g, 'U01', 'B', 7, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', foe.id, 3);
+  // 敌方 (7,5) 的控制区含 (6,5)；直线东进会穿行
+  ok(GC.inZoc(g, 'B', { q: 6, r: 5 }), '(6,5) 应处于敌方控制区');
+  ok(!GC.inZoc(g, 'B', { q: 5, r: 5 }), '(5,5) 距敌 2 格，不应处于控制区');
+  const r = GC.submitOrder(g, mover.id, { order: 'O01', path: [{ q: 5, r: 5 }, { q: 6, r: 5 }, { q: 7, r: 6 }] });
+  ok(!r.ok && /控制区/.test(r.errors.join('')), '穿行控制区应驳回：' + JSON.stringify(r.errors));
+  // 推进到控制区边缘（终点在控制区内）合法：进入即停止
+  const okPath = GC.submitOrder(g, mover.id, { order: 'O01', path: [{ q: 5, r: 5 }, { q: 6, r: 5 }] });
+  ok(okPath.ok, '终点在控制区内应合法（进入即停止）：' + JSON.stringify(okPath.errors));
+  // 规划器：路径中除终点外不得经过控制区
+  const plan = GC.planPath(g, mover, { q: 10, r: 5 }, mover.mob);
+  ok(plan.path && plan.path.length, '规划器应给出可行推进路径');
+  for (let i = 0; i < plan.path.length - 1; i++) {
+    ok(!GC.inZoc(g, 'B', plan.path[i]), '第 ' + i + ' 步不应在敌方控制区：' + JSON.stringify(plan.path[i]));
+  }
+  eq(plan.zocStopped, true, '绕不开控制区时应停在控制区边缘');
+  // 可达格预览同口径：控制区格是「终点候选」，但其后的推进必须另找不穿行控制区的路
+  const reach = GC.reachableHexes(g, mover, mover.mob, false);
+  ok(reach.filter(h => GC.inZoc(g, 'B', h)).length > 0, '控制区格本身可作为本回合终点');
+  reach.slice(0, 12).forEach(h => {
+    const p = GC.planPath(g, mover, { q: h.q, r: h.r }, mover.mob, false);
+    if (!p.path || !p.path.length) return;
+    for (let i = 0; i < p.path.length - 1; i++) {
+      ok(!GC.inZoc(g, 'B', p.path[i]), '预览可达格的路径不得中途穿越控制区');
+    }
+  });
+});
+
+t('v1.48-4 蛙跳 / 空降无视 ZOC，但仍不得落到被占据的格', () => {
+  const g = duel({ playerFaction: 'US', aiFaction: 'RF' });
+  const jump = GC.spawnUnit(g, 'U04', 'A', 2, 5);       // 空中突击排（蛙跳）
+  GC.spawnUnit(g, 'U01', 'B', 6, 5);
+  const blocker = GC.spawnUnit(g, 'U01', 'B', 5, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', blocker.id, 3);
+  const plan = GC.planPath(g, jump, { q: 5, r: 5 }, 9, false);
+  eq(plan.reason, 'goal_occupied', '蛙跳也识别被占据的落点');
+  const r = GC.submitOrder(g, jump.id, { order: 'O01', path: [{ q: 5, r: 5 }] });
+  ok(!r.ok && /不可重叠/.test(r.errors.join('')), '蛙跳不得落到被占据的格：' + JSON.stringify(r.errors));
+  const r2 = GC.submitOrder(g, jump.id, { order: 'O01', path: [{ q: 4, r: 5 }] });
+  ok(r2.ok, '蛙跳可越过控制区：' + JSON.stringify(r2.errors));
+});
+
+/* =========================================================================
+ * v1.48：目标弧 / 射界（A7）
+ * ====================================================================== */
+group('v1.48 目标弧 / 射界');
+
+t('v1.48-5 射界：直瞄不得打正后方（±120° 之外），转向后可打', () => {
+  const g = duel();
+  const s = GC.spawnUnit(g, 'U40', 'A', 6, 5);          // 数字化装甲大队（直瞄）
+  const tgt = GC.spawnUnit(g, 'U01', 'B', 4, 5);        // 正西 = 方向序号 3
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', tgt.id, 3);
+  GC.setFacing(s, 0);                                    // 朝东
+  eq(GC.hexDirIndex(s, tgt), 3, '目标应在正西（方向序号 3）');
+  const c1 = GC.computeShot(g, s, tgt, 'direct');
+  eq(c1.arcBlocked, true, '正后方目标应判为射界外');
+  eq(c1.H, 0, '射界外直瞄命中应为 0');
+  const r = GC.submitOrder(g, s.id, { order: 'O03', targetId: tgt.id, mode: 'direct' });
+  ok(!r.ok && /射界/.test(r.errors.join('')), '射界外直瞄应被驳回：' + JSON.stringify(r.errors));
+  // 转向后合法
+  GC.setFacing(s, 3);
+  const c2 = GC.computeShot(g, s, tgt, 'direct');
+  eq(c2.arcBlocked, false, '转向后应可直瞄');
+  ok(c2.H > 0, '转向后应有命中：' + c2.H);
+  ok(GC.inFiringArc(s, tgt, 'direct'), 'inFiringArc 应与 computeShot 同口径');
+});
+
+t('v1.48-6 射界：曲射 / 防空对空为全向，不受背后盲区限制', () => {
+  const g = duel();
+  const art = GC.spawnUnit(g, 'U08', 'A', 6, 5);        // 自走炮（仅曲射）
+  const tgt = GC.spawnUnit(g, 'U01', 'B', 4, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', tgt.id, 3);
+  GC.setFacing(art, 0);
+  eq(GC.inFiringArc(art, tgt, 'indirect'), true, '曲射应全向');
+  const c = GC.computeShot(g, art, tgt, 'indirect');
+  eq(c.arcBlocked, false, '曲射不应被判射界外');
+  ok(c.H > 0, '曲射应有命中');
+  // 防空对空目标全向
+  const aa = GC.spawnUnit(g, 'U28', 'A', 8, 8);
+  eq(GC.firingArcHalf('direct', aa, { proto: { air: true } }), GC.K.FACING.aaHalf, '防空对空应为全向');
+});
+
+t('v1.48-7 目标弧：弧外的机动不触发警戒射击，改为全向后触发', () => {
+  const g = duel();
+  const def = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  const mov = GC.spawnUnit(g, 'U05', 'B', 3, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', mov.id, 3);
+  GC.setFacing(def, 0);                                  // 朝东：西侧来敌在正后方
+  eq(def.arc, 'wide', '目标弧默认宽 ±120°');
+  ok(!GC.inTargetArc(def, { q: 4, r: 5 }), '正后方应在目标弧外');
+  GC.submitOrder(g, def.id, { order: 'O02' });
+  GC.submitOrder(g, mov.id, { order: 'O01', path: [{ q: 4, r: 5 }] });
+  let res = GC.endCommandPhase(g);
+  eq(res.events.filter(e => e.type === 'overwatch' && e.unit === def.id).length, 0, '目标弧外不应触发警戒射击');
+  // 改为全向后同一几何应触发
+  const g2 = duel();
+  const def2 = GC.spawnUnit(g2, 'U05', 'A', 5, 5);
+  const mov2 = GC.spawnUnit(g2, 'U05', 'B', 3, 5);
+  GC.startBattle(g2);
+  GC.setIntel(g2, 'A', mov2.id, 3);
+  GC.setFacing(def2, 0);
+  GC.setArc(g2, def2.id, 'full');
+  eq(def2.arc, 'full', '目标弧应可设为全向');
+  GC.submitOrder(g2, def2.id, { order: 'O02' });
+  GC.submitOrder(g2, mov2.id, { order: 'O01', path: [{ q: 4, r: 5 }] });
+  res = GC.endCommandPhase(g2);
+  eq(res.events.filter(e => e.type === 'overwatch' && e.unit === def2.id).length, 1, '全向目标弧应触发警戒射击');
+});
+
+t('v1.48-8 朝向：机动后取最后一步方向，直瞄开火后转向目标', () => {
+  const g = duel();
+  const u = GC.spawnUnit(g, 'U05', 'A', 5, 5);
+  GC.spawnUnit(g, 'U01', 'A', 12, 12);
+  GC.startBattle(g);
+  GC.setFacing(u, 0);
+  GC.submitOrder(g, u.id, { order: 'O01', path: [{ q: 5, r: 6 }, { q: 4, r: 7 }] });
+  GC.endCommandPhase(g);
+  eq(GC.facingOf(u), 4, '最后一步为西南（方向序号 4）');
+  // 直瞄开火后朝向转向目标
+  const g2 = duel();
+  const s = GC.spawnUnit(g2, 'U05', 'A', 6, 5);
+  const t2 = GC.spawnUnit(g2, 'U01', 'B', 6, 2);        // 正北 = 序号 2
+  GC.startBattle(g2);
+  GC.setIntel(g2, 'A', t2.id, 3);
+  GC.setFacing(s, 0);
+  GC.submitOrder(g2, s.id, { order: 'O03', targetId: t2.id, mode: 'direct' });
+  GC.endCommandPhase(g2);
+  eq(GC.facingOf(s), 2, '开火后朝向应指向目标');
+});
+
+/* =========================================================================
+ * v1.48：烟幕 / 遮蔽 / 疲劳（A6 · J）
+ * ====================================================================== */
+group('v1.48 烟幕 / 遮蔽 / 疲劳');
+
+t('v1.48-9 烟幕：炮兵 / 工兵可投放，其他兵种不可', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);                     // 指挥所：提供指挥点
+  const art = GC.spawnUnit(g, 'U08', 'A', 6, 5);
+  const eng = GC.spawnUnit(g, 'U13', 'A', 6, 8);
+  const inf = GC.spawnUnit(g, 'U01', 'A', 6, 10);
+  GC.spawnUnit(g, 'U01', 'B', 14, 14);
+  GC.startBattle(g);
+  ok(GC.smokeCapable(art) && GC.smokeCapable(eng), '炮兵 / 工兵应具备发烟能力');
+  ok(!GC.smokeCapable(inf), '机步营不应具备发烟能力');
+  ok(GC.legalOrders(g, art).indexOf('O17') >= 0, '炮兵指令表应含烟幕');
+  ok(GC.legalOrders(g, inf).indexOf('O17') < 0, '机步营指令表不应含烟幕');
+  const r1 = GC.submitOrder(g, art.id, { order: 'O17', targetHex: { q: 12, r: 5 } });
+  ok(r1.ok, '炮兵应可在曲射射程内投放烟幕：' + JSON.stringify(r1.errors));
+  const r2 = GC.submitOrder(g, inf.id, { order: 'O17', targetHex: { q: 7, r: 10 } });
+  ok(!r2.ok && /发烟/.test(r2.errors.join('')), '无发烟能力应驳回');
+  const r3 = GC.submitOrder(g, eng.id, { order: 'O17', targetHex: { q: 8, r: 8 } });
+  ok(!r3.ok && /相邻/.test(r3.errors.join('')), '工兵只能在相邻格发烟：' + JSON.stringify(r3.errors));
+  const r4 = GC.submitOrder(g, eng.id, { order: 'O17', targetHex: { q: 7, r: 8 } });
+  ok(r4.ok, '工兵应在相邻格发烟：' + JSON.stringify(r4.errors));
+});
+
+t('v1.48-10 烟幕：遮断直瞄视线、遮蔽区内目标，并按回合消散', () => {
+  const g = duel();
+  const s = GC.spawnUnit(g, 'U40', 'A', 6, 5);
+  const tgt = GC.spawnUnit(g, 'U01', 'B', 10, 5);
+  GC.startBattle(g);
+  GC.setIntel(g, 'A', tgt.id, 3);
+  GC.setFacing(s, 0);
+  const before = GC.computeShot(g, s, tgt, 'direct');
+  ok(before.H > 0, '无烟幕时应有命中');
+  // ① 途经格有烟幕 → 直瞄视线被遮断
+  g.smokes = [{ id: 'SM1', side: 'A', q: 8, r: 5, radius: 0, turnsLeft: 2 }];
+  const blocked = GC.computeShot(g, s, tgt, 'direct');
+  eq(blocked.smokeBlocked, true, '途经格烟幕应遮断直瞄视线');
+  eq(blocked.H, 0, '视线被遮断时命中应为 0');
+  ok(GC.fireOption(g, s, tgt).kind !== 'direct', '火控应改用曲射（若有）或判为不可射');
+  // ② 目标格有烟幕 → 遮蔽：命中下降、防御提升
+  g.smokes = [{ id: 'SM2', side: 'B', q: 10, r: 5, radius: 0, turnsLeft: 2 }];
+  const obsc = GC.computeShot(g, s, tgt, 'direct');
+  eq(obsc.smokeBlocked, false, '目标格烟幕不遮断视线（改为遮蔽）');
+  eq(obsc.obscured, true, '应识别目标处于烟幕遮蔽');
+  near(obsc.dObsc, -GC.K.SMOKE.hitPenalty);
+  ok(obsc.H <= before.H, '遮蔽后命中不应提高：' + obsc.H + ' vs ' + before.H);
+  ok(obsc.ED < before.ED, '遮蔽后目标防御提升 → 伤害下降');
+  // ③ 计时：投放当回合不衰减，之后每回合 −1，归零消散
+  const g2 = duel();
+  GC.spawnUnit(g2, 'U14', 'A', 2, 2);
+  const art = GC.spawnUnit(g2, 'U08', 'A', 6, 5);
+  GC.spawnUnit(g2, 'U01', 'B', 14, 14);
+  GC.startBattle(g2);
+  ok(GC.submitOrder(g2, art.id, { order: 'O17', targetHex: { q: 9, r: 5 } }).ok, '炮兵发烟应可下达');
+  GC.endCommandPhase(g2);
+  eq(g2.smokes.length, 1, '结算后应有 1 处烟幕');
+  eq(g2.smokes[0].turnsLeft, GC.K.SMOKE.turns, '投放当回合不衰减');
+  GC.endCommandPhase(g2);
+  eq(g2.smokes[0].turnsLeft, GC.K.SMOKE.turns - 1, '第 2 回合应 −1');
+  GC.endCommandPhase(g2);
+  eq(g2.smokes.length, 0, '持续期结束后烟幕应消散');
+});
+
+t('v1.48-11 疲劳：连续作战累积、待机恢复、降低命中并扣士气', () => {
+  const g = duel();
+  GC.spawnUnit(g, 'U14', 'A', 2, 2);
+  const u = GC.spawnUnit(g, 'U01', 'A', 5, 5);
+  GC.spawnUnit(g, 'U01', 'B', 18, 2);
+  GC.startBattle(g);
+  eq(u.fatigue, 0, '初始疲劳为 0');
+  let q = 5;
+  for (let i = 0; i < GC.K.FATIGUE.moraleThreshold; i++) {
+    const r = GC.submitOrder(g, u.id, { order: 'O01', path: [{ q: q + 1, r: 5 }] });
+    ok(r.ok, '机动应可下达：' + JSON.stringify(r.errors));
+    GC.endCommandPhase(g);
+    q += 1;
+  }
+  eq(u.fatigue, GC.K.FATIGUE.moraleThreshold, '连续机动应累积疲劳至阈值');
+  // 待机 / 防御恢复
+  GC.submitOrder(g, u.id, { order: 'O15' });
+  GC.endCommandPhase(g);
+  eq(u.fatigue, GC.K.FATIGUE.moraleThreshold - GC.K.FATIGUE.restRecover, '防御待机应恢复 2 点疲劳');
+  // 命中与士气影响（同一几何对比）
+  const g2 = duel();
+  const s1 = GC.spawnUnit(g2, 'U05', 'A', 6, 5);
+  const s2 = GC.spawnUnit(g2, 'U05', 'A', 6, 8);
+  const t1 = GC.spawnUnit(g2, 'U01', 'B', 9, 5);
+  const t2 = GC.spawnUnit(g2, 'U01', 'B', 9, 8);
+  GC.startBattle(g2);
+  GC.setFacing(s1, 0); GC.setFacing(s2, 0);
+  s1.fatigue = 0; s2.fatigue = 8;
+  const cFresh = GC.computeShot(g2, s1, t1, 'direct');
+  const cTired = GC.computeShot(g2, s2, t2, 'direct');
+  near(cTired.dFatigue, -Math.min(GC.K.FATIGUE.hitCap, 8 * GC.K.FATIGUE.hitPerPoint));
+  ok(cTired.H < cFresh.H, '疲劳应降低命中：' + cTired.H + ' < ' + cFresh.H);
+  ok(cTired.dAtk < cFresh.dAtk, '疲劳应降低火力项：' + cTired.dAtk + ' < ' + cFresh.dAtk);
+  // 高疲劳额外扣士气
+  const g3 = duel();
+  GC.spawnUnit(g3, 'U14', 'A', 2, 2);
+  const f = GC.spawnUnit(g3, 'U01', 'A', 6, 6);
+  GC.spawnUnit(g3, 'U01', 'B', 18, 2);
+  GC.startBattle(g3);
+  f.fatigue = GC.K.FATIGUE.moraleThreshold;
+  const m0 = f.morale;
+  GC.submitOrder(g3, f.id, { order: 'O15' });
+  GC.endCommandPhase(g3);
+  ok(f.morale < m0, '疲劳达阈值应额外扣士气：' + m0 + ' → ' + f.morale);
+});
+
+/* =========================================================================
+ * v1.48：多域统一体系态势（C3）
+ * ====================================================================== */
+group('v1.48 多域统一体系态势');
+
+t('v1.48-12 体系态势：五域一处读完，口径与各域引擎一致', () => {
+  const g = GC.createGame({ scenario: 'S1', seed: 20261231, playerFaction: 'CN', aiFaction: 'RF' });
+  GC.startBattle(g);
+  const s = GC.systemSituation(g, 'A');
+  eq(s.lines.length, 5, '应汇总 5 个域');
+  eq(s.lines.map(l => l.domain).join(','), 'air,ad,space,ew,awacs', '域顺序固定：制空/防空/天基/电子战/预警');
+  const air = GC.airSuperiority(g);
+  eq(s.lines[0].state, air.holder === 'A' ? 'own' : air.holder === 'B' ? 'foe' : 'none', '制空权读数应与 airSuperiority 一致');
+  eq(s.adOwn.length, GC.aliveUnits(g, 'A').filter(u => u.proto.aa && u.form !== 'C').length, '防空覆盖应与防空单位数一致');
+  eq(s.space.length, GC.spaceCardsOf(g, 'A').filter(c => c.state !== 'jammed').length, '天基覆盖应与生效能力卡一致');
+  eq(s.ewOwn.length, GC.ewZones(g).filter(z => z.side === 'A').length, '电子战覆盖区应与 ewZones 一致');
+  eq(s.awacs.length, GC.awacsSources(g, 'A').length, '预警窗口应与预警机覆盖源一致');
+  // 敌方信息受战争迷雾约束：只列已侦察到的
+  eq(s.adFoe.length,
+    GC.aliveUnits(g, 'B').filter(u => u.proto.aa && u.form !== 'C' && GC.intelOf(g, 'A', u.id) >= 1).length,
+    '敌方防空只列已侦察来源');
+  ok(s.lines.every(l => l.text && l.detail), '每域都应给出结论与依据');
+});
+
+t('v1.48-13 体系态势：投影到敌方视角时对敌我口径互换', () => {
+  const g = GC.createGame({ scenario: 'S1', seed: 20261231, playerFaction: 'CN', aiFaction: 'RF' });
+  GC.startBattle(g);
+  const a = GC.systemSituation(g, 'A');
+  const b = GC.systemSituation(g, 'B');
+  eq(a.lines[0].text === b.lines[0].text && a.air.holder !== 'none', false, '双方读到的制空结论不应相同');
+  eq(b.adOwn.length, GC.aliveUnits(g, 'B').filter(u => u.proto.aa && u.form !== 'C').length, 'B 视角的防空覆盖应为 B 方单位');
 });
 
 /* =========================================================================
